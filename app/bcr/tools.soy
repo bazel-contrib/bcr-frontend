@@ -75,6 +75,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {@param? diagram: bool}
   {toolLink(id: 'invocations', label: 'Build Events', current: $current, diagram: $diagram)}
   {toolLink(id: 'remote-execution', label: 'Remote Execution', current: $current, diagram: $diagram)}
+  {toolLink(id: 'remote-worker', label: 'Remote Worker', current: $current, diagram: $diagram)}
   {toolLink(id: 'action-query', label: 'Action Query', current: $current, diagram: $diagram)}
   {toolLink(id: 'execution-log', label: 'Execution Log', current: $current, diagram: $diagram)}
   {toolLink(id: 'remote-cache', label: 'Remote Cache', current: $current, diagram: $diagram)}
@@ -93,6 +94,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
       {switch $id}
         {case 'invocations'}{octiconPulse16()}
         {case 'remote-execution'}{octiconServer16()}
+        {case 'remote-worker'}{octiconTerminal16()}
         {case 'query', 'action-query'}{octiconGraph16()}
         {case 'execution-log'}{octiconLog16()}
         {case 'remote-cache'}{octiconDatabase16()}
@@ -600,6 +602,21 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   </dl>
 {/template}
 
+{template remoteWorker}
+  <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
+    <div class="PageLayout-columns">
+      <aside class="PageLayout-pane bes-events-sidebar">
+        <h1 class="h2 mb-2">Remote Worker</h1>
+        <p class="color-fg-muted mb-0">Join a browser pool to run Bazel actions in a Linux ARM64 guest. Keep this tab open while it contributes one execution slot.</p>
+        {toolsSidebar(current: 'remote-worker')}
+      </aside>
+      <div class="PageLayout-content bes-events-content" data-remote-worker="">
+        <p class="color-fg-muted" role="status">Loading worker…</p>
+      </div>
+    </div>
+  </div>
+{/template}
+
 {template remoteExecution}
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
     <div class="PageLayout-columns">
@@ -636,6 +653,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
             </select>
           </label>
         </div>
+        <section class="pt-3" data-rex="browser-invite" aria-label="Join browser pool" hidden></section>
         <section class="rex-timeline" data-rex="timeline" aria-label="Live scheduling" hidden></section>
         <section class="pt-3 rex-panel" data-rex="panel" aria-label="Pools">
           <p class="color-fg-muted">Connect to a scheduler to view worker pools.</p>
@@ -665,6 +683,20 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         </label>
         <p class="text-small color-fg-muted mb-0">Leave the REAPI name blank for the default instance. Reuse a name to update its display name.</p>
         <button class="btn" data-rex="admin-save-instance" type="submit">Save instance</button>
+      </div>
+    </form>
+    <form class="mb-4" data-rex="admin-browser-form" aria-label="Create browser pool" hidden>
+      <h3 class="h4">Browser pools</h3>
+      <div data-rex="admin-browser-pools"></div>
+      <div class="bes-backend-form">
+        <p class="text-small color-fg-muted mb-0">A browser pool gets a dedicated Linux ARM64 execution instance with the same ID.</p>
+        <label>Browser pool ID
+          <input class="form-control input-block" data-rex="admin-browser-id" type="text" maxlength="128" required value="browser-01">
+        </label>
+        <label>Browser pool display name
+          <input class="form-control input-block" data-rex="admin-browser-name" type="text" maxlength="256" required value="Browser workers">
+        </label>
+        <button class="btn btn-primary" data-rex="admin-create-browser" type="submit">Create browser pool</button>
       </div>
     </form>
     <form data-rex="admin-form" aria-label="Pool settings" hidden>

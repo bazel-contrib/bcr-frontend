@@ -1,0 +1,73 @@
+<div class="worker-panel">
+  <section class="worker-join" aria-label="Worker connection">
+    <h2 data-worker="title">Join a pool</h2>
+    <form data-worker="join" method="post">
+      <label data-worker="invite-label">Pool invite link
+        <input name="invite" type="password" autocomplete="off" placeholder="Paste the link from a browser pool">
+      </label>
+      <p data-worker="pool-help"><a href="/tools/remote-execution/instances">Find a browser pool</a></p>
+      <details data-worker="manual">
+        <summary>Connect with worker credentials</summary>
+        <label>Scheduler origin <input name="origin" type="url" placeholder="https://invoke.bazel.grpc.run"></label>
+        <label>Worker ID <input name="workerId"></label>
+        <label>Worker token <input name="token" type="password" autocomplete="off"></label>
+      </details>
+      <details>
+        <summary>Worker settings</summary>
+        <label>Input limit per action (MiB)
+          <input name="input-limit" type="number" min="1" step="1" required>
+        </label>
+        <label class="worker-check"><input name="cache-inputs" type="checkbox" checked> Cache input files on this device</label>
+        <label class="worker-check"><input name="auto-rejoin" type="checkbox"> Automatically rejoin after a connection or session error</label>
+        <p>Cached files persist across tabs. Clear the site’s data to remove them.</p>
+      </details>
+      <div class="worker-buttons">
+        <button class="btn btn-primary" data-worker="join-button" type="submit" disabled>Join pool</button>
+        <button class="btn" data-worker="stop" type="button" disabled>Leave</button>
+        <button class="btn" data-worker="test" type="button" disabled>Run self-test</button>
+      </div>
+    </form>
+    <p data-worker="status" class="worker-status" role="status">Ready</p>
+    <p class="worker-muted" data-worker="identity" hidden></p>
+  </section>
+  <section class="worker-action" aria-label="Current action">
+    <h2>Current action</h2>
+    <p class="worker-muted" data-worker="idle">No action running.</p>
+    <div data-worker="action" hidden>
+      <ol class="worker-phases" aria-label="Action progress" role="list">
+        <li data-worker-phase="fetch">Fetch inputs</li>
+        <li data-worker-phase="prepare">Prepare guest</li>
+        <li data-worker-phase="execute">Execute</li>
+        <li data-worker-phase="collect">Collect outputs</li>
+        <li data-worker-phase="upload">Upload outputs</li>
+        <li data-worker-phase="report">Report result</li>
+      </ol>
+      <a data-worker="operation">View action on scheduler</a>
+      <dl>
+        <dt>Action digest</dt><dd data-worker="digest"></dd>
+        <dt>Instance</dt><dd data-worker="instance"></dd>
+        <dt>Elapsed</dt><dd data-worker="elapsed"></dd>
+      </dl>
+      <pre data-worker="command" hidden></pre>
+    </div>
+  </section>
+  <div class="worker-metrics">
+    <section aria-label="Inputs">
+      <h2>Inputs</h2>
+      <dl><dt>Staged</dt><dd data-worker="input-bytes">—</dd><dt>Files</dt><dd data-worker="input-files">—</dd></dl>
+    </section>
+    <section aria-label="Memory">
+      <h2>Memory</h2>
+      <dl><dt>Guest RAM allocated</dt><dd data-worker="memory-allocated">—</dd><dt>Guest RAM in use</dt><dd data-worker="memory-used">—</dd></dl>
+    </section>
+    <section aria-label="Local cache">
+      <h2>Local cache</h2>
+      <dl>
+        <dt>Stored on this site</dt><dd data-worker="cache-size">—</dd>
+        <dt>Files stored</dt><dd data-worker="cache-files">—</dd>
+        <dt>Hits / misses this session</dt><dd data-worker="cache-requests">—</dd>
+        <dt>Download bytes saved</dt><dd data-worker="cache-saved">—</dd>
+      </dl>
+    </section>
+  </div>
+</div>

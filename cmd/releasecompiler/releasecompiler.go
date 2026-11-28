@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ type Config struct {
 	ModuleRegistryPackagesFile string
 	BazelFlagDbFile            string
 	PrerenderedPagesTar        string
+	AssetTrees                 stringSliceFlag
 	AssetFiles                 []string
 	ModulesSrcFiles            stringSliceFlag
 	ExcludeFromHash            map[string]bool // basenames to exclude from hashing
@@ -139,7 +141,7 @@ func run(args []string) error {
 	}
 
 	// Create tarball
-	tarball, err := createTarball(indexContent, assets, cfg.ModulesSrcFiles, cfg.PrerenderedPagesTar)
+	tarball, err := createTarball(indexContent, assets, cfg.ModulesSrcFiles, cfg.PrerenderedPagesTar, cfg.AssetTrees)
 	if err != nil {
 		return fmt.Errorf("failed to create tarball: %v", err)
 	}
@@ -217,10 +219,10 @@ func buildManifestAsset(registryPath string, assets []HashedAsset) (HashedAsset,
 	}
 
 	manifest := &bzpb.RegistryManifest{
-		CommitSha:    registry.GetCommitSha(),
-		CommitDate:   registry.GetCommitDate(),
-		Branch:       registry.GetBranch(),
-		AssetHashes:  map[string]string{},
+		CommitSha:   registry.GetCommitSha(),
+		CommitDate:  registry.GetCommitDate(),
+		Branch:      registry.GetBranch(),
+		AssetHashes: map[string]string{},
 	}
 	for _, a := range assets {
 		if a.OriginalName == a.HashedName {
@@ -448,7 +450,7 @@ func updateIndexHtml(indexPath string, assets []HashedAsset) ([]byte, error) {
 	return []byte(htmlStr), nil
 }
 
-func createTarball(indexContent []byte, assets []HashedAsset, modulesSrcFiles []string, prerenderedPagesTar string) ([]byte, error) {
+func createTarball(indexContent []byte, assets []HashedAsset, modulesSrcFiles []string, prerenderedPagesTar string, assetTrees []string) ([]byte, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 
@@ -461,6 +463,29 @@ func createTarball(indexContent []byte, assets []HashedAsset, modulesSrcFiles []
 	for _, asset := range assets {
 		if err := addFileToTar(tw, asset.HashedName, asset.Content); err != nil {
 			return nil, fmt.Errorf("failed to add %s: %v", asset.HashedName, err)
+		}
+	}
+
+	for _, dir := range assetTrees {
+		tree := os.DirFS(dir)
+		if err := fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			info, err := fs.Stat(tree, name)
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("static asset %s is not a regular file", name)
+			}
+			content, err := fs.ReadFile(tree, name)
+			if err != nil {
+				return err
+			}
+			return addFileToTar(tw, filepath.Base(dir)+"/"+name, content)
+		}); err != nil {
+			return nil, fmt.Errorf("include asset tree %s: %w", dir, err)
 		}
 	}
 
@@ -571,6 +596,7 @@ func parseFlags(args []string) (cfg Config, err error) {
 	fs.StringVar(&cfg.ModuleRegistryPackagesFile, "module_registry_packages_file", "", "the packages registry protobuf file to process (gzipped into the tarball as packages.<hash>.pb.gz)")
 	fs.StringVar(&cfg.BazelFlagDbFile, "bazel_flag_db_file", "", "the bazel flag database protobuf file (gzipped into the tarball as bazelflagdb.pb.gz)")
 	fs.StringVar(&cfg.PrerenderedPagesTar, "prerendered_pages_tar", "", "optional tar of prerendered HTML files to merge into the output tarball verbatim (entries are added as-is)")
+	fs.Var(&cfg.AssetTrees, "asset_tree", "a static asset directory to include by name (repeatable)")
 	fs.Var(&cfg.ModulesSrcFiles, "modules_src", "a file to include under modules/ in the tarball (repeatable)")
 	fs.StringVar(&excludeFromHashStr, "exclude_from_hash", "", "comma-separated list of basenames to exclude from hashing (e.g., favicon.png,robots.txt)")
 	fs.Usage = func() {

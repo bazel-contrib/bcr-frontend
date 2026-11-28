@@ -1,0 +1,139 @@
+// Cache file contents only. Action and directory metadata still travels through
+// the scheduler so it can authorize the input tree for each lease.
+export const maxCacheBytes = 512 * 1024 * 1024;
+const maxEntries = 20_000;
+
+interface Entry {
+  key: string;
+  blob: Blob;
+  lastUsed: number;
+}
+
+interface Usage {
+  bytes: number;
+  entries: number;
+}
+
+function request<T>(operation: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    operation.onsuccess = () => resolve(operation.result);
+    operation.onerror = () => reject(operation.error);
+  });
+}
+
+function committed(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+export class BrowserBlobCache {
+  private constructor(private readonly database: IDBDatabase) {}
+
+  static async open(): Promise<BrowserBlobCache | undefined> {
+    try {
+      const database = await new Promise<IDBDatabase | undefined>((resolve, reject) => {
+        const open = indexedDB.open("bcr-browser-inputs", 1);
+        let blocked = false;
+        open.onblocked = () => {
+          blocked = true;
+          resolve(undefined);
+        };
+        open.onupgradeneeded = () => {
+          const blobs = open.result.createObjectStore("blobs", { keyPath: "key" });
+          blobs.createIndex("lastUsed", "lastUsed");
+          open.result.createObjectStore("usage");
+        };
+        open.onsuccess = () => {
+          if (blocked) open.result.close();
+          else resolve(open.result);
+        };
+        open.onerror = () => reject(open.error);
+      });
+      if (database) {
+        database.onversionchange = () => database.close();
+        return new BrowserBlobCache(database);
+      }
+    } catch {
+      // Storage is optional, including when unavailable in a private window.
+    }
+    return undefined;
+  }
+
+  async usage(): Promise<Usage | undefined> {
+    try {
+      return await request(this.database.transaction("usage").objectStore("usage").get("total"))
+        ?? { bytes: 0, entries: 0 };
+    } catch {
+      return undefined;
+    }
+  }
+
+  async read(key: string, size: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+    try {
+      const transaction = this.database.transaction("blobs", "readwrite");
+      const blobs = transaction.objectStore("blobs");
+      const entry: Entry | undefined = await request(blobs.get(key));
+      if (entry?.blob.size !== size) return undefined;
+      // Touch without decoding the stored Blob inside the transaction.
+      await request(blobs.put({ ...entry, lastUsed: Date.now() } satisfies Entry));
+      return new Uint8Array(await entry.blob.arrayBuffer());
+    } catch {
+      return undefined;
+    }
+  }
+
+  async write(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    if (!bytes.length || bytes.length > maxCacheBytes) return;
+    try {
+      const transaction = this.database.transaction(["blobs", "usage"], "readwrite");
+      const done = committed(transaction);
+      // An aborted request can also reject before we await the transaction.
+      void done.catch(() => {});
+      const blobs = transaction.objectStore("blobs");
+      const stats = transaction.objectStore("usage");
+      const [saved, existing]: [Usage | undefined, Entry | undefined] = await Promise.all([
+        request(stats.get("total")), request(blobs.get(key)),
+      ]);
+      const usage = saved ?? { bytes: 0, entries: 0 };
+      if (existing) {
+        usage.bytes -= existing.blob.size;
+        usage.entries--;
+      }
+      if (usage.bytes + bytes.length > maxCacheBytes || usage.entries >= maxEntries) {
+        if (existing) await request(blobs.delete(key));
+        await new Promise<void>((resolve, reject) => {
+          const cursor = blobs.index("lastUsed").openCursor();
+          cursor.onerror = () => reject(cursor.error);
+          cursor.onsuccess = () => {
+            if (usage.bytes + bytes.length <= maxCacheBytes && usage.entries < maxEntries) {
+              resolve();
+              return;
+            }
+            const oldest = cursor.result;
+            if (!oldest) {
+              transaction.abort();
+              reject(new Error("Browser input cache usage does not match its contents"));
+              return;
+            }
+            const entry: Entry = oldest.value;
+            oldest.delete();
+            usage.bytes -= entry.blob.size;
+            usage.entries--;
+            oldest.continue();
+          };
+        });
+      }
+      blobs.put({ key, blob: new Blob([bytes]), lastUsed: Date.now() } satisfies Entry);
+      stats.put({ bytes: usage.bytes + bytes.length, entries: usage.entries + 1 } satisfies Usage, "total");
+      await done;
+    } catch {
+      // A full or unavailable cache must not fail the action.
+    }
+  }
+
+  close(): void {
+    this.database.close();
+  }
+}

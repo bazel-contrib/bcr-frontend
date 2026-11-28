@@ -16,7 +16,7 @@ const { RemoteCacheComponent } = goog.require("bcrfrontend.remoteCache");
 const { RemoteExecutionComponent } = goog.require(
 	"bcrfrontend.remoteExecution",
 );
-const { toolsCatalog, toolsSelect } = goog.require("soy.bcrfrontend.tools");
+const { remoteWorker, toolsCatalog, toolsSelect } = goog.require("soy.bcrfrontend.tools");
 
 class ToolsSelect extends ContentSelect {
 	/** @param {?dom.DomHelper=} opt_domHelper */
@@ -69,6 +69,11 @@ class ToolsSelect extends ContentSelect {
 			this.select(name, route);
 			return;
 		}
+		if (name === "remote-worker") {
+			this.addTab(name, new RemoteWorkerComponent(this.dom_));
+			this.select(name, route);
+			return;
+		}
 		if (name === "query") {
 			this.addTab(name, new Query(this.dom_));
 			this.select(name, route);
@@ -90,6 +95,52 @@ class ToolsSelect extends ContentSelect {
 			return;
 		}
 		super.selectFail(name, route);
+	}
+}
+
+class RemoteWorkerComponent extends Component {
+	/** @param {?dom.DomHelper=} helper */
+	constructor(helper) {
+		super(helper);
+		this.loaded_ = false;
+	}
+
+	/** @override */
+	createDom() {
+		this.setElementInternal(soy.renderAsElement(remoteWorker));
+	}
+
+	/** @override @param {!Route} route */
+	goHere(route) {
+		super.goHere(route);
+		if (this.loaded_) return;
+		this.loaded_ = true;
+		const mountPoint = /** @type {!HTMLElement} */ (
+			this.getElementStrict().querySelector("[data-remote-worker]")
+		);
+		const style = document.createElement("link");
+		style.rel = "stylesheet";
+		style.href = "/browser-worker/style.css";
+		document.head.appendChild(style);
+		const script = document.createElement("script");
+		script.type = "module";
+		script.src = "/browser-worker/dist/page.js";
+		script.onload = () => {
+			script.remove();
+			const mount = /** @type {?function(!HTMLElement):!Promise<void>} */ (window["bcrMountRemoteWorker"]);
+			if (mount) {
+				mount(mountPoint).catch(() => {
+					mountPoint.textContent = "Could not start the Remote Worker panel.";
+				});
+			} else {
+				mountPoint.textContent = "Remote Worker assets did not initialize.";
+			}
+		};
+		script.onerror = () => {
+			script.remove();
+			mountPoint.textContent = "Remote Worker assets could not load.";
+		};
+		document.head.appendChild(script);
 	}
 }
 

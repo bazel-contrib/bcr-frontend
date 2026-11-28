@@ -97,6 +97,9 @@ func priorPoolSettings(ctx context.Context, db queryer) ([]PoolConfig, error) {
 }
 
 func (s *Scheduler) updatePool(ctx context.Context, settings PoolConfig) error {
+	if settings.Browser {
+		return status.Error(codes.InvalidArgument, "use browser pool creation")
+	}
 	if err := settings.validate(); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
@@ -110,10 +113,19 @@ func (s *Scheduler) updatePool(ctx context.Context, settings PoolConfig) error {
 			}
 			return err
 		}
+		if _, err := browserInvite(ctx, tx, settings.Instance); status.Code(err) != codes.NotFound {
+			if err != nil {
+				return err
+			}
+			return status.Error(codes.FailedPrecondition, "this instance is reserved for its browser pool")
+		}
 		now := time.Now()
 		old, err := readPoolSettings(ctx, tx, settings.ID)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return err
+		}
+		if err == nil && old.Browser {
+			return status.Error(codes.FailedPrecondition, "browser pools have a fixed execution platform and instance")
 		}
 		if err == nil && (old.Instance != settings.Instance || !maps.Equal(old.Platform, settings.Platform) || old.IrohGatewayID != settings.IrohGatewayID) {
 			var busy bool

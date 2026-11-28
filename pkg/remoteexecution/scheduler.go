@@ -29,20 +29,22 @@ import (
 )
 
 const (
-	heartbeatInterval = 5 * time.Second
-	leaseDuration     = 30 * time.Second
-	offerDuration     = 10 * time.Second
-	pollInterval      = 250 * time.Millisecond
-	longPoll          = 15 * time.Second
-	maxAttempts       = 3
-	activityRetention = 100000
-	defaultTimeout    = 10 * time.Minute
-	maxTimeout        = time.Hour
+	heartbeatInterval    = 5 * time.Second
+	leaseDuration        = 30 * time.Second
+	offerDuration        = 10 * time.Second
+	pollInterval         = 250 * time.Millisecond
+	longPoll             = 15 * time.Second
+	clientReconnectGrace = 30 * time.Second
+	maxAttempts          = 3
+	activityRetention    = 100000
+	defaultTimeout       = 10 * time.Minute
+	maxTimeout           = time.Hour
 )
 
 var validID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 type PoolConfig struct {
+	Browser        bool              `json:"browser,omitempty"`
 	ID             string            `json:"id"`
 	Name           string            `json:"name"`
 	Instance       string            `json:"instance,omitempty"`
@@ -97,6 +99,9 @@ func (c Config) validate() error {
 	}
 	pools := map[string]bool{}
 	for _, pool := range c.Pools {
+		if pool.Browser {
+			return fmt.Errorf("browser pool %q must be created through the administration API", pool.ID)
+		}
 		if pools[pool.ID] {
 			return fmt.Errorf("invalid or duplicate pool ID %q", pool.ID)
 		}
@@ -232,7 +237,7 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
-		if version > 3 {
+		if version > 5 {
 			return fmt.Errorf("unsupported execution database version %d", version)
 		}
 		if version == 0 {
@@ -249,6 +254,20 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 		}
 		if version < 3 {
 			if _, err := tx.ExecContext(ctx, instanceSchema); err != nil {
+				return err
+			}
+		}
+		if version < 4 {
+			if _, err := tx.ExecContext(ctx, browserSchema); err != nil {
+				return err
+			}
+		}
+		if version < 5 {
+			if _, err := tx.ExecContext(ctx, `
+				ALTER TABLE operations ADD COLUMN client_streams INTEGER NOT NULL DEFAULT 0;
+				ALTER TABLE operations ADD COLUMN cancel_after INTEGER;
+				CREATE INDEX operations_cancel_after ON operations(cancel_after) WHERE cancel_after IS NOT NULL;
+				PRAGMA user_version = 5;`); err != nil {
 				return err
 			}
 		}
@@ -296,7 +315,17 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE workers SET deadline = 0 WHERE deadline != -1"); err != nil {
 			return err
 		}
-		return expire(ctx, tx, time.Now())
+		now := time.Now()
+		// Streams from the previous process are gone. Allow clients to resume by
+		// name without extending a reconnect deadline already in progress.
+		if _, err := tx.ExecContext(ctx, `UPDATE operations SET client_streams=0,
+			cancel_after=COALESCE(cancel_after, ?) WHERE state != ?`, now.Add(clientReconnectGrace).UnixNano(), completed); err != nil {
+			return err
+		}
+		if err := expireDetachedOperations(ctx, tx, now); err != nil {
+			return err
+		}
+		return expire(ctx, tx, now)
 	})
 }
 

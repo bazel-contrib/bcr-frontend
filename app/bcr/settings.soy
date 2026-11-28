@@ -42,6 +42,11 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
   <div class="tool-settings">
     <h1 class="h2 mb-2">Tools</h1>
     <p class="color-fg-muted">This browser saves connection settings, including tokens and Iroh tickets, across tabs and sessions.</p>
+    <div class="mb-3">
+      <button class="btn" type="button" data-tool-copy aria-describedby="tool-settings-link-note">Copy settings link</button>
+      <p id="tool-settings-link-note" class="text-small color-fg-muted mt-2 mb-0">Opening the link replaces that browser’s tool settings. The link includes saved tokens and Iroh tickets.</p>
+      <p class="text-small mb-0" data-tool-share-status role="status"></p>
+    </div>
     <p class="color-fg-danger text-small mb-0" data-tool-save role="status" hidden></p>
     <div class="tool-settings-connections">
       <form class="bes-backend-form" data-tool-probe="bes" aria-label="Build Events connection">
@@ -73,6 +78,20 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
         {toolConnectionTest()}
       </form>
     </div>
+    <section class="bes-events-side-section" aria-label="Remote Worker settings">
+      {sectionHeader(title: 'Remote Worker')}
+      <div class="bes-backend-form">
+        <label class="FormControl-label width-full">Default input limit per action (MiB)
+          <input class="form-control input-block" type="number" min="1" step="1" data-tool-setting="worker-input-limit">
+        </label>
+        <label class="bes-group-option">
+          <input type="checkbox" data-tool-setting="worker-auto-join"> Automatically join when opening a pool invite link
+        </label>
+        <label class="bes-group-option">
+          <input type="checkbox" data-tool-setting="worker-auto-rejoin"> Automatically rejoin after a connection or session error
+        </label>
+      </div>
+    </section>
     <section class="bes-events-side-section">
       {sectionHeader(title: 'Bazel and worker endpoints')}
       <p class="color-fg-muted">These addresses label the diagram and flags. Use addresses reachable from Bazel and the workers.</p>

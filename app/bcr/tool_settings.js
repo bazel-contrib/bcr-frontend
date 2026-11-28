@@ -16,6 +16,9 @@ const ToolSetting = {
 	BAZEL_REMOTE_CACHE: "bcr.tools.bazel-remote-cache",
 	BAZEL_REMOTE_EXECUTOR: "bcr.tools.bazel-remote-executor",
 	WORKER_ENDPOINT: "bcr.tools.worker-endpoint",
+	REMOTE_WORKER_INPUT_LIMIT: "bcr.tools.remote-worker-input-limit",
+	REMOTE_WORKER_AUTO_JOIN: "bcr.tools.remote-worker-auto-join",
+	REMOTE_WORKER_AUTO_REJOIN: "bcr.tools.remote-worker-auto-rejoin",
 };
 
 /**
@@ -61,8 +64,13 @@ function toolSetting(key) {
 	switch (key) {
 		case ToolSetting.BUILD_EVENT_FOLLOW:
 		case ToolSetting.BUILD_EVENT_AUTO_LOAD:
+		case ToolSetting.REMOTE_WORKER_AUTO_REJOIN:
 			return "1";
 		case ToolSetting.BUILD_EVENT_BACKEND:
+			// This deployment proxies the invocation API on the same origin.
+			return window.location.origin === "https://bazel.grpc.run"
+				? window.location.origin
+				: "http://localhost:1974";
 		case ToolSetting.REMOTE_EXECUTION_SCHEDULER:
 		case ToolSetting.REMOTE_CACHE_STATUS:
 		case ToolSetting.WORKER_ENDPOINT:
@@ -79,6 +87,8 @@ function toolSetting(key) {
 			return "grpc://localhost:1972";
 		case ToolSetting.BAZEL_REMOTE_EXECUTOR:
 			return "grpc://localhost:1971";
+		case ToolSetting.REMOTE_WORKER_INPUT_LIMIT:
+			return "64";
 		default:
 			return "";
 	}

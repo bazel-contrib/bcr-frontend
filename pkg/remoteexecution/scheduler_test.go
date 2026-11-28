@@ -245,6 +245,23 @@ func TestSchedulerStatusAndReadiness(t *testing.T) {
 	get("readyz", "", http.StatusServiceUnavailable)
 }
 
+func startExecutionTestServer(t *testing.T, s *Scheduler) (*grpc.Server, *grpc.ClientConn) {
+	t.Helper()
+	listener := bufconn.Listen(2 << 20)
+	server := remotecache.NewServer(s, nil, nil, s.ServerOptions()...)
+	s.RegisterREAPI(server)
+	go server.Serve(listener)
+	t.Cleanup(server.Stop)
+	conn, err := grpc.NewClient("passthrough:///remote-execution",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return server, conn
+}
+
 func TestSchedulerLeaseAndCache(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -265,18 +282,8 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.Close() }()
-	listener := bufconn.Listen(2 << 20)
-	server := remotecache.NewServer(s, nil, nil, s.ServerOptions()...)
-	s.RegisterREAPI(server)
-	go server.Serve(listener)
+	server, conn := startExecutionTestServer(t, s)
 	defer server.Stop()
-	conn, err := grpc.NewClient("passthrough:///remote-execution",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
 	client := re.NewExecutionClient(conn)
 	if _, err := re.NewCapabilitiesClient(conn).GetCapabilities(ctx, &re.GetCapabilitiesRequest{InstanceName: "builds"}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("unauthenticated capabilities: %v", err)
@@ -429,6 +436,108 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 	if err != nil || len(history.GetAttempts()) != 1 || history.Attempts[0].InvocationId != "test-invocation" {
 		t.Fatalf("worker history: %v, %v", history, err)
 	}
+	t.Run("disconnect cancels queued and running work after a reconnect window", func(t *testing.T) {
+		open := func() (string, context.CancelFunc) {
+			t.Helper()
+			streamCtx, stop := context.WithCancel(clientCtx)
+			t.Cleanup(stop)
+			stream, err := client.Execute(streamCtx, &re.ExecuteRequest{InstanceName: "builds", ActionDigest: action, SkipCacheLookup: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op, err := stream.Recv()
+			if err != nil || op.GetDone() {
+				t.Fatalf("execute: %v, %v", op, err)
+			}
+			return op.GetName(), stop
+		}
+		waitForStreams := func(name string, want int) sql.NullInt64 {
+			t.Helper()
+			for {
+				var count int
+				var deadline sql.NullInt64
+				if err := s.db.QueryRowContext(ctx, "SELECT client_streams, cancel_after FROM operations WHERE name=?", name).
+					Scan(&count, &deadline); err != nil {
+					t.Fatal(err)
+				}
+				if count == want {
+					return deadline
+				}
+				if err := pause(ctx, 5*time.Millisecond); err != nil {
+					t.Fatalf("stream count for %s: got %d, want %d (%v)", name, count, want, err)
+				}
+			}
+		}
+		runningName, disconnectRunning := open()
+		work := new(pb.LeaseWorkResponse)
+		rpc("lease", &pb.LeaseWorkRequest{SessionId: registration.SessionId, RequestId: "poll-disconnect"}, work)
+		leaseID := work.GetOffer().GetLeaseId()
+		rpc("acknowledge", &pb.AcknowledgeLeaseRequest{SessionId: registration.SessionId, LeaseId: leaseID}, new(pb.AcknowledgeLeaseResponse))
+		queuedName, disconnectQueued := open()
+		attach := func() context.CancelFunc {
+			t.Helper()
+			waitCtx, stop := context.WithCancel(clientCtx)
+			t.Cleanup(stop)
+			stream, err := client.WaitExecution(waitCtx, &re.WaitExecutionRequest{Name: queuedName})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op, err := stream.Recv()
+			if err != nil || op.GetDone() {
+				t.Fatalf("reattach: %v, %v", op, err)
+			}
+			return stop
+		}
+		disconnectWaiter := attach()
+		disconnectQueued()
+		if waitForStreams(queuedName, 1).Valid {
+			t.Fatal("operation with a waiter became eligible for cancellation")
+		}
+		disconnectWaiter()
+		if deadline := waitForStreams(queuedName, 0); !deadline.Valid || deadline.Int64 <= time.Now().UnixNano() {
+			t.Fatalf("queued action has no reconnect window: %v", deadline)
+		}
+		disconnectWaiter = attach()
+		if waitForStreams(queuedName, 1).Valid {
+			t.Fatal("reattaching did not clear the cancellation deadline")
+		}
+		disconnectWaiter()
+		disconnectRunning()
+		for _, name := range []string{queuedName, runningName} {
+			if !waitForStreams(name, 0).Valid {
+				t.Fatalf("missing cancellation deadline for %s", name)
+			}
+		}
+		if err := s.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{queuedName, runningName} {
+			got, err := operations.GetOperation(clientCtx, &lro.GetOperationRequest{Name: name})
+			if err != nil || got.GetDone() {
+				t.Fatalf("operation cancelled during reconnect window: %v, %v", got, err)
+			}
+		}
+		// Advance the persisted deadlines without sleeping for the reconnect window.
+		if _, err := s.db.ExecContext(ctx, "UPDATE operations SET cancel_after=1 WHERE name IN (?, ?)", queuedName, runningName); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{queuedName, runningName} {
+			got, err := operations.GetOperation(clientCtx, &lro.GetOperationRequest{Name: name})
+			result := new(re.ExecuteResponse)
+			if err != nil || !got.GetDone() || got.GetResponse() == nil ||
+				got.GetResponse().UnmarshalTo(result) != nil || result.GetStatus().GetCode() != int32(codes.Canceled) {
+				t.Fatalf("operation %s was not cancelled: %v, %v", name, got, err)
+			}
+		}
+		heartbeat := new(pb.HeartbeatResponse)
+		rpc("heartbeat", &pb.HeartbeatRequest{SessionId: registration.SessionId, ActiveLeaseIds: []string{leaseID}}, heartbeat)
+		if len(heartbeat.GetLeases()) != 1 || heartbeat.GetLeases()[0].GetRevoke() != pb.LeaseRevocationReason_LEASE_REVOCATION_REASON_CANCELLED {
+			t.Fatalf("cancelled work lease was not revoked: %v", heartbeat)
+		}
+	})
 	uncached, err := client.Execute(clientCtx, &re.ExecuteRequest{InstanceName: "builds", ActionDigest: action, SkipCacheLookup: true})
 	if err != nil {
 		t.Fatal(err)
@@ -441,7 +550,8 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 	rpc("lease", &pb.LeaseWorkRequest{SessionId: registration.SessionId, RequestId: "poll-before-restart"}, active)
 	rpc("acknowledge", &pb.AcknowledgeLeaseRequest{SessionId: registration.SessionId, LeaseId: active.GetOffer().GetLeaseId()}, new(pb.AcknowledgeLeaseResponse))
 
-	server.Stop()
+	conn.Close()
+	server.GracefulStop()
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -463,6 +573,21 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	leaseCtx, stopLease := context.WithTimeout(workerCtx, 100*time.Millisecond)
+	defer stopLease()
+	detached, err := s.LeaseWork(leaseCtx, &pb.LeaseWorkRequest{SessionId: registered.SessionId, RequestId: "poll-before-reattach"})
+	if status.Code(err) != codes.DeadlineExceeded || detached.GetOffer() != nil {
+		t.Fatalf("unwatched operation was eligible for a new lease: %v, %v", detached, err)
+	}
+	newServer, newConn := startExecutionTestServer(t, s)
+	defer newServer.Stop()
+	recovered, err := re.NewExecutionClient(newConn).WaitExecution(clientCtx, &re.WaitExecutionRequest{Name: recovery.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op, err := recovered.Recv(); err != nil || op.GetDone() {
+		t.Fatalf("resume after scheduler restart: %v, %v", op, err)
 	}
 	reissued, err := s.LeaseWork(workerCtx, &pb.LeaseWorkRequest{SessionId: registered.SessionId, RequestId: "poll-after-restart"})
 	if err != nil || reissued.GetOffer().GetOperationName() != recovery.Name || reissued.GetOffer().GetLeaseId() == previous {
@@ -523,5 +648,107 @@ func TestPoolTimelineReplaysEveryOperationTransition(t *testing.T) {
 	reset, err := s.readTimeline(ctx, "linux", &after)
 	if err != nil || !reset.Snapshot || reset.Cursor != "8" {
 		t.Fatalf("invalid cursor did not get a new snapshot: %+v, %v", reset, err)
+	}
+}
+
+func TestBrowserWorkerPreflight(t *testing.T) {
+	const origin = "https://worker.example"
+	handler := HTTPAccess(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("preflight reached the worker handler: %s", r.URL.Path)
+	}), origin)
+	for _, test := range []struct {
+		name   string
+		origin string
+		path   string
+		status int
+	}{
+		{"worker RPC", origin, "worker/register", http.StatusNoContent},
+		{"CAS upload", origin, "worker/session/lease/blobs/hash/1", http.StatusNoContent},
+		{"other origin", "https://other.example", "worker/register", http.StatusForbidden},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodOptions, "https://scheduler.example"+HTTPPrefix+test.path, nil)
+			request.Header.Set("Origin", test.origin)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != test.status {
+				t.Fatalf("got status %d, want %d", response.Code, test.status)
+			}
+			if test.status == http.StatusNoContent {
+				headers := response.Result().Header
+				if headers.Get("Access-Control-Allow-Origin") != origin ||
+					headers.Get("Access-Control-Allow-Methods") != "GET, POST, PUT, OPTIONS" ||
+					headers.Get("Access-Control-Allow-Headers") != "Authorization, Content-Type" {
+					t.Fatalf("unexpected preflight headers: %v", headers)
+				}
+			}
+		})
+	}
+}
+
+func TestManagedBrowserPool(t *testing.T) {
+	config := Config{
+		ClientToken: "client-execution-test-token",
+		ViewerToken: "viewer-execution-test-token",
+		AdminToken:  "admin-execution-test-token",
+	}
+	dir := t.TempDir()
+	cache, err := remotecache.NewFileCache(filepath.Join(dir, "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(filepath.Join(dir, "execution.sqlite"), config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	handler := s.Handler()
+	call := func(method, path, token, body string, want int) []byte {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://scheduler.example"+HTTPPrefix+path, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s: HTTP %d, want %d: %s", method, path, res.Code, want, res.Body)
+		}
+		return res.Body.Bytes()
+	}
+	const settings = `{"id":"browser-01","name":"Browser pool"}`
+	call("POST", "admin/browser-pools", config.ViewerToken, settings, 401)
+	call("POST", "admin/browser-pools", config.AdminToken, settings, 201)
+	call("POST", "admin/browser-pools", config.AdminToken, settings, 409)
+	call("GET", "admin/browser-pools/browser-01/invite", config.ViewerToken, "", 401)
+	var invite map[string]string
+	if err := json.Unmarshal(call("GET", "admin/browser-pools/browser-01/invite", config.AdminToken, "", 200), &invite); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "worker/browser-enroll/browser-01", config.ViewerToken, "", 401)
+	var worker, second map[string]string
+	for _, result := range []*map[string]string{&worker, &second} {
+		if err := json.Unmarshal(call("POST", "worker/browser-enroll/browser-01", invite["invite"], "", 200), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if worker["workerId"] == second["workerId"] || worker["token"] == invite["invite"] {
+		t.Fatal("enrollment did not issue distinct worker credentials")
+	}
+	platform := `{"properties":[{"name":"OSFamily","value":"Linux"},{"name":"Arch","value":"arm64"},{"name":"workerRuntime","value":"browser"}]}`
+	registration := fmt.Sprintf(`{"workerId":%q,"registrationId":"tab","slots":1,"platform":%s}`, worker["workerId"], platform)
+	call("POST", "worker/register", second["token"], registration, 401)
+	claim := "browser-v1:browser-01:" + worker["workerId"]
+	call("POST", "worker/register", claim+":"+browserSignature([]byte(invite["invite"]), claim), registration, 401)
+	var registered pb.RegisterWorkerResponse
+	if err := protojson.Unmarshal(call("POST", "worker/register", worker["token"], registration, 200), &registered); err != nil {
+		t.Fatal(err)
+	}
+	if registered.PoolId != "browser-01" || registered.SessionId == "" {
+		t.Fatalf("unexpected registration: %v", &registered)
+	}
+	call("PUT", "admin/pools/native", config.AdminToken, `{"id":"native","instance":"browser-01"}`, 409)
+	ctx := context.Background()
+	pool, err := readPoolSettings(ctx, s.db, "browser-01")
+	if err != nil || !pool.Browser || pool.Instance != "browser-01" {
+		t.Fatalf("unexpected instance: %+v, %v", pool, err)
 	}
 }

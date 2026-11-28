@@ -1346,6 +1346,10 @@ html:has(.action-query-fullscreen[open]) {
 	grid-area: 2 / 3;
 }
 
+.tools-net-face-remote-worker {
+	grid-area: 3 / 2;
+}
+
 .tools-net-face-execution-log {
 	grid-area: 3 / 1;
 }
@@ -2581,20 +2585,46 @@ html:has(.action-query-fullscreen[open]) {
 
 .rex-timeline-workers {
 	display: grid;
-	gap: 4px;
+	gap: 12px;
 }
 
 .rex-timeline-worker {
 	display: grid;
-	grid-template-columns: minmax(100px, 0.25fr) minmax(0, 1fr);
-	align-items: center;
-	gap: 8px;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 4px;
 }
 
 .rex-timeline-worker-label {
-	display: grid;
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
 	min-width: 0;
+	padding-inline: 8px;
 	overflow-wrap: anywhere;
+}
+
+.rex-timeline-worker-label > a {
+	min-width: 0;
+}
+
+.rex-timeline-worker-label > :last-child {
+	flex: none;
+}
+
+.rex-timeline-worker-presence {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--fgColor-muted, var(--color-fg-muted));
+}
+
+.rex-timeline-worker-presence[data-worker-state="online"] {
+	background: var(--fgColor-success, var(--color-success-fg));
+}
+
+.rex-timeline-worker-presence[data-worker-state="draining"] {
+	background: var(--fgColor-attention, var(--color-attention-fg));
 }
 
 .rex-timeline-worker-track {

@@ -549,6 +549,7 @@ class InvocationGroupsComponent extends Component {
 			id ||
 			remembered ||
 			readToolSetting(ToolSetting.BUILD_EVENT_BACKEND) ||
+			toolSetting(ToolSetting.BUILD_EVENT_BACKEND) === window.location.origin ||
 			!sameGroup ||
 			this.watchedId_
 		) {

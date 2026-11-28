@@ -9,6 +9,7 @@ const soy = goog.require("goog.soy");
 const { Component, Route } = goog.require("stack.ui");
 const { ContentSelect } = goog.require("bcrfrontend.ContentSelect");
 const { getApplication } = goog.require("bcrfrontend.common");
+const { copyToClipboard } = goog.require("bcrfrontend.clipboard");
 const { RefreshController, RefreshMode } = goog.require("bcrfrontend.refresh");
 const { openInvocationBackend, openExecutionIrohBackend } = goog.require(
 	"bcrfrontend.invocationTransport",
@@ -115,7 +116,25 @@ const TOOL_FIELDS = {
 	"bazel-cache": ToolSetting.BAZEL_REMOTE_CACHE,
 	"bazel-executor": ToolSetting.BAZEL_REMOTE_EXECUTOR,
 	"worker": ToolSetting.WORKER_ENDPOINT,
+	"worker-input-limit": ToolSetting.REMOTE_WORKER_INPUT_LIMIT,
+	"worker-auto-join": ToolSetting.REMOTE_WORKER_AUTO_JOIN,
+	"worker-auto-rejoin": ToolSetting.REMOTE_WORKER_AUTO_REJOIN,
 };
+
+const TOOL_SETTINGS_PATH = "/settings/tools";
+const TOOL_SETTINGS_LINK_VERSION = "1";
+
+/**
+ * @param {string} value
+ * @return {boolean}
+ */
+function validWorkerInputLimit(value) {
+	const limit = Number(value);
+	return (
+		value === "" ||
+		(limit >= 1 && Number.isInteger(limit) && Number.isSafeInteger(limit * 1024 * 1024))
+	);
+}
 
 /** @type {!Object<string, string>} */
 const BAZEL_FLAGS = {
@@ -229,26 +248,34 @@ class SettingsToolsComponent extends Component {
 		const status = /** @type {!HTMLElement} */ (
 			root.querySelector("[data-tool-save]")
 		);
+		const copyButton = /** @type {!HTMLElement} */ (
+			root.querySelector("[data-tool-copy]")
+		);
+		this.getHandler().listen(copyButton, events.EventType.CLICK, () => {
+			this.copySettingsLink_();
+		});
+		this.getHandler().listen(window, "hashchange", () => {
+			if (this.importSettingsLink_()) this.refreshFields_();
+		});
+		this.importSettingsLink_();
+		this.refreshFields_();
 		for (const input of root.querySelectorAll("input[data-tool-setting]")) {
 			const field = /** @type {!HTMLInputElement} */ (input);
 			const key = TOOL_FIELDS[String(field.getAttribute("data-tool-setting"))];
 			const checkbox = field.type === "checkbox";
-			if (checkbox) {
-				field.checked = toolSetting(key) === "1";
-			} else {
-				field.value = readToolSetting(key);
-				if (
-					!field.value &&
-					key !== ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN &&
-					toolSetting(key)
-				)
-					field.placeholder = toolSetting(key);
-			}
 			this.getHandler().listen(
 				field,
 				checkbox ? events.EventType.CHANGE : events.EventType.INPUT,
 				() => {
 					const value = checkbox ? (field.checked ? "1" : "0") : field.value;
+					if (
+						key === ToolSetting.REMOTE_WORKER_INPUT_LIMIT &&
+						(!field.validity.valid || !validWorkerInputLimit(value))
+					) {
+						status.hidden = false;
+						status.textContent = "Enter a positive whole number of MiB for the worker input limit.";
+						return;
+					}
 					const saved = writeToolSetting(key, value);
 					status.hidden = saved;
 					status.textContent = saved
@@ -269,7 +296,95 @@ class SettingsToolsComponent extends Component {
 				},
 			);
 		}
+	}
+
+	/** @private */
+	refreshFields_() {
+		for (const input of this.getElementStrict().querySelectorAll(
+			"input[data-tool-setting]",
+		)) {
+			const field = /** @type {!HTMLInputElement} */ (input);
+			const key = TOOL_FIELDS[String(field.getAttribute("data-tool-setting"))];
+			if (field.type === "checkbox") {
+				field.checked = toolSetting(key) === "1";
+			} else {
+				field.value = readToolSetting(key);
+				if (!field.value && key !== ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN)
+					field.placeholder = toolSetting(key) || field.placeholder;
+			}
+		}
 		this.updateDiagram_();
+	}
+
+	/** @private */
+	copySettingsLink_() {
+		const url = new URL(TOOL_SETTINGS_PATH, window.location.origin);
+		const params = new URLSearchParams({ "tools-settings": TOOL_SETTINGS_LINK_VERSION });
+		for (const name of Object.keys(TOOL_FIELDS)) {
+			params.set(name, readToolSetting(TOOL_FIELDS[name]));
+		}
+		url.hash = params.toString();
+		try {
+			if (copyToClipboard(url.href)) {
+				this.showShareStatus_("Settings link copied.", false);
+				return;
+			}
+		} catch (_error) {
+			// Clipboard access can be disabled by the browser.
+		}
+		this.showShareStatus_("Could not copy the settings link.", true);
+	}
+
+	/**
+	 * @private
+	 * @return {boolean}
+	 */
+	importSettingsLink_() {
+		const url = new URL(window.location.href);
+		if (url.pathname !== TOOL_SETTINGS_PATH) return false;
+		const params = new URLSearchParams(url.hash.slice(1));
+		if (!params.has("tools-settings")) return false;
+		url.hash = "";
+		window.history.replaceState(window.history.state, "", url);
+
+		const fields = Object.keys(TOOL_FIELDS);
+		// Import a complete configuration so a link cannot change endpoints while keeping the old tokens.
+		if (
+			params.get("tools-settings") !== TOOL_SETTINGS_LINK_VERSION ||
+			fields.some(name => params.getAll(name).length !== 1) ||
+			!validWorkerInputLimit(params.get("worker-input-limit") || "")
+		) {
+			this.showShareStatus_("This settings link is invalid or uses an unsupported version.", true);
+			return false;
+		}
+		const previous = /** @type {!Array<{key: !ToolSetting, value: string}>} */ ([]);
+		for (const name of fields) {
+			const key = TOOL_FIELDS[name];
+			const saved = readToolSetting(key);
+			if (!writeToolSetting(key, params.get(name) || "")) {
+				for (const entry of previous.reverse()) {
+					writeToolSetting(entry.key, entry.value);
+				}
+				this.showShareStatus_("Could not apply the settings link in this browser.", true);
+				return false;
+			}
+			previous.push({ key, value: saved });
+		}
+		this.showShareStatus_("Tool settings applied from the link.", false);
+		return true;
+	}
+
+	/**
+	 * @private
+	 * @param {string} message
+	 * @param {boolean} error
+	 */
+	showShareStatus_(message, error) {
+		const status = /** @type {!HTMLElement} */ (
+			this.getElementStrict().querySelector("[data-tool-share-status]")
+		);
+		status.textContent = message;
+		status.classList.toggle("color-fg-danger", error);
 	}
 
 	/** @private */

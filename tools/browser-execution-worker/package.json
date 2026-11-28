@@ -1,0 +1,16 @@
+{
+  "name": "bcr-browser-execution-worker",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc",
+    "start": "node serve.mjs"
+  },
+  "dependencies": {
+    "unkernel": "0.2.0-261127-3b71fa5"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

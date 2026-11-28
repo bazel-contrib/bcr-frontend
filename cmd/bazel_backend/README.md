@@ -394,6 +394,10 @@ activity. **Instances** lists the configured REAPI namespaces, their pools,
 and queue totals on the connected scheduler. Existing pool settings are
 migrated to instance records in place. A graceful stop shows the worker going offline as soon as it drains.
 If the worker disappears, its heartbeat lease expires after 30 seconds.
+When the last `Execute` or `WaitExecution` stream disconnects, the scheduler
+stops assigning new leases for that action. The client has 30 seconds to
+resume with `WaitExecution`. After that, the scheduler marks unfinished
+actions cancelled and revokes their worker leases.
 
 Build Events, Remote Execution observation, and the Iroh gateway backend
 can all share `--http_listen` (1974 here). The optional separate
@@ -472,9 +476,10 @@ inward as time advances, and their length shows action duration.
 Colors identify mnemonics, and arrows connect producers to consumers. Hover
 over a segment to see its timing and highlight its dependencies. The longest
 chain of measured actions starts at 12 o’clock. Click an action to rotate
-its downstream dependency chain onto that spoke and show edges between the
-actions on that chain. The left column lists the chain. Open mnemonic-colored
-circles mark steps without timing in dependency order. Click empty space or
+its downstream dependency chain onto that spoke and show the incoming and
+outgoing edges of every action on the spoke. The left column lists the chain.
+Open mnemonic-colored circles mark steps without timing in dependency order.
+Click empty space or
 **Critical path** to restore the default. Use **Show edges** to toggle the
 dependency lines.
 Switch between **Remaining Actions**, **Action Timing (Epoch)**, and

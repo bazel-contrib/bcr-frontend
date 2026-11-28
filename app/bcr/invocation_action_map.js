@@ -1780,7 +1780,7 @@ class InvocationActionMap {
 		for (const edge of this.timelineEdges_) {
 			const { producer, consumer } = edge;
 			const highlighted = this.selectedAction_
-				? this.path_.has(producer.index) && this.path_.has(consumer.index)
+				? this.path_.has(producer.index) || this.path_.has(consumer.index)
 				: this.pathLinks_.get(consumer.index) === producer.index ||
 					producer === this.hovered_ ||
 					consumer === this.hovered_;

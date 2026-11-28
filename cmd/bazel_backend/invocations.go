@@ -356,7 +356,7 @@ serving:
 			break serving
 		case <-executionSweep:
 			if err := scheduler.Sweep(ctx); err != nil && ctx.Err() == nil {
-				logger.Printf("expire remote execution leases: %v", err)
+				logger.Printf("sweep remote execution operations and leases: %v", err)
 			}
 		case <-sweep.C:
 			if _, err := store.ExpireIncomplete(ctx, time.Now(), *incompleteAfter); err != nil && ctx.Err() == nil {

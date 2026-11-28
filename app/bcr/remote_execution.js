@@ -30,6 +30,35 @@ const TITLES = {
 	worker: "Worker",
 };
 
+/** @typedef {function(!HTMLCanvasElement, string):void} */
+let QRRenderer;
+
+/** @type {?Promise<void>} */
+let qrRenderer;
+
+/** @return {!Promise<void>} */
+function loadQRRenderer() {
+	if (!qrRenderer) {
+		qrRenderer = new Promise((resolve, reject) => {
+			const script = document.createElement("script");
+			script.type = "module";
+			script.src = "/browser-worker/qr.mjs";
+			script.onload = () => {
+				script.remove();
+				const render = /** @type {?QRRenderer} */ (window["bcrDrawBrowserWorkerQR"]);
+				if (render) resolve();
+				else reject(new Error("QR encoder did not initialize."));
+			};
+			script.onerror = () => {
+				script.remove();
+				reject(new Error("QR encoder could not load."));
+			};
+			document.head.appendChild(script);
+		});
+	}
+	return qrRenderer;
+}
+
 /**
  * @param {*} value
  * @return {string}
@@ -590,6 +619,7 @@ class RemoteExecutionComponent extends Component {
 		this.timeline_ = null;
 		this.adminBackend_ = "";
 		this.adminToken_ = "";
+		this.browserInviteKey_ = "";
 		/** @private {!Array<!Record>} */
 		this.managedPools_ = [];
 	}
@@ -652,6 +682,14 @@ class RemoteExecutionComponent extends Component {
 				this.saveManagedPool_();
 			},
 		);
+		this.getHandler().listen(
+			this.field_("admin-browser-form"),
+			"submit",
+			(/** !events.BrowserEvent */ event) => {
+				event.preventDefault();
+				void this.createBrowserPool_();
+			},
+		);
 		this.getHandler().listen(this.field_("admin-pool"), "change", () => {
 			this.showManagedPool_(this.input_("admin-pool").value);
 		});
@@ -706,7 +744,10 @@ class RemoteExecutionComponent extends Component {
 			url.searchParams.delete("worker");
 			window.history.replaceState(window.history.state, "", url);
 		}
-		if (state.view !== "pool" || state.pool !== this.pool_) this.timeline_?.close();
+		if (state.view !== "pool" || state.pool !== this.pool_) {
+			this.timeline_?.close();
+			this.clearBrowserInvite_();
+		}
 		if (state.pool !== this.pool_) this.poolName_ = "";
 		if (state.pool !== this.pool_ || state.worker !== this.worker_)
 			this.workerName_ = "";
@@ -749,8 +790,10 @@ class RemoteExecutionComponent extends Component {
 		this.token_ = "";
 		this.adminBackend_ = "";
 		this.adminToken_ = "";
+		this.field_("admin-browser-form").hidden = true;
 		this.field_("admin-form").hidden = true;
 		this.field_("admin-status").textContent = "";
+		this.clearBrowserInvite_();
 		this.setConnectionStatus_("Disconnected", "");
 		super.hide();
 	}
@@ -792,13 +835,14 @@ class RemoteExecutionComponent extends Component {
 	 * @param {string} token
 	 * @param {string} path
 	 * @param {string=} body
+	 * @param {string=} method
 	 * @return {!Promise<!Response>}
 	 */
-	async adminRequest_(origin, token, path, body) {
+	async adminRequest_(origin, token, path, body, method) {
 		const response = await fetch(
 			origin + "/api/remote-execution/admin" + path,
 			{
-				method: body === undefined ? "GET" : "PUT",
+				method: method || (body === undefined ? "GET" : "PUT"),
 				headers: {
 					"Authorization": "Bearer " + token,
 					"Content-Type": "application/json",
@@ -819,6 +863,7 @@ class RemoteExecutionComponent extends Component {
 		);
 		const status = this.field_("admin-status");
 		button.disabled = true;
+		this.field_("admin-browser-form").hidden = true;
 		this.field_("admin-form").hidden = true;
 		this.field_("admin-instance-form").hidden = true;
 		try {
@@ -841,7 +886,15 @@ class RemoteExecutionComponent extends Component {
 			const choices = this.input_("admin-pool");
 			removeChildren(choices);
 			appendChild(choices, createDom("option", { value: "" }, "New pool"));
+			const browserPools = this.field_("admin-browser-pools");
+			removeChildren(browserPools);
 			for (const pool of this.managedPools_) {
+				if (pool["browser"]) {
+					appendChild(browserPools, createDom("div", {}, viewLink(
+						String(pool["name"] || pool["id"]), link("pool", String(pool["id"])),
+					)));
+					continue;
+				}
 				appendChild(
 					choices,
 					createDom(
@@ -854,6 +907,7 @@ class RemoteExecutionComponent extends Component {
 			choices.value = selected;
 			this.showManagedPool_(choices.value);
 			this.field_("admin-form").hidden = false;
+			this.field_("admin-browser-form").hidden = false;
 			this.field_("admin-instance-form").hidden = false;
 		} catch (/** @type {*} */ error) {
 			status.textContent =
@@ -930,6 +984,124 @@ class RemoteExecutionComponent extends Component {
 			status.textContent = error instanceof Error ? error.message : "Could not save the instance.";
 		} finally {
 			save.disabled = false;
+		}
+	}
+
+	/** @private */
+	async createBrowserPool_() {
+		const button = /** @type {!HTMLButtonElement} */ (this.field_("admin-create-browser"));
+		const status = this.field_("admin-status");
+		const id = this.input_("admin-browser-id").value.trim();
+		button.disabled = true;
+		try {
+			await this.adminRequest_(this.adminBackend_, this.adminToken_, "/browser-pools",
+				JSON.stringify({ "id": id, "name": this.input_("admin-browser-name").value.trim() }), "POST");
+			await this.loadManagedPools_();
+			removeChildren(status);
+			appendChild(status, viewLink("Open browser pool " + id, link("pool", id)));
+		} catch (/** @type {*} */ error) {
+			status.textContent = error instanceof Error ? error.message : "Could not create browser pool.";
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	/** @private */
+	clearBrowserInvite_() {
+		this.browserInviteKey_ = "";
+		const panel = this.field_("browser-invite");
+		panel.hidden = true;
+		removeChildren(panel);
+	}
+
+	/** @private @param {!Record} pool */
+	renderBrowserInvite_(pool) {
+		const platform = /** @type {?Record} */ (pool["platform"] || null);
+		const properties = /** @type {!Array<!Record>} */ (platform?.["properties"] || []);
+		if (!properties.some(property => property["name"] === "workerRuntime" && property["value"] === "browser")) {
+			this.clearBrowserInvite_();
+			return;
+		}
+		const poolId = this.pool_;
+		const token = toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN);
+		const adminAddress = toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN);
+		const key = JSON.stringify([poolId, adminAddress, token]);
+		if (this.browserInviteKey_ === key) return;
+		this.clearBrowserInvite_();
+		this.browserInviteKey_ = key;
+		const panel = this.field_("browser-invite");
+		panel.hidden = false;
+		appendChild(panel, createDom("h2", { "class": "h4" }, "Join browser pool"));
+		const message = createDom("p", { "class": "color-fg-muted", "role": "status" },
+			token ? "Loading pool invite…" : "Set the scheduler admin connection in Tools settings to reveal the join link.");
+		appendChild(panel, message);
+		if (token) void this.loadBrowserInvite_(panel, message, key, poolId, adminAddress, token);
+	}
+
+	/**
+	 * @private
+	 * @param {!Element} panel
+	 * @param {!Element} message
+	 * @param {string} key
+	 * @param {string} poolId
+	 * @param {string} adminAddress
+	 * @param {string} token
+	 */
+	async loadBrowserInvite_(panel, message, key, poolId, adminAddress, token) {
+		try {
+			const adminOrigin = schedulerOrigin(adminAddress);
+			const response = await this.adminRequest_(adminOrigin, token,
+				"/browser-pools/" + encodeURIComponent(poolId) + "/invite");
+			const data = /** @type {!Record} */ (await response.json());
+			if (key !== this.browserInviteKey_) return;
+			const originInput = /** @type {!HTMLInputElement} */ (createDom("input", {
+				"type": "url", "class": "form-control input-block", "value": adminOrigin,
+			}));
+			const siteInput = /** @type {!HTMLInputElement} */ (createDom("input", {
+				"type": "url", "class": "form-control input-block", "value": window.location.origin,
+			}));
+			const join = /** @type {!HTMLAnchorElement} */ (createDom("a", {
+				"class": "btn btn-primary", "target": "_blank", "rel": "noopener noreferrer",
+			}, "Open join tab"));
+			const canvas = /** @type {!HTMLCanvasElement} */ (createDom("canvas", {
+				"aria-label": "Scan to join the browser pool", "role": "img", "class": "border rounded-2",
+			}));
+			const form = createDom("div", { "class": "bes-backend-form mb-3" },
+				createDom("label", {}, "Scheduler origin for workers", originInput),
+				createDom("label", {}, "Frontend origin for workers", siteInput),
+				join);
+			appendChild(panel, form);
+			appendChild(panel, canvas);
+			const refresh = async () => {
+				canvas.hidden = true;
+				join.removeAttribute("href");
+				try {
+					const target = schedulerOrigin(originInput.value);
+					const site = schedulerOrigin(siteInput.value);
+					const url = new URL("/tools/remote-worker", site);
+					url.hash = new URLSearchParams({
+						"origin": target, "pool": poolId, "invite": String(data["invite"]),
+					}).toString();
+					join.href = url.href;
+					message.textContent = [target, site].some((/** string */ address) =>
+						["localhost", "127.0.0.1", "[::1]"].includes(new URL(address).hostname))
+						? "This link uses a loopback address. For a phone, enter reachable HTTPS origins."
+						: "Scan the QR code or open the join tab, then choose Join pool.";
+					await loadQRRenderer();
+					if (join.href !== url.href) return;
+					const render = /** @type {QRRenderer} */ (window["bcrDrawBrowserWorkerQR"]);
+					render(canvas, url.href);
+					if (join.href === url.href) canvas.hidden = false;
+				} catch (/** @type {*} */ error) {
+					message.textContent = error instanceof Error ? error.message : "Could not create the join link.";
+				}
+			};
+			originInput.onchange = refresh;
+			siteInput.onchange = refresh;
+			await refresh();
+		} catch (/** @type {*} */ error) {
+			if (key === this.browserInviteKey_)
+				message.textContent = error instanceof Error ? error.message : "Could not load the browser pool invite.";
 		}
 	}
 
@@ -1413,6 +1585,7 @@ class RemoteExecutionComponent extends Component {
 				if (signal.aborted) return;
 				const pool = /** @type {!Record} */ (detail["pool"]);
 				this.poolName_ = String(pool["displayName"] || this.pool_);
+				this.renderBrowserInvite_(pool);
 				/** @type {!Map<string, string>} */
 				const workerNames = new Map();
 				for (const worker of workers)

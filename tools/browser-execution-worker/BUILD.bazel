@@ -1,0 +1,14 @@
+load(":bundle.bzl", "browser_worker_assets")
+
+browser_worker_assets(
+    name = "site_assets",
+    srcs = glob(["src/*.ts"]) + [
+        "index.html",
+        "package.json",
+        "qr.mjs",
+        "style.css",
+        "tsconfig.json",
+        "worker-panel.html",
+    ],
+    visibility = ["//app/bcr:__pkg__"],
+)

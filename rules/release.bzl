@@ -42,6 +42,9 @@ def _compile_release_action(ctx):
     if len(exclude_from_hash) > 0:
         args.add("--exclude_from_hash", ",".join(exclude_from_hash))
 
+    for f in ctx.files.asset_trees:
+        args.add("--asset_tree", f.path)
+
     for f in ctx.files.modules_srcs:
         args.add("--modules_src", f)
 
@@ -50,7 +53,7 @@ def _compile_release_action(ctx):
     args.add_all(ctx.files.hashed_srcs)
 
     # Build inputs list
-    inputs = ctx.files.srcs + ctx.files.hashed_srcs + ctx.files.modules_srcs + [
+    inputs = ctx.files.srcs + ctx.files.hashed_srcs + ctx.files.asset_trees + ctx.files.modules_srcs + [
         ctx.file.index_html,
         ctx.file.registry_file,
     ] + (
@@ -88,6 +91,7 @@ def _release_archive_impl(ctx):
 release_archive = rule(
     implementation = _release_archive_impl,
     attrs = {
+        "asset_trees": attr.label_list(doc = "Static asset directories included under their directory names."),
         "hashed_srcs": attr.label_list(allow_files = True),
         "modules_srcs": attr.label_list(
             allow_files = True,

@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "remoteexecution",
     srcs = [
+        "browser.go",
         "http.go",
         "instances.go",
         "observer.go",

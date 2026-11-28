@@ -41,6 +41,9 @@ func (s *Scheduler) workerPool(ctx context.Context, db queryer, id string) (Pool
 		}
 		return PoolConfig{}, denied
 	}
+	if strings.HasPrefix(token, browserWorkerPrefix+":") {
+		return browserWorkerPool(ctx, db, id, token)
+	}
 	// The gateway signs the pool and the authenticated Iroh peer ID together.
 	claim, signatureText, ok := strings.Cut(token, ":")
 	if !ok || claim != irohCredentialPrefix || len(token) > 320 {
@@ -161,6 +164,9 @@ func (s *Scheduler) RegisterWorker(ctx context.Context, req *pb.RegisterWorkerRe
 		if !matchPlatform(req.Platform, pool.Platform) {
 			return status.Error(codes.FailedPrecondition, "worker platform does not satisfy its pool")
 		}
+		if pool.Browser && (req.Slots != 1 || !strings.HasPrefix(requestToken(ctx), browserWorkerPrefix+":")) {
+			return status.Error(codes.FailedPrecondition, "browser pools use enrolled, single-slot workers")
+		}
 		poolID := pool.ID
 		result.PoolId = poolID
 		now := time.Now()
@@ -168,7 +174,7 @@ func (s *Scheduler) RegisterWorker(ctx context.Context, req *pb.RegisterWorkerRe
 		switch status.Code(err) {
 		case codes.OK:
 			if _, preconfigured := s.config.Workers[req.WorkerId]; !preconfigured && old.worker.PoolId != poolID {
-				return status.Error(codes.PermissionDenied, "Iroh worker identity already belongs to another pool")
+				return status.Error(codes.PermissionDenied, "worker identity already belongs to another pool")
 			}
 			if old.registration == req.RegistrationId && old.deadline > now.UnixNano() {
 				result.SessionId = old.id
@@ -282,7 +288,7 @@ func (s *Scheduler) LeaseWork(ctx context.Context, req *pb.LeaseWorkRequest) (*p
 				return nil
 			}
 			var name string
-			err = tx.QueryRowContext(ctx, "SELECT name FROM operations WHERE pool = ? AND state = ? ORDER BY enqueued, name LIMIT 1",
+			err = tx.QueryRowContext(ctx, "SELECT name FROM operations WHERE pool = ? AND state = ? AND client_streams > 0 ORDER BY enqueued, name LIMIT 1",
 				worker.PoolId, queued).Scan(&name)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
@@ -554,7 +560,11 @@ func endAttempt(ctx context.Context, tx *sql.Tx, record *lease, op *operationRec
 
 func (s *Scheduler) Sweep(ctx context.Context) error {
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		if err := expire(ctx, tx, time.Now()); err != nil {
+		now := time.Now()
+		if err := expireDetachedOperations(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := expire(ctx, tx, now); err != nil {
 			return err
 		}
 		latest, err := activitySequence(ctx, tx)

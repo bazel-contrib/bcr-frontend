@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -111,8 +112,9 @@ func updateOperation(ctx context.Context, tx *sql.Tx, op *operationRecord, worke
 	if op.response == nil {
 		response = nil
 	}
-	if err := save(ctx, tx, op.summary, "UPDATE operations SET data=?, state=?, response=? WHERE name=?",
-		op.summary.State, response, op.summary.OperationName); err != nil {
+	if err := save(ctx, tx, op.summary, `UPDATE operations SET data=?, state=?, response=?,
+		cancel_after=CASE WHEN ? THEN NULL ELSE cancel_after END WHERE name=?`,
+		op.summary.State, response, op.summary.State == completed, op.summary.OperationName); err != nil {
 		return err
 	}
 	return operationEvent(ctx, tx, op.summary, worker)
@@ -351,9 +353,9 @@ func (s *Scheduler) Execute(req *re.ExecuteRequest, stream re.Execution_ExecuteS
 			return err
 		}
 		op.summary.PoolId = pool.ID
-		if err := save(ctx, tx, op.summary, `INSERT INTO operations(data,name,pool,instance,state,enqueued,timeout_ns,cacheable,response)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`, op.summary.OperationName, pool.ID, op.instance, op.summary.State,
-			now.UnixNano(), op.timeout, op.cacheable, response); err != nil {
+		if err := save(ctx, tx, op.summary, `INSERT INTO operations(data,name,pool,instance,state,enqueued,timeout_ns,cacheable,response,client_streams)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, op.summary.OperationName, pool.ID, op.instance, op.summary.State,
+			now.UnixNano(), op.timeout, op.cacheable, response, op.summary.State != completed); err != nil {
 			return err
 		}
 		if err := operationEvent(ctx, tx, op.summary, ""); err != nil {
@@ -364,14 +366,39 @@ func (s *Scheduler) Execute(req *re.ExecuteRequest, stream re.Execution_ExecuteS
 	if err != nil {
 		return err
 	}
+	if op.summary.State != completed {
+		defer s.detachExecutionStream(ctx, op.summary.OperationName)
+	}
 	return s.followOperation(ctx, op.summary.OperationName, stream.Send)
 }
 
 func (s *Scheduler) WaitExecution(req *re.WaitExecutionRequest, stream re.Execution_WaitExecutionServer) error {
-	if err := s.authorizeClient(stream.Context()); err != nil {
+	ctx := stream.Context()
+	if err := s.authorizeClient(ctx); err != nil {
 		return err
 	}
-	return s.followOperation(stream.Context(), req.Name, stream.Send)
+	result, err := s.db.ExecContext(ctx, `UPDATE operations SET client_streams=client_streams+1, cancel_after=NULL
+		WHERE name=? AND state != ?`, req.Name, completed)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 0 {
+		defer s.detachExecutionStream(ctx, req.Name)
+	}
+	return s.followOperation(ctx, req.Name, stream.Send)
+}
+
+func (s *Scheduler) detachExecutionStream(ctx context.Context, name string) {
+	_, err := s.db.ExecContext(context.WithoutCancel(ctx), `UPDATE operations SET client_streams=client_streams-1,
+		cancel_after=CASE WHEN client_streams=1 AND state != ? THEN ? ELSE NULL END WHERE name=? AND client_streams>0`,
+		completed, time.Now().Add(clientReconnectGrace).UnixNano(), name)
+	if err != nil {
+		log.Printf("detach remote execution stream for %s: %v", name, err)
+	}
 }
 
 func (s *Scheduler) followOperation(ctx context.Context, name string, send func(*lro.Operation) error) error {
@@ -423,32 +450,64 @@ func (service operationsService) CancelOperation(ctx context.Context, req *lro.C
 		return nil, err
 	}
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		op, err := readOperation(ctx, tx, req.Name)
-		if err != nil || op.summary.State == completed {
-			return err
-		}
-		now := time.Now()
-		if op.summary.State == leased || op.summary.State == running {
-			record, err := scanLease(tx.QueryRowContext(ctx, leaseFields+" WHERE operation=? AND state IN (?, ?)", req.Name, offered, executing))
-			if err != nil {
-				return err
-			}
-			record.attempt.State = pb.AttemptState_ATTEMPT_STATE_CANCELLED
-			record.attempt.FinishedAt = timestamppb.New(now)
-			if err := updateLease(ctx, tx, record); err != nil {
-				return err
-			}
-			if err := refreshWorker(ctx, tx, record.session); err != nil {
-				return err
-			}
-		}
-		setOutcome(op, &re.ExecuteResponse{Status: &rpcstatus.Status{Code: int32(codes.Canceled), Message: "execution cancelled"}}, now)
-		if err := updateOperation(ctx, tx, op, op.summary.WorkerId); err != nil {
-			return err
-		}
-		return poolEvent(ctx, tx, op.summary.PoolId)
+		return cancelOperation(ctx, tx, req.Name, time.Now(), "execution cancelled")
 	})
 	return &emptypb.Empty{}, err
+}
+
+func cancelOperation(ctx context.Context, tx *sql.Tx, name string, now time.Time, reason string) error {
+	op, err := readOperation(ctx, tx, name)
+	if err != nil || op.summary.State == completed {
+		return err
+	}
+	if op.summary.State == leased || op.summary.State == running {
+		record, err := scanLease(tx.QueryRowContext(ctx, leaseFields+" WHERE operation=? AND state IN (?, ?)", name, offered, executing))
+		if err != nil {
+			return err
+		}
+		record.attempt.State = pb.AttemptState_ATTEMPT_STATE_CANCELLED
+		record.attempt.FinishedAt = timestamppb.New(now)
+		if err := updateLease(ctx, tx, record); err != nil {
+			return err
+		}
+		if err := refreshWorker(ctx, tx, record.session); err != nil {
+			return err
+		}
+	}
+	setOutcome(op, &re.ExecuteResponse{Status: &rpcstatus.Status{Code: int32(codes.Canceled), Message: reason}}, now)
+	if err := updateOperation(ctx, tx, op, op.summary.WorkerId); err != nil {
+		return err
+	}
+	return poolEvent(ctx, tx, op.summary.PoolId)
+}
+
+func expireDetachedOperations(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM operations
+		WHERE cancel_after <= ? ORDER BY cancel_after LIMIT 256`, now.UnixNano())
+	if err != nil {
+		return err
+	}
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		names = append(names, name)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := cancelOperation(ctx, tx, name, now, "execution cancelled after the client disconnected"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Scheduler) RegisterREAPI(server *grpc.Server) {

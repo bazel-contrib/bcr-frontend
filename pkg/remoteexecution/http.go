@@ -34,6 +34,9 @@ func (s *Scheduler) Handler(origins ...string) http.Handler {
 	mux.HandleFunc("PUT "+HTTPPrefix+"admin/instances", s.putInstance)
 	mux.HandleFunc("GET "+HTTPPrefix+"admin/pools", s.listManagedPools)
 	mux.HandleFunc("PUT "+HTTPPrefix+"admin/pools/{pool}", s.putManagedPool)
+	mux.HandleFunc("POST "+HTTPPrefix+"admin/browser-pools", s.postBrowserPool)
+	mux.HandleFunc("GET "+HTTPPrefix+"admin/browser-pools/{pool}/invite", s.getBrowserInvite)
+	mux.HandleFunc("POST "+HTTPPrefix+"worker/browser-enroll/{pool}", s.postBrowserEnrollment)
 	mux.HandleFunc("POST "+HTTPPrefix+"worker/register", jsonRPC(func() *pb.RegisterWorkerRequest { return new(pb.RegisterWorkerRequest) }, s.RegisterWorker))
 	mux.HandleFunc("POST "+HTTPPrefix+"worker/lease", jsonRPC(func() *pb.LeaseWorkRequest { return new(pb.LeaseWorkRequest) }, s.LeaseWork))
 	mux.HandleFunc("POST "+HTTPPrefix+"worker/acknowledge", jsonRPC(func() *pb.AcknowledgeLeaseRequest { return new(pb.AcknowledgeLeaseRequest) }, s.AcknowledgeLease))
@@ -148,9 +151,12 @@ func HTTPAccess(next http.Handler, origins ...string) http.Handler {
 		}
 		worker := strings.HasPrefix(r.URL.Path, HTTPPrefix+"worker/")
 		admin := strings.HasPrefix(r.URL.Path, HTTPPrefix+"admin/")
-		if r.Method == http.MethodOptions && !worker {
-			if admin {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+		if r.Method == http.MethodOptions {
+			if worker {
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			} else if admin {
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 			} else {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
@@ -176,6 +182,44 @@ func (s *Scheduler) listManagedPools(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(struct {
 		Pools []PoolConfig `json:"pools"`
 	}{Pools: pools})
+}
+
+func (s *Scheduler) postBrowserPool(w http.ResponseWriter, r *http.Request) {
+	var pool struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&pool); err != nil || decoder.Decode(new(any)) != io.EOF {
+		writeError(w, status.Error(codes.InvalidArgument, "invalid browser pool"))
+		return
+	}
+	if err := s.createBrowserPool(r.Context(), pool.ID, pool.Name); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func (s *Scheduler) getBrowserInvite(w http.ResponseWriter, r *http.Request) {
+	invite, err := browserInvite(r.Context(), s.db, r.PathValue("pool"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"invite": invite})
+}
+
+func (s *Scheduler) postBrowserEnrollment(w http.ResponseWriter, r *http.Request) {
+	id, token, err := s.enrollBrowser(r.Context(), r.PathValue("pool"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"workerId": id, "token": token})
 }
 
 func (s *Scheduler) putManagedPool(w http.ResponseWriter, r *http.Request) {
@@ -270,7 +314,7 @@ func writeError(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case codes.OutOfRange:
 		code = http.StatusRequestedRangeNotSatisfiable
-	case codes.FailedPrecondition, codes.Aborted:
+	case codes.FailedPrecondition, codes.Aborted, codes.AlreadyExists:
 		code = http.StatusConflict
 	case codes.ResourceExhausted:
 		code = http.StatusTooManyRequests
@@ -353,6 +397,15 @@ func (s *Scheduler) workerBlob(r *http.Request) (string, *re.Digest, error) {
 	op, err := readOperation(ctx, s.db, lease.attempt.OperationName)
 	if err != nil {
 		return "", nil, err
+	}
+	if strings.HasPrefix(requestToken(ctx), browserWorkerPrefix+":") {
+		if r.Method == http.MethodGet {
+			if err := s.authorizeBrowserInput(ctx, r.PathValue("lease"), op, digest); err != nil {
+				return "", nil, err
+			}
+		} else if digest.SizeBytes > 32<<20 {
+			return "", nil, status.Error(codes.ResourceExhausted, "browser output blob exceeds 32 MiB")
+		}
 	}
 	instance := op.instance
 	if instance != "" {

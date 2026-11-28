@@ -291,9 +291,17 @@ class PoolTimeline {
 		this.workers_.forEach((worker, id) => {
 			const name = String(worker["displayName"] || id);
 			const state = String(worker["state"] || "").replace(/^WORKER_STATE_/, "").toLowerCase();
+			const status = state && state !== "unspecified"
+				? state.charAt(0).toUpperCase() + state.slice(1)
+				: "Unknown";
 			const label = createDom("div", "rex-timeline-worker-label",
+				createDom("span", {
+					"class": "rex-timeline-worker-presence",
+					"data-worker-state": state,
+					"aria-hidden": "true",
+				}),
 				createDom("a", {"href": this.workerURL_(this.pool_, id), "title": id}, name),
-				createDom("span", "text-small color-fg-muted", state));
+				createDom("span", "text-small color-fg-muted", status));
 			const track = createDom("div", "rex-timeline-track rex-timeline-worker-track");
 			for (const op of finished.filter((op) => op["workerId"] === id).slice(0, 4).reverse()) {
 				const elapsed = timestamp(op["finishedAt"]) - timestamp(op["startedAt"]);
@@ -305,7 +313,7 @@ class PoolTimeline {
 			const assigned = active.filter((op) => op["workerId"] === id);
 			for (const op of assigned) track.append(this.card_(op, "worker:" + id));
 			if (!assigned.length) track.append(createDom("span", "text-small color-fg-muted", state === "online" ? "Idle" : ""));
-			rows.append(createDom("div", "rex-timeline-worker", label, track));
+			rows.append(createDom("div", "rex-timeline-worker", track, label));
 		});
 		if (!this.workers_.size) rows.append(createDom("p", "text-small color-fg-muted mb-0", "No workers connected"));
 
