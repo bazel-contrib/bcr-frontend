@@ -25,6 +25,7 @@ const {
 } = goog.require("bcrfrontend.invocationEvents");
 const { Component } = goog.require("stack.ui");
 const InvocationActionMap = goog.require("bcrfrontend.InvocationActionMap");
+const { InvocationReplay } = goog.require("bcrfrontend.invocationReplay");
 const {
 	FrontierActionReaders,
 	InvocationFrontier,
@@ -154,6 +155,10 @@ class BuildEventViewerComponent extends Component {
 		/** @private @type {number} */
 		this.activeTab_ = 0;
 		/** @private @type {?InvocationActionMap} */ this.actionMap_ = null;
+		/** @private @type {?InvocationReplay} */ this.replay_ = null;
+		/** @private @type {?ResizeObserver} */ this.replayObserver_ = null;
+		/** @private */ this.mapView_ = "";
+		/** @private */ this.mapAttempts_ = 0;
 		/** @private @type {?ResizeObserver} */ this.mapObserver_ = null;
 		/** @private */ this.mapTimer_ = 0;
 		/** @private */ this.mapPending_ = false;
@@ -220,6 +225,7 @@ class BuildEventViewerComponent extends Component {
 		this.bindTabs_();
 		this.bindFrontier_();
 		this.bindActionMap_();
+		this.bindReplay_();
 	}
 
 	/**
@@ -283,6 +289,7 @@ class BuildEventViewerComponent extends Component {
 							? null
 							: (this.clockStoppedAt_ ?? Date.now());
 						this.renderSummary_();
+						this.replay_?.update(this.progress_, this.clockStoppedAt_);
 					}
 					onStatus(message, connected, Boolean(closed));
 				},
@@ -388,6 +395,8 @@ class BuildEventViewerComponent extends Component {
 		if (this.frontierObserver_) this.frontierObserver_.disconnect();
 		this.mapObserver_?.disconnect();
 		this.actionMap_?.show(false);
+		this.replay_?.stop();
+		this.replayObserver_?.disconnect();
 		if (this.commandObserver_) this.commandObserver_.disconnect();
 		super.exitDocument();
 	}
@@ -395,6 +404,8 @@ class BuildEventViewerComponent extends Component {
 	/** @override */
 	disposeInternal() {
 		this.stopBackend_();
+		this.replay_?.stop();
+		this.replayObserver_?.disconnect();
 		if (this.commandObserver_) this.commandObserver_.disconnect();
 		super.disposeInternal();
 	}
@@ -514,6 +525,62 @@ class BuildEventViewerComponent extends Component {
 	}
 
 	/** @private */
+	bindReplay_() {
+		const root = this.getElement_(goog.getCssName("bes-replay"));
+		const replay = new InvocationReplay(
+			root,
+			(/** ?number */ at, /** boolean */ reveal) => {
+				const map = this.actionMap_;
+				const changed = map?.seek(at);
+				if (reveal && map?.hasGraph() && this.activeTab_ !== 4) {
+					this.selectTab_(4);
+				} else if (changed && this.activeTab_ === 4) this.renderActionMap_();
+			},
+		);
+		this.replay_ = replay;
+		this.replayObserver_ = new ResizeObserver(() => replay.draw());
+		this.replayObserver_.observe(root);
+		const handler = this.getHandler();
+		handler.listen(replay.button("play"), "click", () => replay.play());
+		handler.listen(replay.button("pause"), "click", () => replay.pause());
+		handler.listen(replay.button("restart"), "click", () => replay.restart());
+		handler.listen(replay.button("latest"), "click", () => replay.latest());
+		handler.listen(replay.range(), "input", () => replay.seek());
+		handler.listen(replay.button("zoom-in"), "click", () => replay.zoom(0.5));
+		handler.listen(replay.button("zoom-out"), "click", () => replay.zoom(2));
+		handler.listen(replay.button("fit"), "click", () => replay.fit());
+		const rail = replay.range();
+		handler.listen(
+			rail,
+			"wheel",
+			(/** !events.BrowserEvent */ e) =>
+				replay.wheel(/** @type {!WheelEvent} */ (e.getBrowserEvent())),
+			{ passive: false },
+		);
+		handler.listen(rail, "pointerdown", (/** !events.BrowserEvent */ e) =>
+			replay.pointerDown(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		handler.listen(rail, "pointermove", (/** !events.BrowserEvent */ e) =>
+			replay.pointerMove(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		handler.listen(rail, "pointerup", (/** !events.BrowserEvent */ e) =>
+			replay.pointerEnd(
+				/** @type {!PointerEvent} */ (e.getBrowserEvent()),
+				true,
+			),
+		);
+		handler.listen(
+			rail,
+			["pointercancel", "lostpointercapture"],
+			(/** !events.BrowserEvent */ e) =>
+				replay.pointerEnd(
+					/** @type {!PointerEvent} */ (e.getBrowserEvent()),
+					false,
+				),
+		);
+	}
+
+	/** @private */
 	bindActionMap_() {
 		const canvas = /** @type {!HTMLCanvasElement} */ (
 			this.getElement_(goog.getCssName("action-map-canvas"))
@@ -522,6 +589,7 @@ class BuildEventViewerComponent extends Component {
 			canvas,
 			this.getElement_(goog.getCssName("action-map-detail")),
 			this.getElement_(goog.getCssName("action-map-tooltip")),
+			this.getElement_(goog.getCssName("action-map-path")),
 		);
 		this.actionMap_ = map;
 		this.mapObserver_ = new ResizeObserver(() => map.paint());
@@ -532,6 +600,16 @@ class BuildEventViewerComponent extends Component {
 			"change",
 			() => this.renderActionMap_(),
 		);
+		const remaining = this.getElement_(goog.getCssName("action-map-remaining"));
+		const timing = this.getElement_(goog.getCssName("action-map-timing"));
+		handler.listen(remaining, "click", () => {
+			this.mapView_ = "remaining";
+			this.renderActionMap_();
+		});
+		handler.listen(timing, "click", () => {
+			this.mapView_ = "timing";
+			this.renderActionMap_();
+		});
 		const fit = this.getElement().querySelector('[data-action-map="fit"]');
 		handler.listen(/** @type {!HTMLElement} */ (fit), "click", () => map.fit());
 		handler.listen(
@@ -582,8 +660,23 @@ class BuildEventViewerComponent extends Component {
 		downloads.hidden = !this.mapCapture_;
 		downloads.classList.toggle("d-flex", this.mapCapture_);
 		content.hidden = !map.hasGraph();
+		const timing = this.mapView_
+			? this.mapView_ === "timing"
+			: Boolean(this.progress_.finished || this.progress_.collectionEnded());
+		const remainingButton = /** @type {!HTMLButtonElement} */ (
+			this.getElement_(goog.getCssName("action-map-remaining"))
+		);
+		const timingButton = /** @type {!HTMLButtonElement} */ (
+			this.getElement_(goog.getCssName("action-map-timing"))
+		);
+		remainingButton.setAttribute(
+			"aria-pressed",
+			String(!full.checked && !timing),
+		);
+		timingButton.setAttribute("aria-pressed", String(!full.checked && timing));
+		remainingButton.disabled = timingButton.disabled = full.checked;
 		const message = map.hasGraph()
-			? map.update(this.progress_, full.checked)
+			? map.update(this.progress_, full.checked, timing)
 			: this.mapState_ === "disabled"
 				? "Action map capture was disabled."
 				: this.mapState_ === "unavailable"
@@ -595,21 +688,32 @@ class BuildEventViewerComponent extends Component {
 			!map.hasTimeline();
 		const detail = this.mapError_ ? message + " · " + this.mapError_ : message;
 		if (status.textContent !== detail) status.textContent = detail;
+		this.scheduleActionMap_();
+	}
+
+	/** @private */
+	scheduleActionMap_() {
+		const map = this.actionMap_;
 		if (
-			this.source_ &&
-			!this.mapPending_ &&
-			!this.mapTimer_ &&
-			(!this.mapState_ || this.mapState_ === "captured") &&
-			(!map.hasGraph() || !map.hasLog())
-		) {
-			this.mapTimer_ = setTimeout(
-				() => {
-					this.mapTimer_ = 0;
-					void this.refreshActionMap_();
-				},
-				this.mapProbed_ ? 2200 : 0,
-			);
-		}
+			!map ||
+			!this.source_ ||
+			this.mapPending_ ||
+			this.mapTimer_ ||
+			map.hasLog()
+		)
+			return;
+		const ended = Boolean(
+			this.progress_.finished || this.progress_.collectionEnded(),
+		);
+		const limit = this.mapCapture_ ? 25 : this.activeTab_ === 4 ? 12 : 4;
+		if (ended && this.mapAttempts_ >= limit) return;
+		this.mapTimer_ = setTimeout(
+			() => {
+				this.mapTimer_ = 0;
+				void this.refreshActionMap_();
+			},
+			this.mapProbed_ ? 2200 : 0,
+		);
 	}
 
 	/** @private */
@@ -617,12 +721,13 @@ class BuildEventViewerComponent extends Component {
 		const map = this.actionMap_;
 		const source = this.source_;
 		const id = this.progress_.invocationId();
-		if (!source || !map || this.activeTab_ !== 4) return;
+		if (!source || !map) return;
 		const generation = this.loadGeneration_;
 		/** @return {boolean} */
 		const current = () => generation === this.loadGeneration_;
 		this.mapPending_ = true;
 		this.mapProbed_ = true;
+		this.mapAttempts_++;
 		try {
 			if (!this.mapCapture_) {
 				const captureFile = await source.attachment(id, "capture");
@@ -650,10 +755,21 @@ class BuildEventViewerComponent extends Component {
 					map.load(new Uint8Array(bytes));
 				}
 			}
-			if (map.hasGraph() && !map.hasLog()) {
+			if (
+				(map.hasGraph() ||
+					this.mapState_ === "disabled" ||
+					this.mapState_ === "unavailable") &&
+				!map.hasLog()
+			) {
 				const log = await source.attachment(id, "execution-log");
 				if (!current()) return;
-				if (log) await map.loadLog(new File([log], "execution.zst"), current);
+				if (log) {
+					await map.loadLog(new File([log], "execution.zst"), current);
+					if (current()) {
+						map.observeProgress(this.progress_);
+						this.replay_?.setLog(map.logCompletions());
+					}
+				}
 			}
 			if (current()) this.mapError_ = "";
 		} catch (/** @type {*} */ error) {
@@ -664,6 +780,7 @@ class BuildEventViewerComponent extends Component {
 			if (current()) {
 				this.mapPending_ = false;
 				if (this.activeTab_ === 4) this.renderActionMap_();
+				else this.scheduleActionMap_();
 			}
 		}
 	}
@@ -764,6 +881,9 @@ class BuildEventViewerComponent extends Component {
 	/** @private */
 	resetResults_() {
 		this.actionMap_?.reset();
+		this.replay_?.reset();
+		this.mapView_ = "";
+		this.mapAttempts_ = 0;
 		this.mapCapture_ = false;
 		this.mapProbed_ = false;
 		this.mapState_ = "";
@@ -883,6 +1003,8 @@ class BuildEventViewerComponent extends Component {
 		this.getElement_(CSS_RESULTS).classList.remove("d-none");
 		this.getElement_(goog.getCssName("bes-tabs")).classList.remove("d-none");
 		this.renderTab_();
+		this.replay_?.update(this.progress_, this.clockStoppedAt_);
+		this.scheduleActionMap_();
 	}
 
 	/** @private */

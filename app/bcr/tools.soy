@@ -348,6 +348,27 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {@param idPrefix: string}
   <div class="bes-invocation">
     <header class="bes-invocation-heading">
+      <section class="bes-replay {css('bes-replay')}" aria-label="Build replay" hidden>
+        <div class="bes-replay-controls">
+          <button class="btn btn-sm" type="button" data-replay="play">Play</button>
+          <button class="btn btn-sm" type="button" data-replay="pause">Pause</button>
+          <button class="btn btn-sm" type="button" data-replay="restart">Restart</button>
+          <button class="btn btn-sm" type="button" data-replay="latest" hidden>Latest</button>
+          <div class="BtnGroup" role="group" aria-label="Timeline zoom">
+            <button class="btn btn-sm BtnGroup-item" type="button" data-replay="zoom-in" aria-label="Zoom in on timeline">+</button>
+            <button class="btn btn-sm BtnGroup-item" type="button" data-replay="zoom-out" aria-label="Zoom out on timeline">−</button>
+            <button class="btn btn-sm BtnGroup-item" type="button" data-replay="fit" aria-label="Fit timeline">Fit</button>
+          </div>
+          <output class="text-small text-mono" aria-live="off"></output>
+        </div>
+        <div class="bes-replay-rail">
+          <canvas aria-hidden="true"></canvas>
+          <div class="bes-replay-fill" aria-hidden="true"></div>
+          <div class="bes-replay-playhead" aria-hidden="true"></div>
+          <input type="range" min="0" max="1" step="1" value="1" aria-label="Build replay position" title="Drag the playhead to seek. When zoomed, drag the background to pan. Scroll or pinch to zoom.">
+        </div>
+      </section>
+
       <span class="bes-invocation-icon {css('bes-heading-icon')}" aria-hidden="true"></span>
       <h2 class="bes-invocation-title"><code class="{css('bes-heading-id')}"></code></h2>
       <div class="bes-tabs d-none {css('bes-tabs')}" role="tablist" aria-label="Invocation views">
@@ -458,15 +479,28 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         <p class="text-small color-fg-muted {css('action-map-status')}" role="status"></p>
         <div class="{css('action-map-content')}" hidden>
           <div class="d-flex flex-wrap flex-items-center flex-justify-between mb-2">
-            <label class="text-small"><input type="checkbox" class="{css('action-map-full')}"> Show full graph</label>
+            <div class="d-flex flex-wrap flex-items-center" style="gap:8px">
+              <div class="BtnGroup" role="group" aria-label="Action Map view">
+                <button class="btn btn-sm BtnGroup-item {css('action-map-remaining')}" type="button" aria-pressed="true">Remaining Actions</button>
+                <button class="btn btn-sm BtnGroup-item {css('action-map-timing')}" type="button" aria-pressed="false">Action Timing</button>
+              </div>
+              <label class="text-small"><input type="checkbox" class="{css('action-map-full')}"> Show full graph</label>
+            </div>
             <div>
               <button class="btn btn-sm {css('action-map-critical')}" type="button" hidden>Critical path</button>
               <button class="btn btn-sm" type="button" data-action-map="fit">Fit</button>
             </div>
           </div>
-          <div class="position-relative">
-            <canvas class="bes-action-map-canvas {css('action-map-canvas')}" aria-label="Radial action map. After the build, colored segments show action timing and arrows show dependencies. Click an action to align its dependency path. Drag to pan and scroll to zoom."></canvas>
-            <div class="bes-action-map-tooltip text-small {css('action-map-tooltip')}" aria-hidden="true" hidden></div>
+          <div class="bes-action-map-layout">
+            <section class="bes-action-map-path {css('action-map-path')}" aria-label="Aligned action path" hidden>
+              <h3 class="h5">Critical path</h3>
+              <p class="text-small color-fg-muted mb-0" hidden></p>
+              <ol></ol>
+            </section>
+            <div class="position-relative">
+              <canvas class="bes-action-map-canvas {css('action-map-canvas')}" aria-label="Radial action map. Colored action segments run inward from build start at the outer ring toward completion at the center. Arrows show dependencies. Click an action to show its downstream path. Drag to pan and scroll to zoom."></canvas>
+              <div class="bes-action-map-tooltip text-small {css('action-map-tooltip')}" aria-hidden="true" hidden></div>
+            </div>
           </div>
           <p class="text-small color-fg-muted mb-2 {css('action-map-detail')}"></p>
         </div>

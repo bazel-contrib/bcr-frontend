@@ -3,28 +3,45 @@ goog.module("bcrfrontend.InvocationActionMap");
 
 const ActionQuery = goog.require("bcrfrontend.ActionQuery");
 const ExecutionLog = goog.require("bcrfrontend.ExecutionLog");
-const BuildEvent = goog.requireType("proto.build_event_stream.BuildEvent");
-const { InvocationProgress, eventTimestampMillis } = goog.require(
+const BuildFile = goog.requireType("proto.build_event_stream.File");
+const NamedSetOfFiles = goog.requireType(
+	"proto.build_event_stream.NamedSetOfFiles",
+);
+const TargetComplete = goog.requireType(
+	"proto.build_event_stream.TargetComplete",
+);
+const { topologicalRanks } = goog.require("bcrfrontend.rankedGraph");
+const { InvocationProgress, FrontierMark } = goog.require(
 	"bcrfrontend.invocationEvents",
 );
 const { timestampMillis } = goog.require("bcrfrontend.invocationFormat");
+const { Completion, invocationReceipt, invocationWindow } = goog.require(
+	"bcrfrontend.invocationReplay",
+);
 
 const TAU = Math.PI * 2;
 const RING_GAP = 70;
 
-/** @typedef {{label: string, mnemonic: string, output: string, color: string, inputs: !Array<number>, status: string, timing: ?number, spawnStart: ?number, spawnEnd: ?number, actionStart: ?number, actionEnd: ?number}} */
+/** @typedef {{label: string, mnemonic: string, output: string, color: string, inputs: !Array<number>, status: string, timing: ?number, spawnStart: ?number, spawnEnd: ?number, actionStart: ?number, actionEnd: ?number, observedEnd: ?number}} */
 let ActionNode;
 
-/** @typedef {{label: string, action: ?ActionNode, depth: number, radius: number, angle: number, velocity: number}} */
+/** @typedef {{label: string, action: ?ActionNode, parent: number, depth: number, radius: number, angle: number, velocity: number}} */
 let Mark;
-/** @typedef {{action: !ActionNode, start: number, end: number, angle: number, targetAngle: number, index: number}} */
+/** @typedef {{action: !ActionNode, start: number, end: number, angle: number, targetAngle: number, index: number, nodeIndex: number, estimated: boolean}} */
 let TimedAction;
 /** @typedef {{producer: !TimedAction, consumer: !TimedAction}} */
 let TimedDependency;
+/** @typedef {{number: number, color: string}} */
+let UntimedStep;
+/** @typedef {{before: !TimedAction, after: ?TimedAction, steps: !Array<!UntimedStep>}} */
+let UntimedRun;
 
 const TIMELINE_INSET = 19;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const PATH_ANGLE = -Math.PI / 2;
+const PATH_CLEARANCE = 0.3;
+const CLOCK_ROTATION_FRAMES = 6;
+const SPOKE_ROTATION_FRAMES = 17;
 
 /**
  * @param {string} path
@@ -53,17 +70,37 @@ function timeLabel(ms) {
 }
 
 /**
+ * @param {number} elapsed
+ * @param {number} time
+ * @param {number} scale
+ * @return {number}
+ */
+function timelineRadius(elapsed, time, scale) {
+	return TIMELINE_INSET + Math.max(0, elapsed - time) * scale;
+}
+
+/**
+ * @param {number} startRadius
+ * @param {number} elapsed
+ * @param {number} end
+ * @param {number} scale
+ * @return {number}
+ */
+function timelineEndRadius(startRadius, elapsed, end, scale) {
+	// Keep instantaneous actions visible as short ticks outside the center dot.
+	return Math.min(startRadius - 1, timelineRadius(elapsed, end, scale));
+}
+
+/**
  * Trace a dependency from the producer’s finish to the consumer’s start.
  * @param {!CanvasRenderingContext2D} ctx
  * @param {!Path2D} heads
  * @param {!TimedAction} producer
  * @param {!TimedAction} consumer
- * @param {number} scale
+ * @param {number} from
+ * @param {number} to
  */
-function traceTimelineEdge(ctx, heads, producer, consumer, scale) {
-	const from =
-		TIMELINE_INSET + Math.max(producer.start * scale + 1, producer.end * scale);
-	const to = TIMELINE_INSET + consumer.start * scale;
+function traceTimelineEdge(ctx, heads, producer, consumer, from, to) {
 	const middle = (from + to) / 2;
 	const ax = Math.cos(producer.angle);
 	const ay = Math.sin(producer.angle);
@@ -71,27 +108,44 @@ function traceTimelineEdge(ctx, heads, producer, consumer, scale) {
 	const by = Math.sin(consumer.angle);
 	const x = bx * to;
 	const y = by * to;
-	const gap = Math.hypot(x - ax * from, y - ay * from);
-	if (gap < 3) return;
-	ctx.moveTo(ax * from, ay * from);
-	ctx.bezierCurveTo(ax * middle, ay * middle, bx * middle, by * middle, x, y);
-	if (gap < 8) return;
+	const startX = ax * from;
+	const startY = ay * from;
+	const gap = Math.hypot(x - startX, y - startY);
+	let c1x = ax * middle;
+	let c1y = ay * middle;
+	let c2x = bx * middle;
+	let c2y = by * middle;
+	let arrowRoom = gap;
+	const sameSpoke = ax * bx + ay * by > 0.998;
+	if (gap < 20 || sameSpoke) {
+		// Route beside the spoke when actions meet or their timing lines
+		// overlap. The endpoints remain at their original times.
+		const bend = gap < 20 ? 14 : 10;
+		const loop = Math.max(0, 7 - gap);
+		c1x = (2 * startX + x) / 3 - ay * bend + ax * loop;
+		c1y = (2 * startY + y) / 3 + ax * bend + ay * loop;
+		c2x = (startX + 2 * x) / 3 - ay * bend - bx * loop;
+		c2y = (startY + 2 * y) / 3 + ax * bend - by * loop;
+		arrowRoom = Math.max(gap, bend);
+	}
+	ctx.moveTo(startX, startY);
+	ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x, y);
 
-	// Follow the end tangent. At equal radii, the second control point
-	// coincides with the tip, so fall back to the preceding control point.
-	let dx = bx * (to - middle);
-	let dy = by * (to - middle);
+	// Follow the end tangent, or the preceding control point when the
+	// second control point coincides with the tip at equal radii.
+	let dx = x - c2x;
+	let dy = y - c2y;
 	if (Math.hypot(dx, dy) < 0.5) {
-		dx = x - ax * middle;
-		dy = y - ay * middle;
+		dx = x - c1x;
+		dy = y - c1y;
 	}
 	const magnitude = Math.hypot(dx, dy);
 	if (magnitude < 0.5) return;
 	const ux = dx / magnitude;
 	const uy = dy / magnitude;
-	const tipX = x - ux;
-	const tipY = y - uy;
-	const length = Math.min(7, gap * 0.55);
+	const tipX = x - 2 * ux;
+	const tipY = y - 2 * uy;
+	const length = Math.min(7, arrowRoom * 0.55);
 	const halfWidth = length * 0.39;
 	const baseX = tipX - ux * length;
 	const baseY = tipY - uy * length;
@@ -106,7 +160,7 @@ function traceTimelineEdge(ctx, heads, producer, consumer, scale) {
  * edges can share a spoke without overlapping their action intervals.
  * @param {!Array<!TimedAction>} actions
  * @param {!Array<!TimedDependency>} dependencies
- * @return {{critical: number, previous: !Int32Array, next: !Int32Array}}
+ * @return {{critical: number, previous: !Int32Array}}
  */
 function timelinePaths(actions, dependencies) {
 	/** @type {!Array<!Array<number>>} */
@@ -119,9 +173,7 @@ function timelinePaths(actions, dependencies) {
 		({ start, end }) => end - start,
 	);
 	const upstream = durations.slice();
-	const downstream = durations.slice();
 	const previous = new Int32Array(actions.length).fill(-1);
-	const next = new Int32Array(actions.length).fill(-1);
 	let critical = -1;
 	for (let index = 0; index < actions.length; index++) {
 		if (critical < 0 || upstream[index] >= upstream[critical]) critical = index;
@@ -132,15 +184,7 @@ function timelinePaths(actions, dependencies) {
 			previous[child] = index;
 		}
 	}
-	for (let index = actions.length - 1; index >= 0; index--) {
-		for (const child of consumers[index]) {
-			const duration = durations[index] + downstream[child];
-			if (duration < downstream[index]) continue;
-			downstream[index] = duration;
-			next[index] = child;
-		}
-	}
-	return { critical, previous, next };
+	return { critical, previous };
 }
 
 /**
@@ -170,7 +214,7 @@ function settleTimeline(actions, dependencies, pinned, elapsed) {
 	 * @return {number}
 	 */
 	const radiusAt = (time) =>
-		(TIMELINE_INSET + (time / elapsed) * referenceRadius) /
+		timelineRadius(elapsed, time, referenceRadius / elapsed) /
 		(TIMELINE_INSET + referenceRadius);
 	/** @type {!Array<{from: number, to: number, weight: number}>} */
 	const springs = dependencies.map(({ producer, consumer }) => {
@@ -225,7 +269,15 @@ function settleTimeline(actions, dependencies, pinned, elapsed) {
 		for (let index = 0; index < count; index++) {
 			if (pinned.has(index)) continue;
 			const turn = Math.max(-0.16, Math.min(0.16, force[index] * step));
-			angles[index] = (angles[index] + turn + TAU) % TAU;
+			const angle = angles[index] + turn;
+			const distance = signedAngle(angle - PATH_ANGLE);
+			// Reserve the selected spoke for the path. A predecessor can still
+			// pull toward its consumer, but it must settle off the spoke.
+			const settled =
+				Math.abs(distance) < PATH_CLEARANCE
+					? PATH_ANGLE + (distance < 0 ? -PATH_CLEARANCE : PATH_CLEARANCE)
+					: angle;
+			angles[index] = (settled + TAU) % TAU;
 		}
 	}
 	for (const action of actions) {
@@ -233,22 +285,87 @@ function settleTimeline(actions, dependencies, pinned, elapsed) {
 	}
 }
 
+/**
+ * Pick a downstream chain ending at an output sink. Keep untimed actions in
+ * the chain so gaps in telemetry don't break a real artifact dependency.
+ * @param {!Array<!ActionNode>} nodes
+ * @param {!Map<number, !TimedAction>} timed
+ * @param {!Set<number>} goals
+ * @return {!Int32Array}
+ */
+function completionPaths(nodes, timed, goals) {
+	/** @type {!Array<!Array<number>>} */
+	const consumers = nodes.map(() => []);
+	nodes.forEach((node, index) => {
+		for (const producer of node.inputs) consumers[producer].push(index);
+	});
+	const next = new Int32Array(nodes.length).fill(-1);
+	const ranks = topologicalRanks(
+		nodes.map((node) => node.inputs.length),
+		consumers,
+	);
+	if (!ranks) return next;
+	/** @type {!Array<number>} */
+	const order = nodes.map((_node, index) => index);
+	order.sort((a, b) => ranks[b] - ranks[a]);
+	const score = new Float64Array(nodes.length);
+	const steps = new Uint32Array(nodes.length);
+	const reachesGoal = new Uint8Array(nodes.length);
+	for (const index of order) {
+		const goal = goals.has(index);
+		let best = -1;
+		for (const consumer of consumers[index]) {
+			if (goal && !reachesGoal[consumer]) continue;
+			if (
+				best < 0 ||
+				reachesGoal[consumer] > reachesGoal[best] ||
+				(reachesGoal[consumer] === reachesGoal[best] &&
+					(score[consumer] > score[best] ||
+						(score[consumer] === score[best] && steps[consumer] > steps[best])))
+			)
+				best = consumer;
+		}
+		reachesGoal[index] = goal || (best >= 0 && reachesGoal[best]) ? 1 : 0;
+		const timing = timed.get(index);
+		const duration = timing ? timing.end - timing.start : 0;
+		next[index] = best;
+		score[index] = duration + (best < 0 ? 0 : score[best]);
+		steps[index] = 1 + (best < 0 ? 0 : steps[best]);
+	}
+	return next;
+}
+
 class InvocationActionMap {
 	/**
 	 * @param {!HTMLCanvasElement} canvas
 	 * @param {!HTMLElement} detail
 	 * @param {!HTMLElement} tooltip
+	 * @param {!HTMLElement} pathPanel
 	 */
-	constructor(canvas, detail, tooltip) {
+	constructor(canvas, detail, tooltip, pathPanel) {
 		/** @private @const */ this.canvas_ = canvas;
 		/** @private @const */ this.detail_ = detail;
 		/** @private @const */ this.tooltip_ = tooltip;
+		/** @private @const */ this.pathPanel_ = pathPanel;
+		/** @private @type {!Map<number, !TimedAction>} */ this.timedNodes_ =
+			new Map();
+		/** @private @type {!Int32Array} */ this.completionNext_ = new Int32Array(
+			0,
+		);
+		/** @private */ this.clockTurn_ = 0;
+
 		/** @private @type {?TimedAction} */ this.hovered_ = null;
 		/** @private @type {!Array<!ActionNode>} */ this.nodes_ = [];
 		/** @private @type {!Map<string, !Array<number>>} */ this.outputs_ =
 			new Map();
-		/** @private @type {!Set<string>} */ this.completedTargets_ = new Set();
+		/** @private @type {!Map<string,number>} */ this.completedTargets_ =
+			new Map();
 		/** @private @type {!Set<string>} */ this.expanded_ = new Set();
+		/** @private @type {!Map<string, !NamedSetOfFiles>} */ this.outputSets_ =
+			new Map();
+		/** @private @type {!Map<string, !TargetComplete>} */ this.targetOutputs_ =
+			new Map();
+		/** @private @type {!Set<number>} */ this.completionGoals_ = new Set();
 		/** @private @type {!Array<string>} */ this.requested_ = [];
 		/** @private @type {!Map<number, !Mark>} */ this.marks_ = new Map();
 		/** @private @type {!Array<!Array<number>>} */ this.rings_ = [];
@@ -267,14 +384,30 @@ class InvocationActionMap {
 		/** @private */ this.dirty_ = true;
 		/** @private */ this.visible_ = false;
 		/** @private */ this.full_ = false;
+		/** @private */ this.timingMode_ = false;
+		/** @private @type {?number} */ this.position_ = null;
+		/** @private @type {number} */ this.origin_ = 0;
+		/** @private @type {number} */ this.replayIndex_ = -1;
+		/** @private @type {!Array<number>} */ this.transitions_ = [];
+		/** @private @type {!Array<!Completion>} */ this.extraCompletions_ = [];
+
 		/** @private @type {!Array<!TimedAction>} */ this.timeline_ = [];
 		/** @private @type {!Array<!TimedDependency>} */ this.timelineEdges_ = [];
 		/** @private @type {number} */ this.elapsed_ = 0;
 		/** @private @type {?ActionNode} */ this.selectedAction_ = null;
-		/** @private @type {?{critical: number, previous: !Int32Array, next: !Int32Array}} */ this.paths_ =
+		/** @private @type {?number} */ this.remainingSelection_ = null;
+		/** @private @type {!Array<number>} */ this.remainingChain_ = [];
+		/** @private @type {!Set<number>} */ this.remainingLinks_ = new Set();
+
+		/** @private @type {!Set<number>} */ this.selectedNeighbors_ = new Set();
+		/** @private @type {?{critical: number, previous: !Int32Array}} */ this.paths_ =
 			null;
 		/** @private @type {!Set<number>} */ this.path_ = new Set();
 		/** @private @type {!Map<number, number>} */ this.pathLinks_ = new Map();
+		/** @private @type {!Array<!UntimedRun>} */ this.untimedRuns_ = [];
+		/** @private @type {!Set<number>} */ this.sinks_ = new Set();
+		/** @private */ this.pathReachesTarget_ = true;
+
 		/** @private */ this.rotationFrames_ = 0;
 
 		/** @private */ this.outcome_ = "";
@@ -293,14 +426,32 @@ class InvocationActionMap {
 	}
 
 	reset() {
+		this.timingMode_ = false;
+		this.position_ = null;
+		this.origin_ = 0;
+		this.replayIndex_ = -1;
+		this.transitions_ = [];
+		this.extraCompletions_ = [];
+
 		this.selectedAction_ = null;
+		this.remainingSelection_ = null;
+		this.remainingChain_ = [];
+		this.remainingLinks_.clear();
+		this.selectedNeighbors_.clear();
 		this.paths_ = null;
 		this.path_.clear();
+		this.pathPanel_.hidden = true;
+		this.timedNodes_.clear();
 		this.pathLinks_.clear();
+		this.untimedRuns_ = [];
+		this.pathReachesTarget_ = true;
 		this.rotationFrames_ = 0;
 		this.nodes_ = [];
 		this.outputs_.clear();
 		this.completedTargets_.clear();
+		this.outputSets_.clear();
+		this.targetOutputs_.clear();
+		this.completionGoals_.clear();
 		this.expanded_.clear();
 		this.requested_ = [];
 		this.historyIndex_ = 0;
@@ -359,7 +510,13 @@ class InvocationActionMap {
 				spawnEnd: null,
 				actionStart: null,
 				actionEnd: null,
+				observedEnd: null,
 			};
+		});
+		const consumed = new Set(this.nodes_.flatMap((node) => node.inputs));
+		this.sinks_.clear();
+		this.nodes_.forEach((_node, index) => {
+			if (!consumed.has(index)) this.sinks_.add(index);
 		});
 		this.loaded_ = true;
 		this.dirty_ = true;
@@ -379,7 +536,21 @@ class InvocationActionMap {
 				action.target,
 				action.mnemonic,
 			);
-			if (match === undefined) continue;
+			// A hit may carry the timestamp from the original execution.
+			const start =
+				action.outcome === "cache"
+					? null
+					: timestampMillis(action.spawn?.getMetrics()?.getStartTime() || null);
+			const duration = action.duration;
+			const end =
+				start && start > 0 && duration !== null && duration >= 0
+					? start + duration
+					: null;
+			if (match === undefined) {
+				if (end !== null)
+					this.extraCompletions_.push({ at: end, mnemonic: action.mnemonic });
+				continue;
+			}
 			const node = this.nodes_[match];
 			if (node.status === "Failed" && action.outcome !== "failed") continue;
 			node.status =
@@ -388,20 +559,13 @@ class InvocationActionMap {
 					: action.outcome === "cache" && node.status !== "Executed"
 						? "Cache hit"
 						: "Executed";
-			node.timing = action.duration;
-			// A cache hit can carry the start timestamp of the original execution.
-			const start =
-				action.outcome === "cache"
-					? null
-					: timestampMillis(action.spawn?.getMetrics()?.getStartTime() || null);
-			if (start !== null && action.duration !== null && action.duration >= 0) {
+			node.timing = duration ?? node.timing;
+			if (start !== null && end !== null) {
 				node.spawnStart = Math.min(node.spawnStart ?? start, start);
-				node.spawnEnd = Math.max(
-					node.spawnEnd ?? start,
-					start + action.duration,
-				);
+				node.spawnEnd = Math.max(node.spawnEnd ?? end, end);
 			}
 		}
+
 		this.logLoaded_ = true;
 		this.dirty_ = true;
 	}
@@ -435,9 +599,13 @@ class InvocationActionMap {
 
 	/**
 	 * @private
-	 * @param {!BuildEvent} event
+	 * @param {!FrontierMark} mark
+	 * @param {!InvocationProgress} progress
 	 */
-	observe_(event) {
+	observe_(mark, progress) {
+		const event = mark.event;
+		if (!event) return;
+		const receipt = invocationReceipt(progress, mark.receivedAt);
 		const id = event.getId();
 		if (id?.getPattern()) {
 			for (const child of event.getChildrenList()) {
@@ -450,13 +618,18 @@ class InvocationActionMap {
 				}
 			}
 		}
+		const setId = id?.getNamedSet()?.getId();
+		const files = event.getNamedSetOfFiles();
+		if (setId && files) {
+			this.outputSets_.set(setId, files);
+			if (this.targetOutputs_.size) this.dirty_ = true;
+		}
 		const completed = id?.getTargetCompleted()?.getLabel();
-		if (
-			completed &&
-			event.getCompleted() &&
-			!this.completedTargets_.has(completed)
-		) {
-			this.completedTargets_.add(completed);
+		const target = event.getCompleted();
+		if (completed && target) {
+			if (!this.completedTargets_.has(completed))
+				this.completedTargets_.set(completed, receipt ?? Infinity);
+			this.targetOutputs_.set(completed, target);
 			this.dirty_ = true;
 		}
 		const action = event.getAction();
@@ -477,67 +650,138 @@ class InvocationActionMap {
 		const node = this.nodes_[match];
 		const start = timestampMillis(action.getStartTime());
 		const end = timestampMillis(action.getEndTime());
-		if (start !== null && end !== null && end >= start) {
+		if (receipt !== null) node.observedEnd = receipt;
+		if (start !== null && start > 0 && end !== null && end >= start) {
 			node.actionStart = start;
 			node.actionEnd = end;
 			this.dirty_ = true;
 		}
+		this.dirty_ = true;
 		if (!node.status || !action.getSuccess()) {
 			node.status = action.getSuccess() ? "Completed" : "Failed";
 			this.dirty_ = true;
 		}
 	}
 
+	/** @param {!InvocationProgress} progress */
+	observeProgress(progress) {
+		if (!this.loaded_) return;
+		for (; this.historyIndex_ < progress.history.length; this.historyIndex_++)
+			this.observe_(progress.history[this.historyIndex_], progress);
+	}
+
+	/** @return {!Array<!Completion>} */
+	logCompletions() {
+		const completions = this.extraCompletions_.slice();
+		for (const node of this.nodes_) {
+			if (
+				node.actionEnd !== null ||
+				node.observedEnd !== null ||
+				node.spawnEnd === null
+			)
+				continue;
+			completions.push({ at: node.spawnEnd, mnemonic: node.mnemonic });
+		}
+		return completions;
+	}
+
+	/**
+	 * @private
+	 * @param {!ActionNode} node
+	 * @return {?number}
+	 */
+	completedAt_(node) {
+		return node.actionEnd ?? node.spawnEnd ?? node.observedEnd;
+	}
+
+	/**
+	 * @param {?number} at
+	 * @return {boolean} Whether the remaining graph changed.
+	 */
+	seek(at) {
+		if (at === this.position_) return false;
+		this.position_ = at;
+		if (this.timingMode_) {
+			this.clearHover();
+			this.paint();
+			return false;
+		}
+		if (this.full_) return false;
+		let low = 0;
+		let high = this.transitions_.length;
+		while (low < high) {
+			const middle = (low + high) >>> 1;
+			if (this.transitions_[middle] <= (at ?? Infinity)) low = middle + 1;
+			else high = middle;
+		}
+		const index = at === null ? -1 : low;
+		if (index === this.replayIndex_) return false;
+		this.replayIndex_ = index;
+		if (this.loaded_) {
+			this.layout_();
+			this.paint();
+		}
+		return true;
+	}
+
 	/**
 	 * @param {!InvocationProgress} progress
 	 * @param {boolean} full
+	 * @param {boolean} timing
 	 * @return {string}
 	 */
-	update(progress, full) {
+	update(progress, full, timing) {
 		if (!this.loaded_) return "";
-		for (; this.historyIndex_ < progress.history.length; this.historyIndex_++) {
-			const event = progress.history[this.historyIndex_].event;
-			if (event) this.observe_(event);
-		}
+		this.observeProgress(progress);
 		const finished = progress.finished?.getFinished();
 		const exit = finished?.getExitCode();
 		const outcome = finished
 			? (exit ? exit.getCode() !== 0 : finished.hasFailureDetail())
 				? "Failed"
 				: "Succeeded"
-			: progress.collectionState === "INVOCATION_STATE_INCOMPLETE"
+			: progress.collectionEnded()
 				? "Incomplete"
-				: progress.collectionState === "INVOCATION_STATE_COMPLETE" &&
-						progress.last
-					? "Ended"
-					: "";
-		if (outcome !== this.outcome_ || full !== this.full_) {
+				: "";
+		if (
+			outcome !== this.outcome_ ||
+			full !== this.full_ ||
+			timing !== this.timingMode_
+		) {
 			this.outcome_ = outcome;
 			this.full_ = full;
+			this.timingMode_ = timing;
 			this.dirty_ = true;
-			if (outcome && !full) this.fit();
+			if (outcome) this.fit();
 		}
 		if (this.dirty_) {
+			this.transitions_ = [];
+			for (const node of this.nodes_) {
+				const at = this.completedAt_(node);
+				if (at !== null) this.transitions_.push(at);
+			}
+			for (const at of this.completedTargets_.values())
+				this.transitions_.push(at);
+			this.transitions_.sort((a, b) => a - b);
 			this.layout_();
-			if (outcome && !full) this.buildTimeline_(progress);
+			if (timing && !full) this.buildTimeline_(progress);
 		}
 		this.paint();
 
-		return full
-			? this.nodes_.length.toLocaleString() + " analyzed actions"
-			: outcome
-				? outcome +
-					(this.elapsed_
-						? " · " +
-							this.timeline_.length.toLocaleString() +
-							" timed actions · " +
-							timeLabel(this.elapsed_) +
-							" elapsed"
-						: "")
-				: this.remaining_.toLocaleString() +
-					" of " +
-					this.nodes_.length.toLocaleString() +
-					" actions visible";
+		if (full) return this.nodes_.length.toLocaleString() + " analyzed actions";
+		if (timing) {
+			const count = this.timeline_.length;
+			return count
+				? count.toLocaleString() + " timed actions"
+				: this.logLoaded_
+					? "No actions with usable timing."
+					: "Waiting for action timing.";
+		}
+		return (
+			this.remaining_.toLocaleString() +
+			" of " +
+			this.nodes_.length.toLocaleString() +
+			" actions remaining"
+		);
 	}
 
 	/**
@@ -548,29 +792,33 @@ class InvocationActionMap {
 		this.timeline_ = [];
 		this.timelineEdges_ = [];
 		this.elapsed_ = 0;
-		const origin = progress.started
-			? eventTimestampMillis(progress.started)
-			: null;
-		const finish = progress.finished
-			? eventTimestampMillis(progress.finished)
-			: progress.collectionEndedAt;
-		if (origin === null || finish === null || finish <= origin) return;
+		const clock = invocationWindow(progress);
+		if (!clock || clock.end <= clock.start) return;
+		const origin = clock.start;
+		const finish = clock.end;
+		this.origin_ = origin;
 		const elapsed = finish - origin;
 		this.elapsed_ = elapsed;
-		/** @type {!Map<number, !TimedAction>} */
-		const timedByIndex = new Map();
+		this.timedNodes_ = new Map();
+		const timedByIndex = this.timedNodes_;
 		this.nodes_.forEach((action, index) => {
-			const start = action.actionStart ?? action.spawnStart;
-			const end = action.actionEnd ?? action.spawnEnd;
-			if (start === null || end === null || end < origin || start > finish)
-				return;
+			const end = this.completedAt_(action);
+			const exactStart = action.actionStart ?? action.spawnStart;
+			if (end === null || end < origin) return;
+			const stop = Math.min(finish, end);
+			const start =
+				exactStart ??
+				(action.timing === null ? null : stop - Math.max(0, action.timing));
+			if (start === null || start > stop) return;
 			const segment = {
 				action,
 				start: Math.max(0, start - origin),
-				end: Math.min(elapsed, end - origin),
+				end: stop - origin,
+				estimated: exactStart === null,
 				angle: 0,
 				targetAngle: 0,
 				index: 0,
+				nodeIndex: index,
 			};
 			this.timeline_.push(segment);
 			timedByIndex.set(index, segment);
@@ -584,12 +832,56 @@ class InvocationActionMap {
 			}
 		});
 		this.paths_ = timelinePaths(this.timeline_, this.timelineEdges_);
+		this.completionGoals_ = this.requestedOutputs_();
+		this.completionNext_ = completionPaths(
+			this.nodes_,
+			timedByIndex,
+			this.completionGoals_,
+		);
 		this.alignPath_(false);
+	}
+
+	/**
+	 * @private
+	 * @return {!Set<number>}
+	 */
+	requestedOutputs_() {
+		/** @type {!Set<number>} */ const goals = new Set();
+		/** @type {!Array<string>} */ const pending = [];
+		/** @type {!Set<string>} */ const seen = new Set();
+		/** @param {!BuildFile} file */
+		const add = (file) => {
+			const path = [...file.getPathPrefixList(), file.getName()]
+				.filter(Boolean)
+				.join("/");
+			for (const index of this.outputs_.get(outputKey(path)) || [])
+				goals.add(index);
+		};
+		this.targetOutputs_.forEach((target, label) => {
+			if (this.expanded_.size && !this.expanded_.has(label)) return;
+			const groups = target.getOutputGroupList();
+			const defaults = groups.filter((group) => group.getName() === "default");
+			for (const group of defaults.length ? defaults : groups) {
+				for (const file of group.getInlineFilesList()) add(file);
+				for (const set of group.getFileSetsList()) pending.push(set.getId());
+			}
+			for (const file of target.getDirectoryOutputList()) add(file);
+		});
+		for (let i = 0; i < pending.length; i++) {
+			const id = pending[i];
+			if (seen.has(id)) continue;
+			seen.add(id);
+			const group = this.outputSets_.get(id);
+			if (!group) continue;
+			for (const file of group.getFilesList()) add(file);
+			for (const child of group.getFileSetsList()) pending.push(child.getId());
+		}
+		return goals;
 	}
 
 	/** @return {boolean} */
 	hasTimeline() {
-		return Boolean(this.outcome_ && !this.full_ && this.timeline_.length);
+		return Boolean(this.timingMode_ && !this.full_ && this.timeline_.length);
 	}
 
 	resetPath() {
@@ -606,25 +898,61 @@ class InvocationActionMap {
 			(segment) => segment.action === this.selectedAction_,
 		);
 		const anchor = selected >= 0 ? selected : paths.critical;
+		this.selectedNeighbors_.clear();
+		if (selected >= 0) {
+			for (const { producer, consumer } of this.timelineEdges_) {
+				if (producer.index === selected)
+					this.selectedNeighbors_.add(consumer.index);
+				if (consumer.index === selected)
+					this.selectedNeighbors_.add(producer.index);
+			}
+		}
 		this.path_.clear();
 		this.pathLinks_.clear();
-		this.path_.add(anchor);
-		for (
-			let index = anchor;
-			paths.previous[index] >= 0;
-			index = paths.previous[index]
-		) {
-			this.path_.add(paths.previous[index]);
-			this.pathLinks_.set(index, paths.previous[index]);
+		/** @type {!Array<number>} */ const chain = [];
+		if (selected >= 0) {
+			for (
+				let index = this.timeline_[selected].nodeIndex;
+				index >= 0;
+				index = this.completionNext_[index]
+			)
+				chain.push(index);
+		} else {
+			for (let index = anchor; index >= 0; index = paths.previous[index])
+				chain.push(this.timeline_[index].nodeIndex);
+			chain.reverse();
 		}
-		for (
-			let index = anchor;
-			paths.next[index] >= 0;
-			index = paths.next[index]
-		) {
-			this.path_.add(paths.next[index]);
-			this.pathLinks_.set(paths.next[index], index);
+		this.untimedRuns_ = [];
+		/** @type {?TimedAction} */ let previous = null;
+		/** @type {!Array<!UntimedStep>} */ let untimed = [];
+		for (let i = 0; i < chain.length; i++) {
+			const segment = this.timedNodes_.get(chain[i]);
+			if (!segment) {
+				untimed.push({ number: i + 1, color: this.nodes_[chain[i]].color });
+				continue;
+			}
+			this.path_.add(segment.index);
+			if (previous) {
+				if (untimed.length)
+					this.untimedRuns_.push({
+						before: previous,
+						after: segment,
+						steps: untimed,
+					});
+				else this.pathLinks_.set(segment.index, previous.index);
+			}
+			previous = segment;
+			untimed = [];
 		}
+		if (previous && untimed.length)
+			this.untimedRuns_.push({ before: previous, after: null, steps: untimed });
+		const last = chain[chain.length - 1];
+		const recordedOutput = this.completionGoals_.has(last);
+		// Remaining Actions attaches each sink to a requested target or the
+		// synthetic build root. Preserve that same edge in the timing view.
+		this.pathReachesTarget_ =
+			selected < 0 || recordedOutput || this.sinks_.has(last);
+		this.renderPath_(chain, recordedOutput);
 		const rotate =
 			animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 		for (const segment of this.timeline_) {
@@ -641,17 +969,179 @@ class InvocationActionMap {
 		if (!rotate) {
 			for (const segment of this.timeline_) segment.angle = segment.targetAngle;
 		}
-		this.rotationFrames_ = rotate ? 17 : 0;
+		this.clockTurn_ = rotate
+			? signedAngle(PATH_ANGLE - this.timeline_[anchor].angle)
+			: 0;
+		this.rotationFrames_ = rotate
+			? CLOCK_ROTATION_FRAMES + SPOKE_ROTATION_FRAMES
+			: 0;
 		this.detail_.textContent = this.timelineHelp_();
 		this.paint();
 	}
 
+	/**
+	 * @private
+	 * @param {!Array<number>} chain
+	 * @param {boolean} recordedOutput
+	 */
+	renderPath_(chain, recordedOutput) {
+		const title = this.selectedAction_
+			? this.pathReachesTarget_
+				? "Path to completion"
+				: "Downstream path"
+			: "Critical path";
+		const rows = document.createDocumentFragment();
+		for (let step = 0; step < chain.length; step++) {
+			const index = chain[step];
+			const segment = this.timedNodes_.get(index);
+			const timing = segment
+				? timeLabel(segment.start) +
+					" – " +
+					timeLabel(segment.end) +
+					" · " +
+					timeLabel(segment.end - segment.start)
+				: "Step " + (step + 1) + " · Timing unavailable";
+			const row = this.pathCard_(this.nodes_[index], timing);
+			if (segment?.estimated)
+				row.title = "Estimated position from event arrival";
+			rows.appendChild(row);
+		}
+		const analyzedEnd = this.selectedAction_ && !recordedOutput;
+		const name = !this.pathReachesTarget_
+			? "No target connected"
+			: analyzedEnd
+				? this.marks_.get(-1)?.label || "Build"
+				: "Build completion";
+		const status = !this.pathReachesTarget_
+			? ""
+			: analyzedEnd
+				? "Analyzed target"
+				: this.outcome_
+					? this.outcome_ + " · " + timeLabel(this.elapsed_)
+					: "In progress";
+		rows.appendChild(this.targetCard_(name, status));
+		this.showPath_(title, rows);
+	}
+
+	/**
+	 * @private
+	 * @param {!ActionNode} action
+	 * @param {string} status
+	 * @return {!Element}
+	 */
+	pathCard_(action, status) {
+		const row = document.createElement("li");
+		row.className = "bes-action-path-step";
+		row.style.setProperty("--bes-path-mnemonic", action.color);
+		const mnemonic = document.createElement("strong");
+		mnemonic.textContent = action.mnemonic || "Action";
+		const detail = document.createElement("code");
+		detail.textContent = action.output.split("/").pop() || action.label;
+		detail.title = action.output || action.label;
+		const text = document.createElement("span");
+		text.className = "color-fg-muted text-small";
+		text.textContent = status;
+		row.append(mnemonic, detail, text);
+		return row;
+	}
+
+	/**
+	 * @private
+	 * @param {string} label
+	 * @param {string} status
+	 * @return {!Element}
+	 */
+	targetCard_(label, status) {
+		const row = document.createElement("li");
+		row.className = "bes-action-path-step bes-action-path-finish";
+		const name = document.createElement("strong");
+		name.textContent = label;
+		const text = document.createElement("span");
+		text.className = "color-fg-muted text-small";
+		text.textContent = status;
+		row.append(name, text);
+		return row;
+	}
+
+	/**
+	 * @private
+	 * @param {string} title
+	 * @param {!DocumentFragment} rows
+	 * @param {string=} hint
+	 */
+	showPath_(title, rows, hint = "") {
+		const heading = this.pathPanel_.querySelector("h3");
+		const list = this.pathPanel_.querySelector("ol");
+		const empty = this.pathPanel_.querySelector("p");
+		if (!heading || !list || !empty) return;
+		heading.textContent = title;
+		list.replaceChildren(rows);
+		empty.textContent = hint;
+		empty.hidden = !hint;
+		this.pathPanel_.hidden = false;
+	}
+
+	/** @private */
+	renderRemainingPath_() {
+		this.remainingLinks_.clear();
+		const rows = document.createDocumentFragment();
+		const selected = this.remainingSelection_;
+		const start =
+			selected !== null && this.marks_.has(selected)
+				? selected
+				: this.remainingChain_.find((id) => this.marks_.has(id));
+		if (start === undefined) {
+			const hint = this.remaining_
+				? "Select an action to see its path to the target."
+				: this.outcome_
+					? "Replay an earlier time to inspect remaining actions."
+					: "No actions remaining.";
+			this.showPath_("Downstream actions", rows, hint);
+			return;
+		}
+		this.remainingChain_ = [];
+		let id = start;
+		while (id >= 0) {
+			const mark = this.marks_.get(id);
+			const action = mark?.action;
+			if (!mark || !action) break;
+			this.remainingChain_.push(id);
+			this.remainingLinks_.add(id);
+			rows.appendChild(
+				this.pathCard_(
+					action,
+					this.full_ ? action.status || "Analyzed action" : "Remaining",
+				),
+			);
+			id = mark.parent;
+		}
+		const target = this.marks_.get(id);
+		if (target)
+			rows.appendChild(
+				this.targetCard_(
+					target.label,
+					id === -1 && this.expanded_.size > 1 ? "Build" : "Target",
+				),
+			);
+		this.showPath_("Downstream actions", rows);
+	}
+
 	/** @private @return {string} */
 	timelineHelp_() {
-		const path = this.selectedAction_ ? "Selected path" : "Critical path";
+		const path = this.selectedAction_
+			? this.pathReachesTarget_
+				? "Path to completion"
+				: "Downstream path"
+			: "Critical path";
 		return (
 			path +
-			" at 12 o’clock. Hover for timing or click an action to align its path."
+			" at 12 o’clock. " +
+			(this.selectedAction_
+				? "The selected action’s incoming and outgoing dependencies are highlighted."
+				: "Hover for timing or click an action to align its path.") +
+			(this.untimedRuns_.length
+				? " Open circles show untimed steps in dependency order."
+				: "")
 		);
 	}
 
@@ -679,17 +1169,20 @@ class InvocationActionMap {
 	inspectTimeline_(x, y, scale) {
 		let distance = 7;
 		/** @type {?TimedAction} */ let nearest = null;
+		const visibleUntil = this.visibleUntil_();
 		for (const segment of this.timeline_) {
+			if (segment.start > visibleUntil) continue;
 			const cos = Math.cos(segment.angle);
 			const sin = Math.sin(segment.angle);
 			const projection = x * cos + y * sin;
-			const radius = Math.min(
-				Math.max(TIMELINE_INSET + segment.start * scale, projection),
-				Math.max(
-					TIMELINE_INSET + segment.start * scale + 1,
-					TIMELINE_INSET + segment.end * scale,
-				),
+			const outer = timelineRadius(this.elapsed_, segment.start, scale);
+			const inner = timelineEndRadius(
+				outer,
+				this.elapsed_,
+				Math.min(segment.end, visibleUntil),
+				scale,
 			);
+			const radius = Math.max(inner, Math.min(outer, projection));
 			const gap = Math.hypot(x - radius * cos, y - radius * sin);
 			if (gap >= distance) continue;
 			distance = gap;
@@ -717,6 +1210,7 @@ class InvocationActionMap {
 				segment.action.label,
 				segment.action.output,
 				segment.action.status,
+				segment.estimated ? "Estimated position from event arrival" : "",
 				timeLabel(segment.start) + " to " + timeLabel(segment.end),
 				timeLabel(segment.end - segment.start) + " duration",
 			]
@@ -750,51 +1244,170 @@ class InvocationActionMap {
 	 * @param {number} height
 	 * @param {string} foreground
 	 * @param {string} border
+	 * @param {string} accent
 	 */
-	drawTimeline_(ctx, width, height, foreground, border) {
+	drawTimeline_(ctx, width, height, foreground, border, accent) {
 		const scale = this.timelineScale_(width, height);
 		ctx.save();
 		ctx.font = "11px monospace";
 		ctx.textAlign = "left";
 		ctx.strokeStyle = border;
 		ctx.fillStyle = foreground;
-		ctx.setLineDash([2, 5]);
 		ctx.lineWidth = 1;
-		for (let i = 1; i <= 4; i++) {
+		for (let i = 0; i < 4; i++) {
 			const time = (this.elapsed_ * i) / 4;
-			const radius = TIMELINE_INSET + time * scale;
+			const radius = timelineRadius(this.elapsed_, time, scale);
+			ctx.setLineDash(i ? [2, 5] : []);
 			ctx.beginPath();
 			ctx.arc(0, 0, radius, 0, TAU);
 			ctx.stroke();
-			ctx.fillText(timeLabel(time), 4, -radius + 13);
+			ctx.fillText(i ? timeLabel(time) : "0 s", 6, -radius + 13);
+		}
+		if (
+			this.outcome_ &&
+			this.pathReachesTarget_ &&
+			!this.untimedRuns_.some((run) => !run.after) &&
+			this.position_ === null &&
+			!this.rotationFrames_
+		) {
+			let lastEnd = -1;
+			for (const index of this.path_)
+				lastEnd = Math.max(lastEnd, this.timeline_[index].end);
+			if (lastEnd >= 0) {
+				ctx.strokeStyle = foreground;
+				ctx.globalAlpha = 0.6;
+				ctx.setLineDash([2, 5]);
+				ctx.beginPath();
+				ctx.moveTo(0, -timelineRadius(this.elapsed_, lastEnd, scale));
+				ctx.lineTo(0, -14);
+				ctx.stroke();
+			}
 		}
 		ctx.setLineDash([]);
 		ctx.strokeStyle = foreground;
 		ctx.fillStyle = foreground;
 		this.drawTimelineEdges_(ctx, scale, false);
-		if (this.hovered_ || this.path_.size > 1) {
+		if (this.hovered_ || this.selectedNeighbors_.size || this.path_.size > 1) {
 			this.drawTimelineEdges_(ctx, scale, true);
 		}
 		ctx.lineCap = "round";
+		const visibleUntil = this.visibleUntil_();
 		for (const segment of this.timeline_) {
-			const a = TIMELINE_INSET + segment.start * scale;
-			const b = Math.max(a + 1, TIMELINE_INSET + segment.end * scale);
+			if (segment.start > visibleUntil) continue;
+			const a = timelineRadius(this.elapsed_, segment.start, scale);
+			const b = timelineEndRadius(
+				a,
+				this.elapsed_,
+				Math.min(segment.end, visibleUntil),
+				scale,
+			);
 			const cos = Math.cos(segment.angle);
 			const sin = Math.sin(segment.angle);
 			ctx.strokeStyle = segment.action.color || foreground;
 			ctx.lineWidth =
-				this.hovered_ === segment || this.path_.has(segment.index) ? 4 : 2;
+				this.hovered_ === segment || this.path_.has(segment.index)
+					? 4
+					: this.selectedNeighbors_.has(segment.index)
+						? 3
+						: 2;
 			ctx.globalAlpha = segment.action.status === "Cache hit" ? 0.45 : 0.85;
 			ctx.beginPath();
 			ctx.moveTo(a * cos, a * sin);
 			ctx.lineTo(b * cos, b * sin);
 			ctx.stroke();
-			if (segment.action.status === "Failed") {
+			if (segment.action.status === "Failed" && segment.end <= visibleUntil) {
 				ctx.fillStyle = "#cf222e";
 				ctx.beginPath();
 				ctx.arc(b * cos, b * sin, 3, 0, TAU);
 				ctx.fill();
 			}
+		}
+		if (this.position_ === null && this.outcome_ && !this.rotationFrames_)
+			this.drawUntimedPath_(ctx, scale, foreground);
+		const playhead = Math.max(0, Math.min(this.elapsed_, visibleUntil));
+		ctx.globalAlpha = 1;
+		ctx.strokeStyle = accent;
+		ctx.setLineDash([2, 4]);
+		ctx.lineWidth = 1.5;
+		ctx.beginPath();
+		ctx.arc(0, 0, timelineRadius(this.elapsed_, playhead, scale), 0, TAU);
+		ctx.stroke();
+		ctx.restore();
+	}
+
+	/**
+	 * @private
+	 * @param {!CanvasRenderingContext2D} ctx
+	 * @param {number} scale
+	 * @param {string} foreground
+	 */
+	drawUntimedPath_(ctx, scale, foreground) {
+		if (!this.untimedRuns_.length) return;
+		ctx.save();
+		ctx.strokeStyle = foreground;
+		ctx.lineWidth = 1.5;
+		ctx.font = "bold 9px monospace";
+		ctx.textAlign = "center";
+		ctx.textBaseline = "middle";
+		const size = 8;
+		const spacing = 19;
+		const outer = timelineRadius(this.elapsed_, 0, scale);
+		for (const { before, after, steps } of this.untimedRuns_) {
+			const start = timelineRadius(this.elapsed_, before.start, scale);
+			const from = timelineEndRadius(start, this.elapsed_, before.end, scale);
+			const to = after
+				? timelineRadius(this.elapsed_, after.start, scale)
+				: this.pathReachesTarget_
+					? 14
+					: Math.max(14, from - (steps.length + 1) * spacing);
+			const room = from - to;
+			// These markers carry order only. A side lane gives them space
+			// when timed endpoints are too close to show them on the spoke.
+			const side = room < (steps.length + 1) * spacing;
+			const stack = (steps.length - 1) * spacing;
+			const top = Math.max(
+				14 + stack,
+				Math.min(outer - size, (from + to + stack) / 2),
+			);
+			const x = side ? 23 : 0;
+			/** @type {!Array<number>} */
+			const places = steps.map((_step, index) =>
+				side
+					? top - index * spacing
+					: from - ((index + 1) * room) / (steps.length + 1),
+			);
+			ctx.setLineDash([4, 3]);
+			ctx.globalAlpha = 0.8;
+			ctx.beginPath();
+			ctx.moveTo(0, -from);
+			for (const radius of places) {
+				ctx.lineTo(x, -radius - size);
+				ctx.moveTo(x, -radius + size);
+			}
+			if (after || this.pathReachesTarget_) {
+				const last = places[places.length - 1];
+				if (side && to >= last) ctx.quadraticCurveTo(x + 13, -to + 8, 0, -to);
+				else ctx.lineTo(0, -to);
+			}
+			ctx.stroke();
+			ctx.setLineDash([]);
+			ctx.globalAlpha = 1;
+			const background = getComputedStyle(this.canvas_).backgroundColor;
+			places.forEach((radius, index) => {
+				const y = -radius;
+				const step = steps[index];
+				ctx.beginPath();
+				ctx.arc(x, y, size, 0, TAU);
+				ctx.fillStyle = background;
+				ctx.fill();
+				ctx.strokeStyle = step.color || foreground;
+				ctx.lineWidth = 2;
+				ctx.stroke();
+				ctx.fillStyle = foreground;
+				ctx.fillText(String(step.number), x, y);
+			});
+			ctx.strokeStyle = foreground;
+			ctx.lineWidth = 1.5;
 		}
 		ctx.restore();
 	}
@@ -807,22 +1420,46 @@ class InvocationActionMap {
 	 */
 	drawTimelineEdges_(ctx, scale, emphasized) {
 		ctx.lineCap = "butt";
-		ctx.lineWidth = emphasized ? 1.5 : 1;
-		ctx.globalAlpha = emphasized ? 0.82 : 0.23;
+		ctx.lineWidth = emphasized ? 1.5 : 1.15;
+		ctx.globalAlpha = emphasized ? 0.9 : 0.43;
 		const heads = new Path2D();
 		ctx.beginPath();
-		for (const { producer, consumer } of this.timelineEdges_) {
+		for (const edge of this.timelineEdges_) {
+			const { producer, consumer } = edge;
 			const active = this.pathLinks_.get(consumer.index) === producer.index;
-			if (
-				!emphasized ||
+			const highlighted =
 				active ||
+				producer.action === this.selectedAction_ ||
+				consumer.action === this.selectedAction_ ||
 				producer === this.hovered_ ||
-				consumer === this.hovered_
-			)
-				traceTimelineEdge(ctx, heads, producer, consumer, scale);
+				consumer === this.hovered_;
+			if (highlighted === emphasized)
+				this.traceVisibleEdge_(ctx, heads, edge, scale);
 		}
 		ctx.stroke();
 		ctx.fill(heads);
+	}
+
+	/**
+	 * @private
+	 * @param {!CanvasRenderingContext2D} ctx
+	 * @param {!Path2D} heads
+	 * @param {!TimedDependency} edge
+	 * @param {number} scale
+	 */
+	traceVisibleEdge_(ctx, heads, edge, scale) {
+		const { producer, consumer } = edge;
+		const limit = this.visibleUntil_();
+		if (producer.end > limit || consumer.start > limit) return;
+		const start = timelineRadius(this.elapsed_, producer.start, scale);
+		const from = timelineEndRadius(start, this.elapsed_, producer.end, scale);
+		const to = timelineRadius(this.elapsed_, consumer.start, scale);
+		traceTimelineEdge(ctx, heads, producer, consumer, from, to);
+	}
+
+	/** @private @return {number} */
+	visibleUntil_() {
+		return this.position_ === null ? Infinity : this.position_ - this.origin_;
 	}
 
 	/** @param {!WheelEvent} event */
@@ -867,7 +1504,7 @@ class InvocationActionMap {
 		const rect = this.canvas_.getBoundingClientRect();
 		const offsetX = event.clientX - rect.left - rect.width / 2 - this.panX_;
 		const offsetY = event.clientY - rect.top - rect.height / 2 - this.panY_;
-		if (this.outcome_ && !this.full_ && this.elapsed_) {
+		if (this.hasTimeline()) {
 			const segment = this.inspectTimeline_(
 				offsetX,
 				offsetY,
@@ -881,20 +1518,8 @@ class InvocationActionMap {
 			);
 			return;
 		}
-		const scale = this.scale_(rect.width, rect.height);
-		const x = offsetX / scale;
-		const y = offsetY / scale;
-		/** @type {?Mark} */ let nearest = null;
-		let distance = 11;
-		for (const mark of this.marks_.values()) {
-			const separation = Math.hypot(
-				mark.radius * Math.cos(mark.angle) - x,
-				mark.radius * Math.sin(mark.angle) - y,
-			);
-			if (separation >= distance) continue;
-			nearest = mark;
-			distance = separation;
-		}
+		const hit = this.inspectRemaining_(event);
+		const nearest = hit === null ? undefined : this.marks_.get(hit);
 		const action = nearest?.action;
 		this.detail_.textContent = action
 			? [
@@ -911,16 +1536,48 @@ class InvocationActionMap {
 			: nearest?.label || "";
 	}
 
+	/**
+	 * @private
+	 * @param {!PointerEvent} event
+	 * @return {?number}
+	 */
+	inspectRemaining_(event) {
+		const rect = this.canvas_.getBoundingClientRect();
+		const scale = this.scale_(rect.width, rect.height);
+		const x = event.clientX - rect.left - rect.width / 2 - this.panX_;
+		const y = event.clientY - rect.top - rect.height / 2 - this.panY_;
+		/** @type {?number} */ let nearest = null;
+		let distance = 11;
+		this.marks_.forEach((mark, id) => {
+			const gap = Math.hypot(
+				mark.radius * Math.cos(mark.angle) * scale - x,
+				mark.radius * Math.sin(mark.angle) * scale - y,
+			);
+			if (gap >= distance) return;
+			distance = gap;
+			nearest = id;
+		});
+		return nearest;
+	}
+
 	/** @param {!PointerEvent=} event */
 	end(event) {
-		const select =
-			this.dragging_ && !this.panning_ && this.hasTimeline() && event;
+		const select = this.dragging_ && !this.panning_;
 		this.dragging_ = false;
-		if (!select) return;
+		if (!select || !event) return;
+		if (!this.hasTimeline()) {
+			if (this.timingMode_ && !this.full_) return;
+			const hit = this.inspectRemaining_(event);
+			if (hit === null || hit < 0) return;
+			this.remainingSelection_ = hit;
+			this.renderRemainingPath_();
+			this.paint();
+			return;
+		}
 		const rect = this.canvas_.getBoundingClientRect();
 		const segment = this.inspectTimeline_(
-			select.clientX - rect.left - rect.width / 2 - this.panX_,
-			select.clientY - rect.top - rect.height / 2 - this.panY_,
+			event.clientX - rect.left - rect.width / 2 - this.panX_,
+			event.clientY - rect.top - rect.height / 2 - this.panY_,
 			this.timelineScale_(rect.width, rect.height),
 		);
 		if (!segment || segment.action === this.selectedAction_) return;
@@ -935,12 +1592,26 @@ class InvocationActionMap {
 		this.paint();
 	}
 
+	/**
+	 * @private
+	 * @param {string} label
+	 * @return {boolean}
+	 */
+	targetComplete_(label) {
+		const at = this.completedTargets_.get(label);
+		return (
+			at !== undefined && (this.position_ === null || at <= this.position_)
+		);
+	}
+
 	/** @private */
 	layout_() {
 		this.clearHover();
 		this.dirty_ = false;
 		this.remaining_ = 0;
 		this.detail_.textContent = "";
+		this.pathPanel_.hidden = true;
+		this.remainingLinks_.clear();
 		const previous = this.marks_;
 		this.marks_ = new Map();
 		this.rings_ = [];
@@ -952,12 +1623,17 @@ class InvocationActionMap {
 		this.marks_.set(-1, {
 			label: labels.length === 1 ? labels[0] : "Build",
 			action: null,
+			parent: -1,
 			depth: 0,
 			radius: 0,
 			angle: 0,
 			velocity: 0,
 		});
-		if (this.outcome_ && !this.full_) return;
+		if (this.timingMode_ && !this.full_) return;
+		if (this.outcome_ && this.position_ === null && !this.full_) {
+			this.renderRemainingPath_();
+			return;
+		}
 
 		/** @type {!Map<string, number>} */
 		const targetRoots = new Map();
@@ -968,14 +1644,12 @@ class InvocationActionMap {
 		/** @type {!Map<number, !Array<number>>} */ const targetActions = new Map();
 		// Top-level sinks are actions whose outputs aren't consumed by another
 		// action in this graph. Attach each to its requested target when known.
-		const consumed = new Set(this.nodes_.flatMap((node) => node.inputs));
-		this.nodes_.forEach((action, id) => {
-			if (consumed.has(id)) return;
-			const root = targetRoots.get(action.label) ?? -1;
+		for (const id of this.sinks_) {
+			const root = targetRoots.get(this.nodes_[id].label) ?? -1;
 			const children = targetActions.get(root) || [];
 			children.push(id);
 			targetActions.set(root, children);
-		});
+		}
 		/**
 		 * @param {number} parent
 		 * @param {number} id
@@ -989,6 +1663,7 @@ class InvocationActionMap {
 			this.marks_.set(id, {
 				label,
 				action,
+				parent,
 				depth,
 				radius: 0,
 				angle: previous.get(id)?.angle ?? NaN,
@@ -999,7 +1674,7 @@ class InvocationActionMap {
 			pending.push(id);
 		};
 		targetRoots.forEach((id, label) => {
-			if (id !== -1 && (this.full_ || !this.completedTargets_.has(label))) {
+			if (id !== -1 && (this.full_ || !this.targetComplete_(label))) {
 				add(-1, id, label, null);
 				this.edges_.push([-1, id]);
 			}
@@ -1011,7 +1686,7 @@ class InvocationActionMap {
 			if (
 				!mark ||
 				(!this.full_ &&
-					this.completedTargets_.has(mark.label) &&
+					this.targetComplete_(mark.label) &&
 					id < 0 &&
 					labels.length === 1)
 			)
@@ -1020,7 +1695,14 @@ class InvocationActionMap {
 			const children = mark.action?.inputs || targetActions.get(id) || [];
 			for (const child of children) {
 				const action = this.nodes_[child];
-				if (!this.full_ && action.status) continue;
+				const at = this.completedAt_(action);
+				if (
+					!this.full_ &&
+					(this.position_ === null
+						? Boolean(action.status)
+						: at !== null && at <= this.position_)
+				)
+					continue;
 				add(id, child, action.label, action);
 				this.edges_.push([id, child]);
 			}
@@ -1035,6 +1717,7 @@ class InvocationActionMap {
 					mark.angle = (index * TAU) / ring.length - Math.PI / 2;
 			});
 		}
+		this.renderRemainingPath_();
 		this.settle_ = 42;
 	}
 
@@ -1097,10 +1780,12 @@ class InvocationActionMap {
 			if (this.hasTimeline() && this.rotationFrames_ > 0) {
 				this.rotationFrames_--;
 				for (const segment of this.timeline_) {
-					segment.angle = this.rotationFrames_
-						? segment.angle +
-							signedAngle(segment.targetAngle - segment.angle) * 0.22
-						: segment.targetAngle;
+					if (this.rotationFrames_ >= SPOKE_ROTATION_FRAMES)
+						segment.angle += this.clockTurn_ / CLOCK_ROTATION_FRAMES;
+					else if (this.rotationFrames_)
+						segment.angle +=
+							signedAngle(segment.targetAngle - segment.angle) * 0.22;
+					else segment.angle = segment.targetAngle;
 				}
 			}
 			this.draw_();
@@ -1129,13 +1814,10 @@ class InvocationActionMap {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
 		ctx.translate(width / 2 + this.panX_, height / 2 + this.panY_);
-		if (
-			this.outcome_ &&
-			!this.full_ &&
-			this.elapsed_ &&
-			this.timeline_.length
-		) {
-			this.drawTimeline_(ctx, width, height, fg, border);
+		if (this.hasTimeline()) {
+			const accent =
+				styles.getPropertyValue("--fgColor-accent").trim() || "#0969da";
+			this.drawTimeline_(ctx, width, height, fg, border, accent);
 		}
 		/**
 		 * @param {!Mark} mark
@@ -1155,6 +1837,21 @@ class InvocationActionMap {
 			ctx.lineTo(b[0], b[1]);
 		}
 		ctx.stroke();
+		if (this.remainingLinks_.size) {
+			ctx.strokeStyle = fg;
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			for (const id of this.remainingLinks_) {
+				const mark = this.marks_.get(id);
+				const parent = mark && this.marks_.get(mark.parent);
+				if (!mark || !parent) continue;
+				const from = position(mark);
+				const to = position(parent);
+				ctx.moveTo(from[0], from[1]);
+				ctx.lineTo(to[0], to[1]);
+			}
+			ctx.stroke();
+		}
 		this.marks_.forEach((mark, id) => {
 			const [x, y] = position(mark);
 			if (
@@ -1164,7 +1861,7 @@ class InvocationActionMap {
 				return;
 			const action = mark.action;
 			ctx.fillStyle = action?.color || "#0969da";
-			if (id === -1 && this.outcome_)
+			if (id === -1 && this.outcome_ && this.position_ === null)
 				ctx.fillStyle =
 					this.outcome_ === "Succeeded"
 						? "#1a7f37"

@@ -467,13 +467,25 @@ The launcher respects the workspace's Bazel version. An existing
 place of `BCR_INVOKE_BES`. Use `--build_metadata=igroup=NAME` to put the build
 in an invocation group. Open the invocation by its printed UUID to see the
 Action Map. As actions complete, their branches are pruned. On completion the
-center dot remains and measured actions become radial segments. Distance from
-the center shows elapsed build time, and segment length shows action duration.
+center dot marks completion. The outer ring is time zero. Action segments run
+inward as time advances, and their length shows action duration.
 Colors identify mnemonics, and arrows connect producers to consumers. Hover
 over a segment to see its timing and highlight its dependencies. The longest
 chain of measured actions starts at 12 o’clock. Click an action to rotate
-the longest chain through it onto that spoke, or use **Critical path** to reset.
+its downstream dependency chain onto that spoke and highlight its incoming
+and outgoing edges. Only the selected chain sits on the spoke. The left
+column lists the chain. Open mnemonic-colored circles mark steps without
+timing in dependency order. **Critical path** restores the default.
+Switch between **Remaining Actions** and **Action Timing** in the Action Map.
 **Show full graph** restores the analyzed dependencies and observed outcomes.
+Use the replay controls above the invocation tabs to play or scrub the build.
+Scroll or pinch over the timeline to zoom, or use the zoom buttons. Drag the
+playhead to seek, or drag the background to pan when zoomed.
+Playback runs within the visible time range. The blue dotted circle tracks
+the playhead on the Action Timing map.
+Completion ticks use mnemonic colors. When Bazel omits remote action timestamps,
+the timing map uses the compact execution log duration and estimates its
+position from the corresponding build event’s arrival.
 
 The capture command accepts positive target patterns, long option values in
 `--flag=value` form, and common short options such as `-c opt`. It runs a

@@ -327,6 +327,7 @@ closure_js_library(
         "invocation_frontier.js",
         "invocation_groups.js",
         "invocation_metrics.js",
+        "invocation_replay.js",
         "invocation_status.js",
         "invocation_terminal.js",
         "invocation_viewer.js",

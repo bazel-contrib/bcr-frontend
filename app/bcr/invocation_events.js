@@ -260,7 +260,7 @@ const EXPECTED_PAYLOADS = new Map([
 ]);
 
 /** @typedef {{id: ?BuildEventId, event: ?BuildEvent, index: number,
- *     announcedAt: ?number,
+ *     announcedAt: ?number, receivedAt: ?number,
  *     parents: !Array<!FrontierMark>,
  *     children: !Array<!FrontierMark>, color: string}} */
 let FrontierMark;
@@ -303,6 +303,8 @@ class InvocationProgress {
 		this.collectionEndedAt = null;
 		/** @type {?BuildEvent} */
 		this.started = null;
+		/** @type {?number} */
+		this.startedReceivedAt = null;
 		/** @type {?BuildEvent} */
 		this.finished = null;
 		/** @const {!Set<string>} */
@@ -348,6 +350,7 @@ class InvocationProgress {
 			event: null,
 			index: -1,
 			announcedAt: null,
+			receivedAt: null,
 			parents: [],
 			children: [],
 			color: payloadCaseColor(
@@ -369,6 +372,7 @@ class InvocationProgress {
 		if (mark.event) return;
 		if (id && id.getIdCase()) this.pending.delete(frontierId(id));
 		mark.event = event;
+		mark.receivedAt = receivedAt;
 		mark.index = this.history.length;
 		mark.color = eventMarkColor(event);
 		this.history.push(mark);
@@ -405,7 +409,10 @@ class InvocationProgress {
 			if (event.hasStarted()) this.addTargetPattern_(childId);
 		}
 		if (id) this.addTargetPattern_(id);
-		if (event.hasStarted()) this.started = event;
+		if (event.hasStarted()) {
+			this.started = event;
+			this.startedReceivedAt = receivedAt;
+		}
 		if (event.hasFinished()) this.finished = event;
 		const metrics = event.getBuildMetrics();
 		if (metrics) this.metrics = metrics;
