@@ -47,6 +47,12 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
       <form class="bes-backend-form" data-tool-probe="bes" aria-label="Build Events connection">
         {sectionHeader(title: 'Build Events')}
         {toolSettingField(label: 'Build Event Backend', key: 'bes', placeholder: 'HTTP URL or Iroh ticket')}
+        <label class="bes-group-option">
+          <input type="checkbox" data-tool-setting="bes-follow"> Follow new builds by default
+        </label>
+        <label class="bes-group-option">
+          <input type="checkbox" data-tool-setting="bes-auto-load"> Auto-load the latest finished build by default
+        </label>
         {toolConnectionTest()}
       </form>
       <form class="bes-backend-form" data-tool-probe="cache" aria-label="Remote Cache connection">

@@ -104,6 +104,8 @@ class SettingsSelect extends ContentSelect {
 /** @type {!Object<string, !ToolSetting>} */
 const TOOL_FIELDS = {
 	"bes": ToolSetting.BUILD_EVENT_BACKEND,
+	"bes-follow": ToolSetting.BUILD_EVENT_FOLLOW,
+	"bes-auto-load": ToolSetting.BUILD_EVENT_AUTO_LOAD,
 	"scheduler": ToolSetting.REMOTE_EXECUTION_SCHEDULER,
 	"viewer-token": ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN,
 	"admin": ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN,
@@ -230,21 +232,31 @@ class SettingsToolsComponent extends Component {
 		for (const input of root.querySelectorAll("input[data-tool-setting]")) {
 			const field = /** @type {!HTMLInputElement} */ (input);
 			const key = TOOL_FIELDS[String(field.getAttribute("data-tool-setting"))];
-			field.value = readToolSetting(key);
-			if (
-				!field.value &&
-				key !== ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN &&
-				toolSetting(key)
-			)
-				field.placeholder = toolSetting(key);
-			this.getHandler().listen(field, events.EventType.INPUT, () => {
-				const saved = writeToolSetting(key, field.value);
-				status.hidden = saved;
-				status.textContent = saved
-					? ""
-					: "Could not save tool settings in this browser.";
-				this.updateDiagram_();
-			});
+			const checkbox = field.type === "checkbox";
+			if (checkbox) {
+				field.checked = toolSetting(key) === "1";
+			} else {
+				field.value = readToolSetting(key);
+				if (
+					!field.value &&
+					key !== ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN &&
+					toolSetting(key)
+				)
+					field.placeholder = toolSetting(key);
+			}
+			this.getHandler().listen(
+				field,
+				checkbox ? events.EventType.CHANGE : events.EventType.INPUT,
+				() => {
+					const value = checkbox ? (field.checked ? "1" : "0") : field.value;
+					const saved = writeToolSetting(key, value);
+					status.hidden = saved;
+					status.textContent = saved
+						? ""
+						: "Could not save tool settings in this browser.";
+					if (!checkbox) this.updateDiagram_();
+				},
+			);
 		}
 		for (const item of root.querySelectorAll("form[data-tool-probe]")) {
 			const form = /** @type {!HTMLFormElement} */ (item);

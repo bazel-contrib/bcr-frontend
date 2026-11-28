@@ -4,6 +4,8 @@ goog.module("bcrfrontend.toolSettings");
 /** @enum {string} */
 const ToolSetting = {
 	BUILD_EVENT_BACKEND: "bcr.tools.build-event-backend",
+	BUILD_EVENT_FOLLOW: "bcr.tools.build-event-follow",
+	BUILD_EVENT_AUTO_LOAD: "bcr.tools.build-event-auto-load",
 	REMOTE_EXECUTION_SCHEDULER: "bcr.tools.remote-execution-scheduler",
 	REMOTE_EXECUTION_VIEWER_TOKEN: "bcr.tools.remote-execution-viewer-token",
 	REMOTE_EXECUTION_ADMIN_ORIGIN: "bcr.tools.remote-execution-admin-origin",
@@ -57,6 +59,9 @@ function toolSetting(key) {
 	const saved = readToolSetting(key);
 	if (saved) return saved;
 	switch (key) {
+		case ToolSetting.BUILD_EVENT_FOLLOW:
+		case ToolSetting.BUILD_EVENT_AUTO_LOAD:
+			return "1";
 		case ToolSetting.BUILD_EVENT_BACKEND:
 		case ToolSetting.REMOTE_EXECUTION_SCHEDULER:
 		case ToolSetting.REMOTE_CACHE_STATUS:

@@ -481,10 +481,12 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <div class="d-flex flex-wrap flex-items-center flex-justify-between mb-2">
             <div class="d-flex flex-wrap flex-items-center" style="gap:8px">
               <div class="BtnGroup" role="group" aria-label="Action Map view">
-                <button class="btn btn-sm BtnGroup-item {css('action-map-remaining')}" type="button" aria-pressed="true">Remaining Actions</button>
-                <button class="btn btn-sm BtnGroup-item {css('action-map-timing')}" type="button" aria-pressed="false">Action Timing</button>
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="remaining" aria-pressed="true">Remaining Actions</button>
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="epoch" aria-pressed="false">Action Timing (Epoch)</button>
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="spiral" aria-pressed="false">Action Timing (Spiral)</button>
               </div>
               <label class="text-small"><input type="checkbox" class="{css('action-map-full')}"> Show full graph</label>
+              <label class="text-small" data-action-map="edges" hidden><input type="checkbox" checked> Show edges</label>
             </div>
             <div>
               <button class="btn btn-sm {css('action-map-critical')}" type="button" hidden>Critical path</button>
@@ -498,7 +500,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
               <ol></ol>
             </section>
             <div class="position-relative">
-              <canvas class="bes-action-map-canvas {css('action-map-canvas')}" aria-label="Radial action map. Colored action segments run inward from build start at the outer ring toward completion at the center. Arrows show dependencies. Click an action to show its downstream path. Drag to pan and scroll to zoom."></canvas>
+              <canvas class="bes-action-map-canvas {css('action-map-canvas')}" aria-label="Radial action graph. Click an action to highlight its downstream path."></canvas>
               <div class="bes-action-map-tooltip text-small {css('action-map-tooltip')}" aria-hidden="true" hidden></div>
             </div>
           </div>

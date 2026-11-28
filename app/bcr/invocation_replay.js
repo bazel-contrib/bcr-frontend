@@ -61,6 +61,22 @@ function invocationWindow(progress, stoppedAt = null) {
 	return { start, end, ended };
 }
 
+/**
+ * @param {number} span Duration in milliseconds.
+ * @param {number} pixelsPerMs Distance along the timeline per millisecond.
+ * @return {{interval: number, majorInterval: number}}
+ */
+function timeTickIntervals(span, pixelsPerMs) {
+	const interval =
+		pixelsPerMs >= 0.2
+			? 100
+			: 1000 * Math.max(1, Math.ceil(5 / (1000 * pixelsPerMs)));
+	const labelStep = span < 1800 ? interval : Math.max(1000, interval);
+	const majorInterval =
+		labelStep * Math.max(1, Math.ceil(45 / (labelStep * pixelsPerMs)));
+	return { interval, majorInterval };
+}
+
 class InvocationReplay {
 	/**
 	 * @param {!HTMLElement} root
@@ -512,13 +528,7 @@ class InvocationReplay {
 		ctx.fillStyle = styles.color;
 		ctx.font = "11px monospace";
 		const pixelsPerMs = width / span;
-		const interval =
-			pixelsPerMs >= 0.2
-				? 100
-				: 1000 * Math.max(1, Math.ceil(5 / (1000 * pixelsPerMs)));
-		const labelStep = span < 1800 ? interval : Math.max(1000, interval);
-		const majorInterval =
-			labelStep * Math.max(1, Math.ceil(45 / (labelStep * pixelsPerMs)));
+		const { interval, majorInterval } = timeTickIntervals(span, pixelsPerMs);
 		for (
 			let time = Math.ceil(view.start / interval) * interval;
 			time <= view.end;
@@ -546,6 +556,7 @@ class InvocationReplay {
 }
 
 exports = {
+	timeTickIntervals,
 	Completion,
 	InvocationReplay,
 	invocationReceipt,

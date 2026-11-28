@@ -290,6 +290,7 @@ class BuildEventViewerComponent extends Component {
 							: (this.clockStoppedAt_ ?? Date.now());
 						this.renderSummary_();
 						this.replay_?.update(this.progress_, this.clockStoppedAt_);
+						if (this.activeTab_ === 4) this.renderActionMap_();
 					}
 					onStatus(message, connected, Boolean(closed));
 				},
@@ -364,7 +365,10 @@ class BuildEventViewerComponent extends Component {
 		const renderPending = this.renderTimer_ !== 0;
 		this.stopBackend_();
 		if (renderPending) this.renderResults_();
-		else this.renderSummary_();
+		else {
+			this.renderSummary_();
+			if (this.activeTab_ === 4) this.renderActionMap_();
+		}
 	}
 
 	/** @private */
@@ -600,16 +604,18 @@ class BuildEventViewerComponent extends Component {
 			"change",
 			() => this.renderActionMap_(),
 		);
-		const remaining = this.getElement_(goog.getCssName("action-map-remaining"));
-		const timing = this.getElement_(goog.getCssName("action-map-timing"));
-		handler.listen(remaining, "click", () => {
-			this.mapView_ = "remaining";
-			this.renderActionMap_();
-		});
-		handler.listen(timing, "click", () => {
-			this.mapView_ = "timing";
-			this.renderActionMap_();
-		});
+		for (const button of this.getElement().querySelectorAll(
+			"[data-action-map-view]",
+		)) {
+			handler.listen(button, "click", () => {
+				this.mapView_ = button.getAttribute("data-action-map-view") || "";
+				this.renderActionMap_();
+			});
+		}
+		const edges = /** @type {!HTMLInputElement} */ (
+			this.getElement().querySelector('[data-action-map="edges"] input')
+		);
+		handler.listen(edges, "change", () => map.setShowEdges(edges.checked));
 		const fit = this.getElement().querySelector('[data-action-map="fit"]');
 		handler.listen(/** @type {!HTMLElement} */ (fit), "click", () => map.fit());
 		handler.listen(
@@ -660,23 +666,23 @@ class BuildEventViewerComponent extends Component {
 		downloads.hidden = !this.mapCapture_;
 		downloads.classList.toggle("d-flex", this.mapCapture_);
 		content.hidden = !map.hasGraph();
-		const timing = this.mapView_
-			? this.mapView_ === "timing"
-			: Boolean(this.progress_.finished || this.progress_.collectionEnded());
-		const remainingButton = /** @type {!HTMLButtonElement} */ (
-			this.getElement_(goog.getCssName("action-map-remaining"))
-		);
-		const timingButton = /** @type {!HTMLButtonElement} */ (
-			this.getElement_(goog.getCssName("action-map-timing"))
-		);
-		remainingButton.setAttribute(
-			"aria-pressed",
-			String(!full.checked && !timing),
-		);
-		timingButton.setAttribute("aria-pressed", String(!full.checked && timing));
-		remainingButton.disabled = timingButton.disabled = full.checked;
+		const view =
+			this.mapView_ ||
+			(this.progress_.finished || this.progress_.collectionEnded()
+				? "epoch"
+				: "remaining");
+		for (const button of this.getElement().querySelectorAll(
+			"[data-action-map-view]",
+		)) {
+			const mode = button.getAttribute("data-action-map-view");
+			button.setAttribute(
+				"aria-pressed",
+				String(!full.checked && mode === view),
+			);
+			/** @type {!HTMLButtonElement} */ (button).disabled = full.checked;
+		}
 		const message = map.hasGraph()
-			? map.update(this.progress_, full.checked, timing)
+			? map.update(this.progress_, full.checked, view, this.connected_)
 			: this.mapState_ === "disabled"
 				? "Action map capture was disabled."
 				: this.mapState_ === "unavailable"
@@ -684,8 +690,13 @@ class BuildEventViewerComponent extends Component {
 					: this.source_
 						? "No action map attached yet."
 						: "This invocation has no attached action map.";
+		const epochControlsHidden = !map.hasTimeline();
 		this.getElement_(goog.getCssName("action-map-critical")).hidden =
-			!map.hasTimeline();
+			epochControlsHidden;
+		const edges = /** @type {!HTMLElement} */ (
+			this.getElement().querySelector('[data-action-map="edges"]')
+		);
+		edges.hidden = epochControlsHidden;
 		const detail = this.mapError_ ? message + " · " + this.mapError_ : message;
 		if (status.textContent !== detail) status.textContent = detail;
 		this.scheduleActionMap_();

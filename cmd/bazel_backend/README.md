@@ -472,17 +472,23 @@ inward as time advances, and their length shows action duration.
 Colors identify mnemonics, and arrows connect producers to consumers. Hover
 over a segment to see its timing and highlight its dependencies. The longest
 chain of measured actions starts at 12 o’clock. Click an action to rotate
-its downstream dependency chain onto that spoke and highlight its incoming
-and outgoing edges. Only the selected chain sits on the spoke. The left
-column lists the chain. Open mnemonic-colored circles mark steps without
-timing in dependency order. **Critical path** restores the default.
-Switch between **Remaining Actions** and **Action Timing** in the Action Map.
+its downstream dependency chain onto that spoke and show edges between the
+actions on that chain. The left column lists the chain. Open mnemonic-colored
+circles mark steps without timing in dependency order. Click empty space or
+**Critical path** to restore the default. Use **Show edges** to toggle the
+dependency lines.
+Switch between **Remaining Actions**, **Action Timing (Epoch)**, and
+**Action Timing (Spiral)** in the Action Map. Spiral shows action completions
+as mnemonic-colored ticks, with newer ticks nearer the center. Longer ticks
+indicate longer actions when duration is available. The hand around the
+target makes one rotation per build second.
 **Show full graph** restores the analyzed dependencies and observed outcomes.
 Use the replay controls above the invocation tabs to play or scrub the build.
 Scroll or pinch over the timeline to zoom, or use the zoom buttons. Drag the
 playhead to seek, or drag the background to pan when zoomed.
 Playback runs within the visible time range. The blue dotted circle tracks
-the playhead on the Action Timing map.
+the playhead on the Epoch map. In Spiral, the playhead determines the
+current time at the inner end of the spiral.
 Completion ticks use mnemonic colors. When Bazel omits remote action timestamps,
 the timing map uses the compact execution log duration and estimates its
 position from the corresponding build event’s arrival.

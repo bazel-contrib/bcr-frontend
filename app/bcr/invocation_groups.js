@@ -181,6 +181,11 @@ function replaceViewerLocation(url) {
 		window.history.replaceState(window.history.state, "", url.href);
 }
 
+/** @return {string} */
+function defaultGroupFollowMode() {
+	return toolSetting(ToolSetting.BUILD_EVENT_FOLLOW) === "1" ? "auto" : "off";
+}
+
 /**
  * @param {!URL} url
  * @return {string}
@@ -189,7 +194,17 @@ function groupFollowMode(url) {
 	const mode = url.searchParams.get("follow");
 	if (mode === "auto" || mode === "off" || mode === "manual") return mode;
 	const { group, id } = viewerLocation(url);
-	return group && id ? "manual" : "auto";
+	return group && id ? "manual" : defaultGroupFollowMode();
+}
+
+/**
+ * @param {!URL} url
+ * @return {boolean}
+ */
+function groupShowLast(url) {
+	const value = url.searchParams.get("showLast");
+	if (value === "1" || value === "0") return value === "1";
+	return toolSetting(ToolSetting.BUILD_EVENT_AUTO_LOAD) === "1";
 }
 
 /** @typedef {{id: string, command: string, status: !InvocationStatus, time: string,
@@ -452,7 +467,7 @@ class InvocationGroupsComponent extends Component {
 	 */
 	syncGroupOptions_(url) {
 		const follow = groupFollowMode(url);
-		const showLast = url.searchParams.get("showLast") !== "0";
+		const showLast = groupShowLast(url);
 		if (follow !== "auto") this.pendingRunId_ = "";
 		url.searchParams.set("follow", follow);
 		url.searchParams.set("showLast", showLast ? "1" : "0");
@@ -620,7 +635,7 @@ class InvocationGroupsComponent extends Component {
 		}
 		const sameGroup = this.group_ !== "" && path.group === this.group_;
 		if (!sameGroup && groupFollowMode(url) === "manual")
-			url.searchParams.set("follow", "auto");
+			url.searchParams.set("follow", defaultGroupFollowMode());
 		this.syncGroupOptions_(url);
 		this.requestedId_ = sameGroup ? path.id : "";
 		if (!singleId)
@@ -850,7 +865,7 @@ class InvocationGroupsComponent extends Component {
 				!seen &&
 				!this.requestedId_ &&
 				!this.watchedId_ &&
-				new URL(window.location.href).searchParams.get("showLast") !== "0"
+				groupShowLast(new URL(window.location.href))
 			) {
 				const last = this.runs_.find(
 					(run) =>

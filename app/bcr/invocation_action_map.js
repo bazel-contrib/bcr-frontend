@@ -3,6 +3,7 @@ goog.module("bcrfrontend.InvocationActionMap");
 
 const ActionQuery = goog.require("bcrfrontend.ActionQuery");
 const ExecutionLog = goog.require("bcrfrontend.ExecutionLog");
+const { mnemonicColor } = goog.require("bcrfrontend.actionColors");
 const BuildFile = goog.requireType("proto.build_event_stream.File");
 const NamedSetOfFiles = goog.requireType(
 	"proto.build_event_stream.NamedSetOfFiles",
@@ -15,9 +16,8 @@ const { InvocationProgress, FrontierMark } = goog.require(
 	"bcrfrontend.invocationEvents",
 );
 const { timestampMillis } = goog.require("bcrfrontend.invocationFormat");
-const { Completion, invocationReceipt, invocationWindow } = goog.require(
-	"bcrfrontend.invocationReplay",
-);
+const { Completion, invocationReceipt, invocationWindow, timeTickIntervals } =
+	goog.require("bcrfrontend.invocationReplay");
 
 const TAU = Math.PI * 2;
 const RING_GAP = 70;
@@ -36,6 +36,17 @@ let UntimedStep;
 /** @typedef {{before: !TimedAction, after: ?TimedAction, steps: !Array<!UntimedStep>}} */
 let UntimedRun;
 
+/** @typedef {{at: number, duration: ?number, mnemonic: string, label: string, output: string, status: string, estimated: boolean, color: string}} */
+let SpiralTick;
+/** @typedef {{tick: !SpiralTick, x: number, y: number, dx: number, dy: number}} */
+let SpiralMark;
+
+const SPIRAL_INSET = 38;
+const SPIRAL_PITCH = Math.log(2.4) / TAU;
+const SPIRAL_NORMAL_OFFSET = Math.atan(SPIRAL_PITCH);
+const SPIRAL_CLOCK_RADIUS = SPIRAL_INSET - 8;
+const SPIRAL_HELP =
+	"Time starts at the outside. Hover a completion tick for timing. The center hand makes one turn per build second.";
 const TIMELINE_INSET = 19;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const PATH_ANGLE = -Math.PI / 2;
@@ -384,7 +395,13 @@ class InvocationActionMap {
 		/** @private */ this.dirty_ = true;
 		/** @private */ this.visible_ = false;
 		/** @private */ this.full_ = false;
-		/** @private */ this.timingMode_ = false;
+		/** @private */ this.view_ = "remaining";
+		/** @private @type {!Array<!SpiralTick>} */ this.spiralTicks_ = [];
+		/** @private @type {!Array<!SpiralTick>} */ this.unmatchedTicks_ = [];
+		/** @private @type {!Array<!SpiralMark>} */ this.spiralMarks_ = [];
+		/** @private @type {?SpiralTick} */ this.spiralHover_ = null;
+		/** @private */ this.spiralEnd_ = 0;
+		/** @private */ this.spiralLiveAt_ = 0;
 		/** @private @type {?number} */ this.position_ = null;
 		/** @private @type {number} */ this.origin_ = 0;
 		/** @private @type {number} */ this.replayIndex_ = -1;
@@ -399,7 +416,7 @@ class InvocationActionMap {
 		/** @private @type {!Array<number>} */ this.remainingChain_ = [];
 		/** @private @type {!Set<number>} */ this.remainingLinks_ = new Set();
 
-		/** @private @type {!Set<number>} */ this.selectedNeighbors_ = new Set();
+		/** @private */ this.showEdges_ = true;
 		/** @private @type {?{critical: number, previous: !Int32Array}} */ this.paths_ =
 			null;
 		/** @private @type {!Set<number>} */ this.path_ = new Set();
@@ -426,7 +443,12 @@ class InvocationActionMap {
 	}
 
 	reset() {
-		this.timingMode_ = false;
+		this.view_ = "remaining";
+		this.spiralTicks_ = [];
+		this.unmatchedTicks_ = [];
+		this.spiralMarks_ = [];
+		this.spiralEnd_ = 0;
+		this.spiralLiveAt_ = 0;
 		this.position_ = null;
 		this.origin_ = 0;
 		this.replayIndex_ = -1;
@@ -437,7 +459,6 @@ class InvocationActionMap {
 		this.remainingSelection_ = null;
 		this.remainingChain_ = [];
 		this.remainingLinks_.clear();
-		this.selectedNeighbors_.clear();
 		this.paths_ = null;
 		this.path_.clear();
 		this.pathPanel_.hidden = true;
@@ -646,10 +667,26 @@ class InvocationActionMap {
 			actionId?.getLabel() || action.getLabel(),
 			action.getType(),
 		);
-		if (match === undefined) return;
-		const node = this.nodes_[match];
 		const start = timestampMillis(action.getStartTime());
 		const end = timestampMillis(action.getEndTime());
+		if (match === undefined) {
+			const at = end || receipt;
+			if (at !== null) {
+				this.unmatchedTicks_.push({
+					at,
+					duration: start && end && end >= start ? end - start : null,
+					mnemonic: action.getType(),
+					color: mnemonicColor(action.getType()),
+					label: actionId?.getLabel() || action.getLabel(),
+					output: path || actionId?.getPrimaryOutput() || "",
+					status: action.getSuccess() ? "Completed" : "Failed",
+					estimated: !end,
+				});
+				this.dirty_ = true;
+			}
+			return;
+		}
+		const node = this.nodes_[match];
 		if (receipt !== null) node.observedEnd = receipt;
 		if (start !== null && start > 0 && end !== null && end >= start) {
 			node.actionStart = start;
@@ -701,7 +738,7 @@ class InvocationActionMap {
 	seek(at) {
 		if (at === this.position_) return false;
 		this.position_ = at;
-		if (this.timingMode_) {
+		if (this.view_ !== "remaining" && !this.full_) {
 			this.clearHover();
 			this.paint();
 			return false;
@@ -727,10 +764,11 @@ class InvocationActionMap {
 	/**
 	 * @param {!InvocationProgress} progress
 	 * @param {boolean} full
-	 * @param {boolean} timing
+	 * @param {string} view
+	 * @param {boolean} connected
 	 * @return {string}
 	 */
-	update(progress, full, timing) {
+	update(progress, full, view, connected) {
 		if (!this.loaded_) return "";
 		this.observeProgress(progress);
 		const finished = progress.finished?.getFinished();
@@ -745,13 +783,29 @@ class InvocationActionMap {
 		if (
 			outcome !== this.outcome_ ||
 			full !== this.full_ ||
-			timing !== this.timingMode_
+			view !== this.view_
 		) {
 			this.outcome_ = outcome;
 			this.full_ = full;
-			this.timingMode_ = timing;
+			const changedView = this.view_ !== view;
+			this.view_ = view;
+			this.canvas_.setAttribute(
+				"aria-label",
+				this.hasSpiral()
+					? "Logarithmic spiral of action completions. Time starts outside and runs inward toward the target."
+					: this.view_ === "epoch" && !full
+						? "Radial action timing. Click an action to align its downstream path."
+						: "Radial action graph. Click an action to highlight its downstream path.",
+			);
 			this.dirty_ = true;
-			if (outcome) this.fit();
+			if (outcome || changedView) this.fit();
+		}
+		if (this.hasSpiral()) {
+			const clock = invocationWindow(progress);
+			this.origin_ = clock?.start ?? 0;
+			this.spiralEnd_ = clock?.end ?? 0;
+			this.spiralLiveAt_ =
+				clock && !outcome && connected ? performance.now() : 0;
 		}
 		if (this.dirty_) {
 			this.transitions_ = [];
@@ -763,12 +817,19 @@ class InvocationActionMap {
 				this.transitions_.push(at);
 			this.transitions_.sort((a, b) => a - b);
 			this.layout_();
-			if (timing && !full) this.buildTimeline_(progress);
+			if (view === "epoch" && !full) this.buildTimeline_(progress);
+			if (this.hasSpiral()) this.buildSpiral_();
 		}
 		this.paint();
 
 		if (full) return this.nodes_.length.toLocaleString() + " analyzed actions";
-		if (timing) {
+		if (this.hasSpiral()) {
+			const count = this.spiralTicks_.length;
+			return count
+				? count.toLocaleString() + " action completions"
+				: "Waiting for action completions.";
+		}
+		if (view === "epoch") {
 			const count = this.timeline_.length;
 			return count
 				? count.toLocaleString() + " timed actions"
@@ -881,7 +942,295 @@ class InvocationActionMap {
 
 	/** @return {boolean} */
 	hasTimeline() {
-		return Boolean(this.timingMode_ && !this.full_ && this.timeline_.length);
+		return Boolean(
+			this.view_ === "epoch" && !this.full_ && this.timeline_.length,
+		);
+	}
+
+	/** @return {boolean} */
+	hasSpiral() {
+		return this.view_ === "spiral" && !this.full_;
+	}
+
+	/** @private */
+	buildSpiral_() {
+		this.detail_.textContent = SPIRAL_HELP;
+		const ticks = this.unmatchedTicks_.slice();
+		for (const node of this.nodes_) {
+			const at = this.completedAt_(node);
+			if (at === null) continue;
+			const duration =
+				node.actionStart !== null && node.actionEnd !== null
+					? node.actionEnd - node.actionStart
+					: node.timing;
+			ticks.push({
+				at,
+				duration,
+				mnemonic: node.mnemonic,
+				color: node.color,
+				label: node.label,
+				output: node.output,
+				status: node.status,
+				estimated: node.actionEnd === null && node.spawnEnd === null,
+			});
+		}
+		const visible = ticks.filter(({ at }) => at >= this.origin_);
+		if (this.outcome_ && this.spiralEnd_) {
+			for (let i = 0; i < visible.length; i++) {
+				const tick = visible[i];
+				if (tick.estimated && tick.at > this.spiralEnd_)
+					visible[i] = {
+						at: this.spiralEnd_,
+						duration: tick.duration,
+						mnemonic: tick.mnemonic,
+						label: tick.label,
+						output: tick.output,
+						status: tick.status,
+						estimated: true,
+						color: tick.color,
+					};
+			}
+		}
+		this.spiralTicks_ = visible.sort((a, b) => a.at - b.at);
+	}
+
+	/**
+	 * @private
+	 * @param {!CanvasRenderingContext2D} ctx
+	 * @param {number} width
+	 * @param {number} height
+	 * @param {string} foreground
+	 * @param {string} border
+	 * @param {string} accent
+	 */
+	drawSpiral_(ctx, width, height, foreground, border, accent) {
+		const now =
+			this.position_ ??
+			this.spiralEnd_ +
+				(this.spiralLiveAt_ ? performance.now() - this.spiralLiveAt_ : 0);
+		const elapsed = Math.max(0, now - this.origin_);
+		const sweep =
+			Math.max(1, Math.min(width, height) / 2 - SPIRAL_INSET - 35) * this.zoom_;
+		// Arc length is proportional to radius on a logarithmic spiral. Linear
+		// radius in age gives equal time intervals equal lengths along the curve.
+		const scale = sweep / Math.max(1000, elapsed);
+		const outer = SPIRAL_INSET + elapsed * scale;
+		const turns = Math.log(outer / SPIRAL_INSET) / SPIRAL_PITCH;
+		const samples = Math.max(1, Math.ceil(turns * 20));
+		this.spiralMarks_ = [];
+		ctx.save();
+		ctx.lineCap = "round";
+		ctx.strokeStyle = border;
+		ctx.lineWidth = 1.25;
+		ctx.beginPath();
+		ctx.moveTo(0, -SPIRAL_INSET);
+		for (let i = 1; i <= samples; i++) {
+			const angle = (turns * i) / samples;
+			const radius = SPIRAL_INSET * Math.exp(SPIRAL_PITCH * angle);
+			ctx.lineTo(Math.sin(angle) * radius, -Math.cos(angle) * radius);
+		}
+		ctx.stroke();
+
+		this.drawSpiralTimeTicks_(ctx, elapsed, scale, width, height, foreground);
+
+		// The outward normal makes each mark cross the spiral like a clock tick.
+		for (const tick of this.spiralTicks_) {
+			if (tick.at > now) break;
+			const radius = SPIRAL_INSET + (now - tick.at) * scale;
+			const angle = Math.log(radius / SPIRAL_INSET) / SPIRAL_PITCH;
+			const x = Math.sin(angle) * radius;
+			const y = -Math.cos(angle) * radius;
+			if (
+				Math.abs(x + this.panX_) > width / 2 + 28 ||
+				Math.abs(y + this.panY_) > height / 2 + 28
+			)
+				continue;
+			const length =
+				tick.duration === null
+					? 6
+					: 6 + Math.min(18, 5 * Math.log1p(tick.duration / 100));
+			const dx = Math.sin(angle - SPIRAL_NORMAL_OFFSET) * length;
+			const dy = -Math.cos(angle - SPIRAL_NORMAL_OFFSET) * length;
+			this.spiralMarks_.push({ tick, x, y, dx, dy });
+			ctx.strokeStyle = tick.color;
+			ctx.lineWidth = this.spiralHover_ === tick ? 4 : 2;
+			ctx.globalAlpha = tick.status === "Cache hit" ? 0.45 : 1;
+			ctx.beginPath();
+			ctx.moveTo(x, y);
+			ctx.lineTo(x + dx, y + dy);
+			ctx.stroke();
+			if (tick.status === "Failed") {
+				ctx.fillStyle = "#cf222e";
+				ctx.beginPath();
+				ctx.arc(x + dx, y + dy, 2.5, 0, TAU);
+				ctx.fill();
+			}
+		}
+
+		ctx.globalAlpha = 1;
+		ctx.strokeStyle = border;
+		ctx.lineWidth = 1;
+		ctx.beginPath();
+		ctx.arc(0, 0, SPIRAL_CLOCK_RADIUS, 0, TAU);
+		ctx.stroke();
+		const hand = ((elapsed % 1000) / 1000) * TAU;
+		ctx.strokeStyle = accent;
+		ctx.lineWidth = 2;
+		ctx.beginPath();
+		ctx.moveTo(Math.sin(hand) * 9, -Math.cos(hand) * 9);
+		ctx.lineTo(Math.sin(hand) * 25, -Math.cos(hand) * 25);
+		ctx.stroke();
+		ctx.fillStyle =
+			this.outcome_ && now >= this.spiralEnd_
+				? this.outcome_ === "Succeeded"
+					? "#1a7f37"
+					: this.outcome_ === "Failed"
+						? "#cf222e"
+						: "#9a6700"
+				: accent;
+		ctx.beginPath();
+		ctx.arc(0, 0, 5, 0, TAU);
+		ctx.fill();
+
+		ctx.fillStyle = foreground;
+		ctx.font = "11px monospace";
+		ctx.textAlign = "left";
+		const target = this.marks_.get(-1)?.label || "Build";
+		ctx.fillText(
+			target + " · " + timeLabel(elapsed),
+			12 - width / 2 - this.panX_,
+			height / 2 - this.panY_ - 12,
+			width - 24,
+		);
+		ctx.restore();
+	}
+
+	/**
+	 * @private
+	 * @param {!CanvasRenderingContext2D} ctx
+	 * @param {number} elapsed
+	 * @param {number} scale
+	 * @param {number} width
+	 * @param {number} height
+	 * @param {string} foreground
+	 */
+	drawSpiralTimeTicks_(ctx, elapsed, scale, width, height, foreground) {
+		const pixelsPerMs = scale * Math.hypot(1, 1 / SPIRAL_PITCH);
+		const { interval, majorInterval } = timeTickIntervals(elapsed, pixelsPerMs);
+		/** @type {!Array<{x: number, y: number, halfWidth: number}>} */
+		const labels = [];
+		ctx.save();
+		ctx.strokeStyle = foreground;
+		ctx.fillStyle = foreground;
+		ctx.font = "11px monospace";
+		ctx.textAlign = "center";
+		ctx.textBaseline = "middle";
+		ctx.lineWidth = 1;
+		for (let time = 0; time <= elapsed; time += interval) {
+			const radius = SPIRAL_INSET + (elapsed - time) * scale;
+			const angle = Math.log(radius / SPIRAL_INSET) / SPIRAL_PITCH;
+			const x = Math.sin(angle) * radius;
+			const y = -Math.cos(angle) * radius;
+			if (
+				Math.abs(x + this.panX_) > width / 2 + 10 ||
+				Math.abs(y + this.panY_) > height / 2 + 10
+			)
+				continue;
+			const normalX = Math.sin(angle - SPIRAL_NORMAL_OFFSET);
+			const normalY = -Math.cos(angle - SPIRAL_NORMAL_OFFSET);
+			const labeled = time % majorInterval === 0;
+			const major = labeled || time % 1000 === 0;
+			const length = Math.min(major ? 9 : 5, radius - SPIRAL_CLOCK_RADIUS - 2);
+			ctx.globalAlpha = major ? 0.63 : 0.29;
+			ctx.beginPath();
+			ctx.moveTo(x, y);
+			ctx.lineTo(x - normalX * length, y - normalY * length);
+			ctx.stroke();
+			if (!labeled) continue;
+
+			const label = time ? timeLabel(time) : "0 s";
+			const halfWidth = ctx.measureText(label).width / 2 + 3;
+			const offset = length + 8 + Math.abs(normalX) * halfWidth;
+			const labelX = x - normalX * offset;
+			const labelY = y - normalY * offset;
+			const clockX = Math.max(0, Math.abs(labelX) - halfWidth);
+			const clockY = Math.max(0, Math.abs(labelY) - 7);
+			if (
+				Math.hypot(clockX, clockY) <= SPIRAL_CLOCK_RADIUS ||
+				Math.abs(labelX + this.panX_) + halfWidth >= width / 2 ||
+				labelY + this.panY_ <= 8 - height / 2 ||
+				labelY + this.panY_ >= height / 2 - 24 ||
+				labels.some(
+					(previous) =>
+						Math.abs(previous.y - labelY) < 15 &&
+						Math.abs(previous.x - labelX) < previous.halfWidth + halfWidth,
+				)
+			)
+				continue;
+			labels.push({ x: labelX, y: labelY, halfWidth });
+			ctx.globalAlpha = 0.82;
+			ctx.fillText(label, labelX, labelY);
+		}
+		ctx.restore();
+	}
+
+	/**
+	 * @private
+	 * @param {number} x
+	 * @param {number} y
+	 * @param {number} pointerX
+	 * @param {number} pointerY
+	 * @param {!DOMRect} rect
+	 */
+	hoverSpiral_(x, y, pointerX, pointerY, rect) {
+		let distance = 7;
+		/** @type {?SpiralTick} */ let nearest = null;
+		for (const mark of this.spiralMarks_) {
+			const px = x - mark.x;
+			const py = y - mark.y;
+			const along = Math.min(
+				1,
+				Math.max(
+					0,
+					(px * mark.dx + py * mark.dy) / (mark.dx ** 2 + mark.dy ** 2),
+				),
+			);
+			const gap = Math.hypot(px - along * mark.dx, py - along * mark.dy);
+			if (gap >= distance) continue;
+			distance = gap;
+			nearest = mark.tick;
+		}
+		if (!nearest) {
+			this.clearHover();
+			return;
+		}
+		if (nearest !== this.spiralHover_) {
+			this.spiralHover_ = nearest;
+			this.tooltip_.textContent = [
+				nearest.mnemonic,
+				nearest.label,
+				nearest.output,
+				nearest.status,
+				(nearest.estimated ? "Estimated completion at " : "Completed at ") +
+					timeLabel(nearest.at - this.origin_),
+				nearest.duration === null
+					? "Duration unavailable"
+					: timeLabel(nearest.duration) + " duration",
+			]
+				.filter(Boolean)
+				.join(" · ");
+			this.tooltip_.hidden = false;
+			this.detail_.textContent = this.tooltip_.textContent;
+			this.paint();
+		}
+		this.placeTooltip_(pointerX, pointerY, rect);
+	}
+
+	/** @param {boolean} visible */
+	setShowEdges(visible) {
+		this.showEdges_ = visible;
+		if (!this.hovered_) this.detail_.textContent = this.timelineHelp_();
+		this.paint();
 	}
 
 	resetPath() {
@@ -898,15 +1247,6 @@ class InvocationActionMap {
 			(segment) => segment.action === this.selectedAction_,
 		);
 		const anchor = selected >= 0 ? selected : paths.critical;
-		this.selectedNeighbors_.clear();
-		if (selected >= 0) {
-			for (const { producer, consumer } of this.timelineEdges_) {
-				if (producer.index === selected)
-					this.selectedNeighbors_.add(consumer.index);
-				if (consumer.index === selected)
-					this.selectedNeighbors_.add(producer.index);
-			}
-		}
 		this.path_.clear();
 		this.pathLinks_.clear();
 		/** @type {!Array<number>} */ const chain = [];
@@ -1137,7 +1477,7 @@ class InvocationActionMap {
 			path +
 			" at 12 o’clock. " +
 			(this.selectedAction_
-				? "The selected action’s incoming and outgoing dependencies are highlighted."
+				? "Click empty space to restore the critical path."
 				: "Hover for timing or click an action to align its path.") +
 			(this.untimedRuns_.length
 				? " Open circles show untimed steps in dependency order."
@@ -1220,6 +1560,16 @@ class InvocationActionMap {
 			this.tooltip_.hidden = false;
 			this.paint();
 		}
+		this.placeTooltip_(x, y, rect);
+	}
+
+	/**
+	 * @private
+	 * @param {number} x
+	 * @param {number} y
+	 * @param {!DOMRect} rect
+	 */
+	placeTooltip_(x, y, rect) {
 		const width = this.tooltip_.offsetWidth;
 		const height = this.tooltip_.offsetHeight;
 		this.tooltip_.style.left =
@@ -1230,10 +1580,13 @@ class InvocationActionMap {
 	}
 
 	clearHover() {
-		if (!this.hovered_) return;
+		if (!this.hovered_ && !this.spiralHover_) return;
 		this.hovered_ = null;
+		this.spiralHover_ = null;
 		this.tooltip_.hidden = true;
-		this.detail_.textContent = this.timelineHelp_();
+		this.detail_.textContent = this.hasSpiral()
+			? SPIRAL_HELP
+			: this.timelineHelp_();
 		this.paint();
 	}
 
@@ -1264,6 +1617,7 @@ class InvocationActionMap {
 			ctx.fillText(i ? timeLabel(time) : "0 s", 6, -radius + 13);
 		}
 		if (
+			this.showEdges_ &&
 			this.outcome_ &&
 			this.pathReachesTarget_ &&
 			!this.untimedRuns_.some((run) => !run.after) &&
@@ -1286,9 +1640,10 @@ class InvocationActionMap {
 		ctx.setLineDash([]);
 		ctx.strokeStyle = foreground;
 		ctx.fillStyle = foreground;
-		this.drawTimelineEdges_(ctx, scale, false);
-		if (this.hovered_ || this.selectedNeighbors_.size || this.path_.size > 1) {
-			this.drawTimelineEdges_(ctx, scale, true);
+		if (this.showEdges_) {
+			if (!this.selectedAction_) this.drawTimelineEdges_(ctx, scale, false);
+			if (this.selectedAction_ || this.hovered_ || this.path_.size > 1)
+				this.drawTimelineEdges_(ctx, scale, true);
 		}
 		ctx.lineCap = "round";
 		const visibleUntil = this.visibleUntil_();
@@ -1305,11 +1660,7 @@ class InvocationActionMap {
 			const sin = Math.sin(segment.angle);
 			ctx.strokeStyle = segment.action.color || foreground;
 			ctx.lineWidth =
-				this.hovered_ === segment || this.path_.has(segment.index)
-					? 4
-					: this.selectedNeighbors_.has(segment.index)
-						? 3
-						: 2;
+				this.hovered_ === segment || this.path_.has(segment.index) ? 4 : 2;
 			ctx.globalAlpha = segment.action.status === "Cache hit" ? 0.45 : 0.85;
 			ctx.beginPath();
 			ctx.moveTo(a * cos, a * sin);
@@ -1376,22 +1727,24 @@ class InvocationActionMap {
 					? top - index * spacing
 					: from - ((index + 1) * room) / (steps.length + 1),
 			);
-			ctx.setLineDash([4, 3]);
-			ctx.globalAlpha = 0.8;
-			ctx.beginPath();
-			ctx.moveTo(0, -from);
-			for (const radius of places) {
-				ctx.lineTo(x, -radius - size);
-				ctx.moveTo(x, -radius + size);
+			if (this.showEdges_) {
+				ctx.setLineDash([4, 3]);
+				ctx.globalAlpha = 0.8;
+				ctx.beginPath();
+				ctx.moveTo(0, -from);
+				for (const radius of places) {
+					ctx.lineTo(x, -radius - size);
+					ctx.moveTo(x, -radius + size);
+				}
+				if (after || this.pathReachesTarget_) {
+					const last = places[places.length - 1];
+					if (side && to >= last) ctx.quadraticCurveTo(x + 13, -to + 8, 0, -to);
+					else ctx.lineTo(0, -to);
+				}
+				ctx.stroke();
+				ctx.setLineDash([]);
+				ctx.globalAlpha = 1;
 			}
-			if (after || this.pathReachesTarget_) {
-				const last = places[places.length - 1];
-				if (side && to >= last) ctx.quadraticCurveTo(x + 13, -to + 8, 0, -to);
-				else ctx.lineTo(0, -to);
-			}
-			ctx.stroke();
-			ctx.setLineDash([]);
-			ctx.globalAlpha = 1;
 			const background = getComputedStyle(this.canvas_).backgroundColor;
 			places.forEach((radius, index) => {
 				const y = -radius;
@@ -1426,13 +1779,11 @@ class InvocationActionMap {
 		ctx.beginPath();
 		for (const edge of this.timelineEdges_) {
 			const { producer, consumer } = edge;
-			const active = this.pathLinks_.get(consumer.index) === producer.index;
-			const highlighted =
-				active ||
-				producer.action === this.selectedAction_ ||
-				consumer.action === this.selectedAction_ ||
-				producer === this.hovered_ ||
-				consumer === this.hovered_;
+			const highlighted = this.selectedAction_
+				? this.path_.has(producer.index) && this.path_.has(consumer.index)
+				: this.pathLinks_.get(consumer.index) === producer.index ||
+					producer === this.hovered_ ||
+					consumer === this.hovered_;
 			if (highlighted === emphasized)
 				this.traceVisibleEdge_(ctx, heads, edge, scale);
 		}
@@ -1504,6 +1855,16 @@ class InvocationActionMap {
 		const rect = this.canvas_.getBoundingClientRect();
 		const offsetX = event.clientX - rect.left - rect.width / 2 - this.panX_;
 		const offsetY = event.clientY - rect.top - rect.height / 2 - this.panY_;
+		if (this.hasSpiral()) {
+			this.hoverSpiral_(
+				offsetX,
+				offsetY,
+				event.clientX - rect.left,
+				event.clientY - rect.top,
+				rect,
+			);
+			return;
+		}
 		if (this.hasTimeline()) {
 			const segment = this.inspectTimeline_(
 				offsetX,
@@ -1566,7 +1927,7 @@ class InvocationActionMap {
 		this.dragging_ = false;
 		if (!select || !event) return;
 		if (!this.hasTimeline()) {
-			if (this.timingMode_ && !this.full_) return;
+			if (this.view_ !== "remaining" && !this.full_) return;
 			const hit = this.inspectRemaining_(event);
 			if (hit === null || hit < 0) return;
 			this.remainingSelection_ = hit;
@@ -1580,8 +1941,9 @@ class InvocationActionMap {
 			event.clientY - rect.top - rect.height / 2 - this.panY_,
 			this.timelineScale_(rect.width, rect.height),
 		);
-		if (!segment || segment.action === this.selectedAction_) return;
-		this.selectedAction_ = segment.action;
+		const action = segment?.action ?? null;
+		if (action === this.selectedAction_) return;
+		this.selectedAction_ = action;
 		this.alignPath_(true);
 	}
 
@@ -1629,7 +1991,7 @@ class InvocationActionMap {
 			angle: 0,
 			velocity: 0,
 		});
-		if (this.timingMode_ && !this.full_) return;
+		if (this.view_ !== "remaining" && !this.full_) return;
 		if (this.outcome_ && this.position_ === null && !this.full_) {
 			this.renderRemainingPath_();
 			return;
@@ -1789,7 +2151,11 @@ class InvocationActionMap {
 				}
 			}
 			this.draw_();
-			if (this.settle_ > 0 || (this.hasTimeline() && this.rotationFrames_ > 0))
+			if (
+				this.settle_ > 0 ||
+				(this.hasTimeline() && this.rotationFrames_ > 0) ||
+				(this.hasSpiral() && this.spiralLiveAt_ && this.position_ === null)
+			)
 				this.paint();
 		});
 	}
@@ -1814,9 +2180,13 @@ class InvocationActionMap {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		ctx.clearRect(0, 0, width, height);
 		ctx.translate(width / 2 + this.panX_, height / 2 + this.panY_);
+		const accent =
+			styles.getPropertyValue("--fgColor-accent").trim() || "#0969da";
+		if (this.hasSpiral()) {
+			this.drawSpiral_(ctx, width, height, fg, border, accent);
+			return;
+		}
 		if (this.hasTimeline()) {
-			const accent =
-				styles.getPropertyValue("--fgColor-accent").trim() || "#0969da";
 			this.drawTimeline_(ctx, width, height, fg, border, accent);
 		}
 		/**

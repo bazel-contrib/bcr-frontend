@@ -1,5 +1,7 @@
 goog.module("bcrfrontend.invocationCharts");
 
+const { formatElapsed } = goog.require("bcrfrontend.invocationFormat");
+
 /** @typedef {{field: string, label: string, unit: string, divisor: number}} */
 let Metric;
 
@@ -46,6 +48,8 @@ let numberFormat = null;
  * @return {string}
  */
 function metricLabel(value, metric) {
+	if (metric.field === "durationMs")
+		return formatElapsed(Math.round(value * metric.divisor));
 	numberFormat ??= new Intl.NumberFormat(undefined, {
 		maximumFractionDigits: 3,
 	});
