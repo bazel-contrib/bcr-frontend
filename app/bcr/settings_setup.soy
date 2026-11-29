@@ -199,13 +199,13 @@ import {copyToClipboardButton} from 'app/bcr/registry.soy';
     <p>Set the scheduler HTTP origin and admin token above. In <a href="/tools/remote-execution">Remote Execution</a>, open <strong>Manage pools and instances</strong>. For a native <code>linux</code> pool, create the <code>builds</code> instance and use the platform property <code>OSFamily=Linux</code>. For a browser pool, let the UI create its dedicated Linux ARM64 instance, then send the pool's invite link to a <a href="/tools/remote-worker">Browser Tab Worker</a>.</p>
     <details>
       <summary>Run native workers through the Iroh gateway</summary>
-      <p>Set <code>IROH_RELAY</code> to your relay URL. Run the gateway, then use <code>tickets/gateway.id</code> when configuring the native pool. Share its pool ticket with Linux x86-64 workers that have Bubblewrap and <code>prlimit</code>.</p>
+      <p>Add <code>--remote_execution_http_listen=127.0.0.1:2976</code> to the backend command for the dedicated worker listener. Set <code>IROH_RELAY</code> to your relay URL. Run the gateway, then use <code>tickets/gateway.id</code> when configuring the native pool. Share its pool ticket with Linux x86-64 workers that have Bubblewrap and <code>prlimit</code>.</p>
       {call setupCode}
         {param command kind="text"}
           umask 077{\n}
           {'openssl rand -hex 32 > linux-enrollment-token'}{\n}
           bazel-bin/tools/remote-execution-worker/remote-execution-gateway \{\n}
-          {'  --backend=127.0.0.1:1974 --relay="$IROH_RELAY" --key-file=gateway.key'} \{\n}
+          {'  --backend=127.0.0.1:2976 --relay="$IROH_RELAY" --key-file=gateway.key'} \{\n}
           {'  '}--ticket-dir=tickets --pool-token=linux=linux-enrollment-token
         {/param}
       {/call}

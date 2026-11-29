@@ -233,6 +233,7 @@ class InvocationGroupsComponent extends Component {
 		this.seenRuns_ = null;
 		/** @private */ this.pendingRunId_ = "";
 		/** @private */ this.generation_ = 0;
+		/** @private */ this.catalogRequest_ = 0;
 		/** @private */ this.pollTimer_ = 0;
 		/** @private */ this.address_ = "";
 		/** @private */ this.group_ = "";
@@ -692,7 +693,8 @@ class InvocationGroupsComponent extends Component {
 						? error.message
 						: "Could not connect to invocation groups.",
 				);
-				this.renderCatalog_([], "Could not connect to the backend.");
+				if (!this.backend_)
+					this.renderCatalog_([], "Could not connect to the backend.");
 				this.setGroupWaitingMessage_(
 					"Connect to a backend and choose a group.",
 				);
@@ -1164,7 +1166,7 @@ class InvocationGroupsComponent extends Component {
 		// Keep a short build eligible even if it finished while another was watched.
 		const nextId = active ? String(active["invocationId"]) : this.pendingRunId_;
 		if (nextId) {
-			this.pendingRunId_ = "";
+			if (this.pendingRunId_ === nextId) this.pendingRunId_ = "";
 			this.watch_(nextId);
 		}
 	}
@@ -1265,15 +1267,16 @@ class InvocationGroupsComponent extends Component {
 	async refreshCatalog_() {
 		const backend = this.backend_;
 		if (!backend) return;
+		const request = ++this.catalogRequest_;
 		try {
 			const result = await backend.listGroups();
-			if (backend === this.backend_)
+			if (backend === this.backend_ && request === this.catalogRequest_)
 				this.renderCatalog_(
 					/** @type {!Array<!Object<string, *>>} */ (result["groups"] || []),
 					"No invocation groups found.",
 				);
 		} catch (_error) {
-			if (backend === this.backend_)
+			if (backend === this.backend_ && request === this.catalogRequest_)
 				this.renderCatalog_(
 					[],
 					"Group catalog is unavailable on this connection.",

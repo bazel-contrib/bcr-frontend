@@ -34,6 +34,7 @@ func (s *Scheduler) Handler(origins ...string) http.Handler {
 	mux.HandleFunc("PUT "+HTTPPrefix+"admin/instances", s.putInstance)
 	mux.HandleFunc("GET "+HTTPPrefix+"admin/pools", s.listManagedPools)
 	mux.HandleFunc("PUT "+HTTPPrefix+"admin/pools/{pool}", s.putManagedPool)
+	mux.HandleFunc("POST "+HTTPPrefix+"admin/pools", s.putManagedPool)
 	mux.HandleFunc("POST "+HTTPPrefix+"admin/browser-pools", s.postBrowserPool)
 	mux.HandleFunc("GET "+HTTPPrefix+"admin/browser-pools/{pool}/invite", s.getBrowserInvite)
 	mux.HandleFunc("POST "+HTTPPrefix+"worker/browser-enroll/{pool}", s.postBrowserEnrollment)
@@ -226,11 +227,12 @@ func (s *Scheduler) putManagedPool(w http.ResponseWriter, r *http.Request) {
 	var pool PoolConfig
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&pool); err != nil || pool.ID != r.PathValue("pool") || decoder.Decode(new(any)) != io.EOF {
+	createOnly := r.Method == http.MethodPost
+	if err := decoder.Decode(&pool); err != nil || (!createOnly && pool.ID != r.PathValue("pool")) || decoder.Decode(new(any)) != io.EOF {
 		writeError(w, status.Error(codes.InvalidArgument, "invalid pool settings"))
 		return
 	}
-	if err := s.updatePool(r.Context(), pool); err != nil {
+	if err := s.updatePool(r.Context(), pool, createOnly); err != nil {
 		writeError(w, err)
 		return
 	}

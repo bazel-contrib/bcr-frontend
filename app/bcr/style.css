@@ -1954,6 +1954,12 @@ html:has(.action-query-fullscreen[open]) {
 	overflow-wrap: anywhere;
 }
 
+.bes-test-status.Label {
+	max-width: none;
+	height: auto;
+	white-space: normal;
+}
+
 .bes-test-attempts {
 	width: 100%;
 	text-align: left;

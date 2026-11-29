@@ -17,9 +17,8 @@ const { octiconCommandPalette24, octiconDeviceDesktop24, octiconTerminal24 } =
 const { formatBytes } = goog.require("bcrfrontend.invocationFormat");
 const { queryTargetList } = goog.require("bcrfrontend.queryTargetList");
 const { moduleGraph } = goog.require("bcrfrontend.moduleGraph");
-const { ToolSetting, toolSetting, schedulerOrigin } = goog.require(
-	"bcrfrontend.toolSettings",
-);
+const { ToolSetting, readToolCredential, toolSetting, schedulerOrigin } =
+	goog.require("bcrfrontend.toolSettings");
 const { bazelFrontend, frontendCommandSelect, frontendCommandPane } =
 	goog.require("soy.bcrfrontend.tools");
 
@@ -41,31 +40,44 @@ function useCommandKey() {
  * @param {string} path
  * @param {!AbortSignal} signal
  * @param {!Record=} body
+ * @param {?{address: string, token: string}=} credential
  * @return {!Promise<!Record>}
  */
-async function frontendRequest(path, signal, body) {
+async function frontendRequest(path, signal, body, credential) {
 	return /** @type {!Record} */ (
-		await (await frontendResponse(path, signal, body)).json()
+		await (await frontendResponse(path, signal, body, credential)).json()
 	);
+}
+
+/**
+ * @return {{address: string, token: string}}
+ */
+function frontendCredential() {
+	const address = toolSetting(ToolSetting.BAZEL_FRONTEND_ORIGIN);
+	const token = readToolCredential(
+		ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN,
+		address,
+	);
+	return { address, token };
 }
 
 /**
  * @param {string} path
  * @param {!AbortSignal} signal
  * @param {!Record=} body
+ * @param {?{address: string, token: string}=} credential
  * @return {!Promise<!Response>}
  */
-async function frontendResponse(path, signal, body) {
-	const token = toolSetting(ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN);
-	if (!token) throw new Error("Set a control token in Tools settings.");
-	const origin = schedulerOrigin(
-		toolSetting(ToolSetting.BAZEL_FRONTEND_ORIGIN),
-	);
+async function frontendResponse(path, signal, body, credential) {
+	const { address, token } = credential || frontendCredential();
+	if (!token)
+		throw new Error("Set a control token for this origin in Tools settings.");
+	const origin = schedulerOrigin(address);
 	const headers = new Headers();
 	headers.set("Authorization", "Bearer " + token);
 	if (body) headers.set("Content-Type", "application/json");
 	const response = await fetch(origin + API + path, {
-		signal,
+		signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
 		headers,
 		method: body ? "POST" : "GET",
 		body: body ? JSON.stringify(body) : undefined,
@@ -696,6 +708,11 @@ class BazelFrontendComponent extends Component {
 		this.selected_ = "";
 		/** @type {?AbortController} */
 		this.connection_ = null;
+		/** @private @type {?{address: string, token: string}} */
+		this.credential_ = null;
+		this.resultRequest_ = 0;
+		this.feedback_ = "";
+		/** @type {!Map<string, !Record>} */ this.prefills_ = new Map();
 		this.timer_ = 0;
 		this.pending_ = false;
 		this.canRun_ = false;
@@ -779,17 +796,25 @@ class BazelFrontendComponent extends Component {
 				if (button === this.field_("execute") && this.canRun_) {
 					const draft = this.readDraft_();
 					try {
+						const previous = this.prefills_.get(this.command_);
 						void this.action_("/commands", {
 							"command": this.command_,
-							"args": parseArguments(draft.args, "arguments"),
-							"startupArgs": parseArguments(draft.startup, "startup arguments"),
+							"args":
+								previous && draft.args === previous["displayArgs"]
+									? previous["args"]
+									: parseArguments(draft.args, "arguments"),
+							"startupArgs":
+								previous && draft.startup === previous["displayStartup"]
+									? previous["startupArgs"]
+									: parseArguments(draft.startup, "startup arguments"),
 							"invoke": this.command_ === "build" && draft.invoke,
 						});
 					} catch (/** @type {*} */ error) {
-						this.field_("command-status").textContent =
+						this.setFeedback_(
 							error instanceof Error
 								? error.message
-								: "Invalid command arguments.";
+								: "Invalid command arguments.",
+						);
 					}
 				} else if (button.hasAttribute("data-bf-operation")) {
 					const id = button.getAttribute("data-bf-operation");
@@ -883,6 +908,7 @@ class BazelFrontendComponent extends Component {
 			this.draftLoaded_ = false;
 			this.historyKey_ = this.queryResultKey_ = this.shownOutputID_ = "";
 			this.drafts_.clear();
+			this.prefills_.clear();
 			this.outputIDs_.clear();
 		}
 		if (id) this.selected_ = id;
@@ -962,10 +988,13 @@ class BazelFrontendComponent extends Component {
 		this.listKey_ = this.summaryKey_ = this.historyKey_ = "";
 		this.operations_ = [];
 		this.queryResultKey_ = "";
+		this.feedback_ = "";
 		this.snapshotReady_ = false;
-		const configured = Boolean(
-			toolSetting(ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN),
-		);
+		this.credential_ = frontendCredential();
+		const configured = Boolean(this.credential_.token);
+		this.getElement()
+			?.querySelector('[data-bf="query-result"]')
+			?.replaceChildren();
 		this.field_("frontends").replaceChildren(
 			blank(
 				configured
@@ -999,7 +1028,12 @@ class BazelFrontendComponent extends Component {
 			? "/" + encodeURIComponent(this.frontendID_)
 			: "";
 		try {
-			const snapshot = await frontendRequest(path, connection.signal);
+			const snapshot = await frontendRequest(
+				path,
+				connection.signal,
+				undefined,
+				this.credential_,
+			);
 			if (connection.signal.aborted) return;
 			this.status_("Connected");
 			if (!this.detail_) {
@@ -1122,7 +1156,8 @@ class BazelFrontendComponent extends Component {
 				(item) => operationCommand(item) === command,
 			);
 			const previous = /** @type {!Record} */ (latest?.["command"] || {});
-			const draft = this.drafts_.get(command) || {
+			const saved = this.drafts_.get(command);
+			const draft = saved || {
 				args: formatArguments(
 					/** @type {!Array<string>} */ (previous["args"] || []),
 				),
@@ -1136,8 +1171,18 @@ class BazelFrontendComponent extends Component {
 				draft.startup;
 			/** @type {!HTMLInputElement} */ (this.field_("invoke")).checked =
 				draft.invoke;
+			if (!saved)
+				this.prefills_.set(command, {
+					"args": previous["args"] || [],
+					"startupArgs": previous["startupArgs"] || [],
+					"displayArgs": args.value,
+					"displayStartup": /** @type {!HTMLTextAreaElement} */ (
+						this.field_("startup-args")
+					).value,
+				});
 			this.draftLoaded_ = true;
 		}
+		this.field_("command-status").textContent = this.feedback_;
 		args.placeholder =
 			command === "query"
 				? `"deps(//path:target, 2)"`
@@ -1248,9 +1293,11 @@ class BazelFrontendComponent extends Component {
 			: this.command_ === "query" && Boolean(op?.["queryResultAvailable"]);
 		const error =
 			this.command_ === "query" ? String(op?.["queryResultError"] || "") : "";
-		const key = available || error ? String(op?.["id"]) : "";
+		const id = String(op?.["id"] || "");
+		const key = error ? id + ":" + error : available ? id : "";
 		if (this.queryResultKey_ === key) return;
 		this.queryResultKey_ = key;
+		this.resultRequest_++;
 		result.hidden = !key;
 		result.replaceChildren();
 		if (error) result.append(blank(error));
@@ -1260,7 +1307,7 @@ class BazelFrontendComponent extends Component {
 					isModuleGraph ? "Loading module graph…" : "Loading query results…",
 				),
 			);
-			void this.loadStructuredResult_(key, isModuleGraph, this.connection_);
+			void this.loadStructuredResult_(id, isModuleGraph, this.connection_);
 		}
 	}
 
@@ -1272,6 +1319,7 @@ class BazelFrontendComponent extends Component {
 	 */
 	async loadStructuredResult_(id, isModuleGraph, connection) {
 		const result = this.field_("query-result");
+		const request = ++this.resultRequest_;
 		try {
 			const response = await frontendResponse(
 				"/" +
@@ -1280,20 +1328,30 @@ class BazelFrontendComponent extends Component {
 					encodeURIComponent(id) +
 					(isModuleGraph ? "/module-graph" : "/query-result"),
 				connection.signal,
+				undefined,
+				this.credential_,
 			);
 			const output = isModuleGraph
 				? await response.json().catch(() => {
 						throw new Error("Could not parse Module Graph stdout as JSON.");
 					})
 				: new Uint8Array(await response.arrayBuffer());
-			if (!connection.signal.aborted && this.queryResultKey_ === id)
+			if (
+				!connection.signal.aborted &&
+				this.resultRequest_ === request &&
+				this.queryResultKey_ === id
+			)
 				result.replaceChildren(
 					isModuleGraph
 						? moduleGraph(output)
 						: queryTargetList(/** @type {!Uint8Array} */ (output)),
 				);
 		} catch (/** @type {*} */ error) {
-			if (!connection.signal.aborted && this.queryResultKey_ === id)
+			if (
+				!connection.signal.aborted &&
+				this.resultRequest_ === request &&
+				this.queryResultKey_ === id
+			)
 				result.replaceChildren(
 					blank(
 						error instanceof Error
@@ -1301,7 +1359,33 @@ class BazelFrontendComponent extends Component {
 							: "Could not load command output.",
 					),
 				);
+			if (
+				connection.signal.aborted ||
+				this.resultRequest_ !== request ||
+				this.queryResultKey_ !== id
+			)
+				return;
+			const retry = dom.createDom(
+				"button",
+				{ "type": "button", "class": "btn btn-sm" },
+				"Retry download",
+			);
+			retry.addEventListener("click", () => {
+				if (retry.parentNode !== result) return;
+				retry.disabled = true;
+				void this.loadStructuredResult_(id, isModuleGraph, connection);
+			});
+			result.append(retry);
 		}
+	}
+
+	/** @private @param {string} message */
+	setFeedback_(message) {
+		this.feedback_ = message;
+		const status = this.getElement()?.querySelector(
+			'[data-bf="command-status"]',
+		);
+		if (status) status.textContent = message;
 	}
 
 	/**
@@ -1313,24 +1397,27 @@ class BazelFrontendComponent extends Component {
 		const connection = this.connection_;
 		if (!connection || !this.frontendID_ || this.pending_) return;
 		this.pending_ = true;
-		const status = this.field_("command-status");
-		status.textContent = "Sending…";
+		this.setFeedback_("Sending…");
 		try {
 			await frontendRequest(
 				"/" + encodeURIComponent(this.frontendID_) + path,
 				connection.signal,
 				body,
+				this.credential_,
 			);
 			if (!connection.signal.aborted) {
 				this.canRun_ = false;
-				status.textContent = path.endsWith("/cancel")
-					? "Cancellation requested."
-					: "Command queued.";
+				this.setFeedback_(
+					path.endsWith("/cancel")
+						? "Cancellation requested."
+						: "Command queued.",
+				);
 			}
 		} catch (/** @type {*} */ error) {
 			if (!connection.signal.aborted)
-				status.textContent =
-					error instanceof Error ? error.message : "Command request failed.";
+				this.setFeedback_(
+					error instanceof Error ? error.message : "Command request failed.",
+				);
 		} finally {
 			if (!connection.signal.aborted) this.pending_ = false;
 		}

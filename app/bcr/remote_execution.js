@@ -13,9 +13,8 @@ const {
 } = goog.require("bcrfrontend.invocationTransport");
 const { formatRelativeShort } = goog.require("bcrfrontend.format");
 const { PoolTimeline } = goog.require("bcrfrontend.remoteExecutionTimeline");
-const { ToolSetting, toolSetting, schedulerOrigin } = goog.require(
-	"bcrfrontend.toolSettings",
-);
+const { ToolSetting, readToolCredential, toolSetting, schedulerOrigin } =
+	goog.require("bcrfrontend.toolSettings");
 const { remoteExecution } = goog.require("soy.bcrfrontend.tools");
 
 /** @typedef {!Object<string, *>} */
@@ -57,6 +56,9 @@ function loadQRRenderer() {
 				reject(new Error("QR encoder could not load."));
 			};
 			document.head.appendChild(script);
+		}).catch((error) => {
+			qrRenderer = null;
+			throw error;
 		});
 	}
 	return qrRenderer;
@@ -645,6 +647,7 @@ class RemoteExecutionComponent extends Component {
 		this.timeline_ = null;
 		this.adminBackend_ = "";
 		this.adminToken_ = "";
+		this.adminLoadGeneration_ = 0;
 		this.browserInviteKey_ = "";
 		/** @private {!Array<!Record>} */
 		this.managedPools_ = [];
@@ -669,9 +672,13 @@ class RemoteExecutionComponent extends Component {
 			"submit",
 			(/** !events.BrowserEvent */ event) => {
 				event.preventDefault();
+				const address = toolSetting(ToolSetting.REMOTE_EXECUTION_SCHEDULER);
 				this.connect_(
-					toolSetting(ToolSetting.REMOTE_EXECUTION_SCHEDULER),
-					toolSetting(ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN),
+					address,
+					readToolCredential(
+						ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN,
+						address,
+					),
 				);
 			},
 		);
@@ -817,7 +824,10 @@ class RemoteExecutionComponent extends Component {
 			void this.refresh_();
 		} else if (!this.active_) {
 			const address = toolSetting(ToolSetting.REMOTE_EXECUTION_SCHEDULER);
-			const token = toolSetting(ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN);
+			const token = readToolCredential(
+				ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN,
+				address,
+			);
 			if (address.startsWith("bcr-iroh-v1:") || token)
 				void this.connect_(address, token);
 			else this.empty_("Connect to view the scheduler, pools, and operations.");
@@ -834,6 +844,7 @@ class RemoteExecutionComponent extends Component {
 
 	/** @override */
 	hide() {
+		this.adminLoadGeneration_++;
 		this.stop_();
 		this.timeline_?.close();
 		this.iroh_?.close();
@@ -910,6 +921,7 @@ class RemoteExecutionComponent extends Component {
 
 	/** @private @param {string=} selected */
 	async loadManagedPools_(selected = "") {
+		const generation = ++this.adminLoadGeneration_;
 		const button = /** @type {!HTMLButtonElement} */ (
 			this.field_("admin-load")
 		);
@@ -919,18 +931,17 @@ class RemoteExecutionComponent extends Component {
 		this.field_("admin-form").hidden = true;
 		this.field_("admin-instance-form").hidden = true;
 		try {
-			const origin = selected
-				? this.adminBackend_
-				: schedulerOrigin(
-						toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN),
-					);
+			const address = toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN);
+			const origin = selected ? this.adminBackend_ : schedulerOrigin(address);
 			const token = selected
 				? this.adminToken_
-				: toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN);
+				: readToolCredential(ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN, address);
 			if (!token) throw new Error("Set an admin token in Tools settings.");
 			const response = await this.adminRequest_(origin, token, "/pools");
 			const result = /** @type {!Record} */ (await response.json());
-			await this.loadAdminInstances_(origin, token);
+			if (generation !== this.adminLoadGeneration_) return;
+			await this.loadAdminInstances_(origin, token, undefined, generation);
+			if (generation !== this.adminLoadGeneration_) return;
 			this.managedPools_ = /** @type {!Array<!Record>} */ (result["pools"]);
 			this.adminBackend_ = origin;
 			this.adminToken_ = token;
@@ -1006,10 +1017,17 @@ class RemoteExecutionComponent extends Component {
 	 * @param {string} origin
 	 * @param {string} token
 	 * @param {string=} selected
+	 * @param {number=} generation
 	 */
-	async loadAdminInstances_(origin, token, selected) {
+	async loadAdminInstances_(
+		origin,
+		token,
+		selected,
+		generation = this.adminLoadGeneration_,
+	) {
 		const response = await this.adminRequest_(origin, token, "/instances");
 		const result = /** @type {!Record} */ (await response.json());
+		if (generation !== this.adminLoadGeneration_) return;
 		const instances = /** @type {!Array<!Record>} */ (result["instances"]);
 		const choices = /** @type {!HTMLSelectElement} */ (
 			this.field_("admin-instance")
@@ -1125,8 +1143,11 @@ class RemoteExecutionComponent extends Component {
 			return;
 		}
 		const poolId = this.pool_;
-		const token = toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN);
 		const adminAddress = toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN);
+		const token = readToolCredential(
+			ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN,
+			adminAddress,
+		);
 		const key = JSON.stringify([poolId, adminAddress, token]);
 		if (this.browserInviteKey_ === key) return;
 		this.clearBrowserInvite_();
@@ -1251,11 +1272,13 @@ class RemoteExecutionComponent extends Component {
 			siteInput.onchange = refresh;
 			await refresh();
 		} catch (/** @type {*} */ error) {
-			if (key === this.browserInviteKey_)
+			if (key === this.browserInviteKey_) {
+				this.browserInviteKey_ = "";
 				message.textContent =
 					error instanceof Error
 						? error.message
 						: "Could not load the browser pool invite.";
+			}
 		}
 	}
 
@@ -1272,6 +1295,7 @@ class RemoteExecutionComponent extends Component {
 			if (instance.selectedIndex < 0)
 				throw new Error("Create an execution instance first.");
 			const id = this.input_("admin-id").value.trim();
+			const selected = this.input_("admin-pool").value;
 			/** @type {!Object<string, string>} */
 			const platform = Object.create(null);
 			for (const line of this.input_("admin-platform").value.split("\n")) {
@@ -1298,8 +1322,9 @@ class RemoteExecutionComponent extends Component {
 			await this.adminRequest_(
 				this.adminBackend_,
 				this.adminToken_,
-				"/pools/" + encodeURIComponent(id),
+				selected ? "/pools/" + encodeURIComponent(selected) : "/pools",
 				body,
+				selected ? "PUT" : "POST",
 			);
 			await this.loadManagedPools_(id);
 		} catch (/** @type {*} */ error) {
@@ -1474,10 +1499,12 @@ class RemoteExecutionComponent extends Component {
 	 * @param {string} key
 	 * @param {!AbortSignal} signal
 	 * @param {number=} limit
+	 * @param {function(!Record):boolean=} find
 	 * @return {!Promise<!Array<!Record>>}
 	 */
-	async list_(path, key, signal, limit = 500) {
-		const result = [];
+	async list_(path, key, signal, limit = 500, find) {
+		/** @type {!Array<!Record>} */ const result = [];
+		/** @type {!Set<string>} */ const seen = new Set();
 		let token = "";
 		do {
 			const data = await this.read_(
@@ -1486,8 +1513,17 @@ class RemoteExecutionComponent extends Component {
 					(token ? "&page_token=" + encodeURIComponent(token) : ""),
 				signal,
 			);
-			result.push(.../** @type {!Array<!Record>} */ (data[key] || []));
-			token = String(data["nextPageToken"] || "");
+			const items = /** @type {!Array<!Record>} */ (data[key] || []);
+			if (find) {
+				const match = items.find(find);
+				if (match) return [match];
+			} else {
+				result.push(...items);
+			}
+			const next = String(data["nextPageToken"] || "");
+			if (seen.has(next)) break;
+			seen.add(next);
+			token = next;
 		} while (token && !signal.aborted && result.length < limit);
 		return result;
 	}
@@ -1766,12 +1802,11 @@ class RemoteExecutionComponent extends Component {
 				!/HTTP (400|404)\b/.test(error.message)
 			)
 				throw error;
-			const operations = await this.list_(
+			const [operation] = await this.list_(
 				path + "/operations",
 				"operations",
 				signal,
-			);
-			const operation = operations.find(
+				Infinity,
 				(row) => operationId(row["operationName"]) === id,
 			);
 			if (!operation)
@@ -1905,6 +1940,14 @@ class RemoteExecutionComponent extends Component {
 					if (signal.aborted) return;
 					if (this.schedulerStatus_)
 						content.push(...schedulerDashboard(this.schedulerStatus_, true));
+					else
+						content.push(
+							createDom(
+								"p",
+								"color-fg-muted",
+								"Scheduler health is unavailable.",
+							),
+						);
 				}
 			} else if (this.view_ === "pool" && this.pool_) {
 				this.timeline_?.open(this.pool_);

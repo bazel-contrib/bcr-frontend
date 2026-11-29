@@ -17,6 +17,7 @@ const { openInvocationBackend, openExecutionIrohBackend } = goog.require(
 );
 const {
 	ToolSetting,
+	readToolCredential,
 	readToolSetting,
 	writeToolSetting,
 	toolSetting,
@@ -132,6 +133,46 @@ const TOOL_SETTINGS_PATH = "/settings/tools";
 const TOOL_SETTINGS_LINK_VERSION = "1";
 
 /**
+ * @param {!ToolSetting} key
+ * @param {function(string):string} value
+ * @return {string|undefined}
+ */
+function toolTokenAddress(key, value) {
+	switch (key) {
+		case ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN:
+			return value("frontend-origin") || "http://localhost:1974";
+		case ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN:
+			return value("scheduler") || "http://localhost:1974";
+		case ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN: {
+			const scheduler = value("scheduler");
+			return (
+				value("admin") ||
+				(scheduler && !scheduler.startsWith("bcr-iroh-v1:")
+					? scheduler
+					: "http://localhost:1974")
+			);
+		}
+		default:
+			return undefined;
+	}
+}
+
+/** @return {!URLSearchParams} */
+function shareableToolSnapshot() {
+	const snapshot = new URLSearchParams();
+	for (const name of SHAREABLE_TOOL_FIELDS) {
+		snapshot.set(name, readToolSetting(TOOL_FIELDS[name]));
+	}
+	for (const name of SHAREABLE_TOOL_FIELDS) {
+		const key = TOOL_FIELDS[name];
+		const address = toolTokenAddress(key, (field) => snapshot.get(field) || "");
+		if (address !== undefined)
+			snapshot.set(name, readToolCredential(key, address));
+	}
+	return snapshot;
+}
+
+/**
  * @param {string} value
  * @return {boolean}
  */
@@ -219,10 +260,11 @@ async function testToolConnection(kind, signal) {
 		const address = admin
 			? toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN)
 			: scheduler;
-		const token = toolSetting(
+		const token = readToolCredential(
 			admin
 				? ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN
 				: ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN,
+			address,
 		);
 		if (!token)
 			throw new Error(
@@ -344,7 +386,28 @@ class SettingsToolsComponent extends ContentSelect {
 							"Enter a positive whole number of MiB for the worker input limit.";
 						return;
 					}
-					const saved = writeToolSetting(key, value);
+					/** @param {string} name @return {string} */
+					const fieldValue = (name) =>
+						/** @type {!HTMLInputElement} */ (
+							root.querySelector('[data-tool-setting="' + name + '"]')
+						).value.trim();
+					const saved = writeToolSetting(
+						key,
+						value,
+						toolTokenAddress(key, fieldValue),
+					);
+					/** @type {!Array<string>} */ const tokenFields = [
+						"frontend-control-token",
+						"viewer-token",
+						"admin-token",
+					];
+					for (const name of tokenFields) {
+						const tokenField = /** @type {!HTMLInputElement} */ (
+							root.querySelector('[data-tool-setting="' + name + '"]')
+						);
+						if (tokenField !== field)
+							tokenField.value = readToolSetting(TOOL_FIELDS[name]);
+					}
 					status.hidden = saved;
 					status.textContent = saved
 						? ""
@@ -387,12 +450,8 @@ class SettingsToolsComponent extends ContentSelect {
 	/** @private */
 	copySettingsLink_() {
 		const url = new URL(TOOL_SETTINGS_PATH, window.location.origin);
-		const params = new URLSearchParams({
-			"tools-settings": TOOL_SETTINGS_LINK_VERSION,
-		});
-		for (const name of SHAREABLE_TOOL_FIELDS) {
-			params.set(name, readToolSetting(TOOL_FIELDS[name]));
-		}
+		const params = shareableToolSnapshot();
+		params.set("tools-settings", TOOL_SETTINGS_LINK_VERSION);
 		url.hash = params.toString();
 		try {
 			if (copyToClipboard(url.href)) {
@@ -430,14 +489,20 @@ class SettingsToolsComponent extends ContentSelect {
 			);
 			return false;
 		}
-		const previous =
-			/** @type {!Array<{key: !ToolSetting, value: string}>} */ ([]);
+		const previous = shareableToolSnapshot();
 		for (const name of fields) {
 			const key = TOOL_FIELDS[name];
-			const saved = readToolSetting(key);
-			if (!writeToolSetting(key, params.get(name) || "")) {
-				for (const entry of previous.reverse()) {
-					writeToolSetting(entry.key, entry.value);
+			const address = toolTokenAddress(key, (field) =>
+				(params.get(field) || "").trim(),
+			);
+			if (!writeToolSetting(key, params.get(name) || "", address)) {
+				for (const name of fields) {
+					const key = TOOL_FIELDS[name];
+					const address = toolTokenAddress(
+						key,
+						(field) => previous.get(field) || "",
+					);
+					writeToolSetting(key, previous.get(name) || "", address);
 				}
 				this.showShareStatus_(
 					"Could not apply the settings link in this browser.",
@@ -445,7 +510,6 @@ class SettingsToolsComponent extends ContentSelect {
 				);
 				return false;
 			}
-			previous.push({ key, value: saved });
 		}
 		this.showShareStatus_("Tool settings applied from the link.", false);
 		return true;

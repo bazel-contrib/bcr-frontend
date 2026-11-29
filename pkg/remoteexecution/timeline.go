@@ -56,12 +56,12 @@ func readTimelineSnapshot(ctx context.Context, tx *sql.Tx, pool string, latest u
 		return snapshot, err
 	}
 	if err := timelineRows(ctx, tx, &snapshot.Workers, func() *pb.Worker { return new(pb.Worker) },
-		"SELECT data FROM workers WHERE pool = ? AND deadline > 0 ORDER BY id LIMIT 128", pool); err != nil {
+		"SELECT data FROM workers WHERE pool = ? AND deadline > 0 ORDER BY id", pool); err != nil {
 		return snapshot, err
 	}
 	for _, state := range []pb.OperationState{queued, leased, running} {
 		if err := timelineRows(ctx, tx, &snapshot.Operations, func() *pb.ExecutionOperation { return new(pb.ExecutionOperation) },
-			"SELECT data FROM operations WHERE pool = ? AND state = ? ORDER BY enqueued, name LIMIT 128", pool, state); err != nil {
+			"SELECT data FROM operations WHERE pool = ? AND state = ? ORDER BY enqueued, name", pool, state); err != nil {
 			return snapshot, err
 		}
 	}

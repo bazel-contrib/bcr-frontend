@@ -468,7 +468,7 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
       <div role="tabpanel" id="{$idPrefix}-bes-panel-terminal" aria-labelledby="{$idPrefix}-bes-tab-terminal" tabindex="0" hidden>
         <div class="bes-terminal-tools mb-2">
           <input type="search" class="form-control input-sm {css('bes-log-search')}" placeholder="Search terminal"
-                 aria-label="Search terminal" aria-describedby="bes-log-search-result"
+                 aria-label="Search terminal" aria-describedby="{$idPrefix}-bes-log-search-result"
                  title="Enter for next match. Shift+Enter for previous match.">
           <span id="{$idPrefix}-bes-log-search-result" class="text-small color-fg-muted {css('bes-log-search-result')}" role="status"></span>
           <button type="button" class="btn btn-sm {css('bes-download-log')}" disabled>Download log</button>
@@ -514,7 +514,7 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
               <ol></ol>
             </section>
             <div class="position-relative">
-              <canvas class="bes-action-map-canvas {css('action-map-canvas')}" aria-label="Radial action graph. Click an action to highlight its downstream path."></canvas>
+              <canvas class="bes-action-map-canvas {css('action-map-canvas')}" tabindex="0" aria-label="Radial action graph. Use the left and right arrow keys to inspect actions, and Escape to clear the selection."></canvas>
               <div class="bes-action-map-tooltip text-small {css('action-map-tooltip')}" aria-hidden="true" hidden></div>
             </div>
           </div>

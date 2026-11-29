@@ -366,6 +366,10 @@ func run() error {
 			return errors.New("the Iroh worker gateway backend must bind to loopback")
 		}
 		workerMux := http.NewServeMux()
+		workerMux.HandleFunc("GET /internal/iroh-worker-listener", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-BCR-Worker-Listener", "1")
+			w.WriteHeader(http.StatusNoContent)
+		})
 		workerMux.Handle(remoteexecution.HTTPPrefix+"worker/", executionHandler())
 		workerServer = &http.Server{Handler: workerMux, ReadHeaderTimeout: 10 * time.Second}
 		defer workerServer.Close()

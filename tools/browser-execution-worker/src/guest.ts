@@ -47,6 +47,7 @@ export async function runGuestAction(
   distro?: string,
   progress?: (progress: GuestProgress) => void,
   memory?: (sample: GuestMemory) => void,
+  executionTimeoutMs?: number,
 ): Promise<GuestResult> {
   if (!action.argv.length || !action.argv[0]) throw new Error("Action has no executable");
   progress?.({ message: "Loading Unkernel SDK", phase: "prepare" });
@@ -117,14 +118,20 @@ export async function runGuestAction(
       sample();
       timer = setInterval(sample, 2000);
     }
+    const timeout = executionTimeoutMs === undefined ? undefined : AbortSignal.timeout(executionTimeoutMs);
+    const commandSignal = timeout ? AbortSignal.any([signal, timeout]) : signal;
     const result = await vm.exec("env", ["-i", ...environment, ...action.argv], {
       cwd: `/work${cwd}`,
       user: "root",
       encoding: "buffer",
       maxBuffer: 2 << 20,
-      signal,
+      signal: commandSignal,
+      timeout: executionTimeoutMs,
+    }).catch(error => {
+      commandSignal.throwIfAborted();
+      throw error;
     });
-    signal.throwIfAborted();
+    commandSignal.throwIfAborted();
     if (result.exitCode === null) throw new Error(`Guest process ended with signal ${result.signal}`);
 
     progress?.({ message: "Reading guest outputs", phase: "collect" });

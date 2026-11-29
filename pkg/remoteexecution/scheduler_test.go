@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -382,6 +383,25 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 	}
 	rpc("complete", finish, new(pb.CompleteLeaseResponse))
 	rpc("complete", finish, new(pb.CompleteLeaseResponse))
+	var fromBeginning uint64
+	replay, err := s.readTimeline(ctx, "linux", &fromBeginning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var transitions []pb.OperationState
+	for _, data := range replay.Events {
+		var event pb.ActivityEvent
+		if err := protojson.Unmarshal(data, &event); err != nil {
+			t.Fatal(err)
+		}
+		if op := event.GetOperation(); op.GetOperationName() == initial.Name {
+			transitions = append(transitions, op.GetState())
+		}
+	}
+	if want := []pb.OperationState{queued, leased, running, completed}; !slices.Equal(transitions, want) {
+		t.Fatalf("scheduler timeline transitions = %v, want %v", transitions, want)
+	}
+
 	reconnected, err := client.WaitExecution(clientCtx, &re.WaitExecutionRequest{Name: initial.Name})
 	if err != nil {
 		t.Fatal(err)

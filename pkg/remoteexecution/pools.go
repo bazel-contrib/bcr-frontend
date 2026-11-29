@@ -96,7 +96,7 @@ func priorPoolSettings(ctx context.Context, db queryer) ([]PoolConfig, error) {
 	return pools, rows.Err()
 }
 
-func (s *Scheduler) updatePool(ctx context.Context, settings PoolConfig) error {
+func (s *Scheduler) updatePool(ctx context.Context, settings PoolConfig, createOnly bool) error {
 	if settings.Browser {
 		return status.Error(codes.InvalidArgument, "use browser pool creation")
 	}
@@ -123,6 +123,9 @@ func (s *Scheduler) updatePool(ctx context.Context, settings PoolConfig) error {
 		old, err := readPoolSettings(ctx, tx, settings.ID)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return err
+		}
+		if err == nil && createOnly {
+			return status.Error(codes.AlreadyExists, "execution pool already exists")
 		}
 		if err == nil && old.Browser {
 			return status.Error(codes.FailedPrecondition, "browser pools have a fixed execution platform and instance")

@@ -71,9 +71,9 @@ createServer(async (request, response) => {
 });
 
 function stream(file, response, bounds) {
-	createReadStream(file, bounds)
-		.on("error", () => response.destroy())
-		.pipe(response);
+	const input = createReadStream(file, bounds);
+	response.once("close", () => input.destroy());
+	input.on("error", () => response.destroy()).pipe(response);
 }
 
 function serveImage(request, response, file, size) {

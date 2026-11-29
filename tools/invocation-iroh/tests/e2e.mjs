@@ -17,8 +17,25 @@ async function setToolTestSetting(page, name, value) {
 	await page.evaluate(
 		({ name, value }) => {
 			const key = "bcr.tools." + name;
-			if (value) localStorage.setItem(key, value);
-			else localStorage.removeItem(key);
+			const originKeys = {
+				"remote-execution-viewer-token": "remote-execution-scheduler",
+				"remote-execution-admin-token": "remote-execution-admin-origin",
+				"bazel-frontend-control-token": "bazel-frontend-origin",
+			};
+			if (!value) localStorage.removeItem(key);
+			else if (originKeys[name]) {
+				const scheduler = localStorage.getItem(
+					"bcr.tools.remote-execution-scheduler",
+				);
+				const address =
+					localStorage.getItem("bcr.tools." + originKeys[name]) ||
+					(name === "remote-execution-admin-token" &&
+					scheduler &&
+					!scheduler.startsWith("bcr-iroh-v1:")
+						? scheduler
+						: "http://localhost:1974");
+				localStorage.setItem(key, JSON.stringify([address, value]));
+			} else localStorage.setItem(key, value);
 		},
 		{ name, value },
 	);
@@ -166,7 +183,7 @@ test(
 		const buildIcon = page.locator(".bes-invocation-icon");
 		const buildTitle = page.locator(".bes-invocation-title");
 		const buildStatus = page.locator(".bes-invocation-state");
-		const buildElapsed = page.getByLabel("Build elapsed time");
+		const buildElapsed = page.locator(".bes-replay-controls output");
 		const errors = [];
 		page.on("pageerror", (error) => errors.push(error.message));
 		await page.goto(site + "/tools/invocation/" + id);
@@ -244,19 +261,17 @@ test(
 		assert.equal(await buildIcon.locator(".color-fg-success svg").count(), 1);
 		assert.match(await buildStatus.getAttribute("class"), /color-fg-success/);
 		await buildElapsed.waitFor();
-		assert.match(await buildElapsed.innerText(), /^(?:\d+m )?\d+\.\d{3}s$/);
+		assert.match(
+			await buildElapsed.innerText(),
+			/\d+:\d{2}\.\d{3}.*\/.*\d+:\d{2}\.\d{3}/,
+		);
 		const [icon, title, status, elapsed] = await Promise.all(
 			[buildIcon, buildTitle, buildStatus, buildElapsed].map((item) =>
 				item.boundingBox(),
 			),
 		);
 		assert.equal(icon.width, waitingIcon.width);
-		assert.ok(icon.x < title.x && title.x < status.x && status.x < elapsed.x);
-		const headerTabs = await page
-			.locator(".bes-invocation-heading")
-			.getByRole("tablist", { name: "Invocation views" })
-			.boundingBox();
-		assert.ok(title.x < headerTabs.x && headerTabs.x < status.x);
+		assert.ok(icon.x < title.x && title.x < status.x && status.y < elapsed.y);
 		await page.getByText(/Stream ended/).waitFor();
 		const invocationUrl = new URL(page.url());
 		assert.equal(invocationUrl.pathname, "/tools/invocation/" + id);
@@ -291,12 +306,6 @@ test(
 			await macShortcuts.locator("kbd", { hasText: /^Option$/ }).count(),
 			5,
 		);
-		assert.equal(
-			await filePage
-				.getByRole("link", { name: "build event stream backend", exact: true })
-				.getAttribute("href"),
-			"https://github.com/bazel-contrib/bcr-frontend",
-		);
 		await filePage
 			.getByText(
 				"Upload a build events file or connect to a build event stream backend.",
@@ -318,8 +327,8 @@ test(
 			.getByText("SUCCESS", { exact: true })
 			.waitFor();
 		assert.equal(
-			await filePage.getByLabel("Build elapsed time").getAttribute("datetime"),
-			await buildElapsed.getAttribute("datetime"),
+			await filePage.locator(".bes-replay-controls output").innerText(),
+			await buildElapsed.innerText(),
 		);
 		await filePage.getByText(/events\.bep ·/).waitFor();
 		await filePage
@@ -357,10 +366,7 @@ test(
 			.locator(".bes-invocation-state")
 			.getByText("Incomplete", { exact: true })
 			.waitFor();
-		assert.equal(
-			await filePage.getByLabel("Build elapsed time").innerText(),
-			"—",
-		);
+		assert.equal(await filePage.locator(".bes-replay").isVisible(), false);
 		assert.equal(
 			new URL(filePage.url()).pathname,
 			"/tools/invocations/-/upload",
@@ -518,6 +524,7 @@ test(
 		await backendStatus
 			.getByRole("button", { name: "Connect", exact: true })
 			.waitFor();
+		await groupView("Groups").click();
 		assert.ok(
 			(
 				await page
@@ -542,33 +549,37 @@ test(
 		await usage
 			.getByRole("figure", { name: "Bazel tool architecture" })
 			.waitFor();
-		for (const snippet of [
-			"bazel build //cmd/bazel_backend",
-			"bazel build -c opt //tools/invocation-iroh",
-			"--backend-port 1974 --key-file ./iroh.key",
-			"--build_metadata=igroup=release",
+		const setup = page.getByRole("region", { name: "Setup", exact: true });
+		for (const [tab, snippets] of [
+			[
+				"Backend",
+				["bazel build //cmd/bazel_backend", "bazel run //app/bcr:release"],
+			],
+			[
+				"Iroh Companion",
+				[
+					"bazel build -c opt //tools/invocation-iroh",
+					"--backend-port=1974 --key-file=./iroh.key",
+				],
+			],
+			["Build Event Stream", ["--build_metadata=igroup=release"]],
 		]) {
-			await usage
-				.locator("pre:visible")
-				.filter({ hasText: snippet })
-				.first()
-				.waitFor();
+			await setup.getByRole("link", { name: tab, exact: true }).first().click();
+			for (const snippet of snippets) {
+				await setup
+					.locator("pre:visible")
+					.filter({ hasText: snippet })
+					.first()
+					.waitFor();
+			}
+			if (tab === "Iroh Companion") {
+				assert.match(await setup.innerText(), /bcr-iroh-v1:eyJlbmRwb2ludCI6…/);
+				assert.match(
+					await setup.innerText(),
+					/Reuse it to keep the same Iroh address/,
+				);
+			}
 		}
-		assert.match(await usage.innerText(), /bcr-iroh-v1:eyJlbmRwb2ludCI6…/);
-		assert.match(
-			await usage.innerText(),
-			/Paste the full ticket into Build Event Backend in Tools settings/,
-		);
-		assert.match(
-			await usage.innerText(),
-			/Reuse the same key file across restarts to keep a stable Iroh address/,
-		);
-		assert.equal(await usage.locator("details[open]").count(), 0);
-		await usage.locator("summary").click();
-		await usage
-			.locator("pre")
-			.filter({ hasText: "bazel run //app/bcr:release" })
-			.waitFor();
 		await page.goto(site + "/tools/invocations/-/current");
 		await setToolTestSetting(page, "build-event-backend", "ftp://localhost");
 		await backendForm.getByRole("button", { name: "Connect" }).click();
@@ -662,7 +673,7 @@ test(
 			assert.ok(
 				await page
 					.locator(".bes-invocation-heading")
-					.getByLabel("Build elapsed time")
+					.locator(".bes-replay-controls output")
 					.isVisible(),
 			);
 			assert.equal(
@@ -1358,9 +1369,9 @@ test("group Follow picks up the next invocation across views", async (t) => {
 		0,
 	);
 	assert.deepEqual(await viewNav.getByRole("link").allTextContents(), [
-		"Invocation",
-		"Group",
 		"Groups",
+		"Group",
+		"Invocation",
 		"Tests",
 		"Upload",
 	]);
@@ -1451,10 +1462,10 @@ test("group Follow picks up the next invocation across views", async (t) => {
 	const row = (id) => table.locator("tr[data-invocation-id=" + id + "]");
 	await row("older").waitFor();
 	const metricCell = row("fast").getByRole("cell").last();
-	await metricCell.getByText("2 s", { exact: true }).waitFor();
+	await metricCell.getByText("0:02.000", { exact: true }).waitFor();
 	assert.equal(
 		await metricCell.locator("[title]").getAttribute("title"),
-		"Build time: 2 s",
+		"Build time: 0:02.000",
 	);
 	assert.ok((await row("fast").boundingBox()).height <= 24);
 	const commandText = row("fast").getByText(/^bazel build/);
@@ -1767,7 +1778,7 @@ test("Tools settings save endpoints, test connections, and update the usage diag
 		await page.evaluate(() =>
 			localStorage.getItem("bcr.tools.remote-execution-viewer-token"),
 		),
-		"test-viewer",
+		JSON.stringify([scheduler, "test-viewer"]),
 	);
 	const anotherTab = await context.newPage();
 	await anotherTab.goto(toolsSettings);
@@ -1775,7 +1786,24 @@ test("Tools settings save endpoints, test connections, and update the usage diag
 		await anotherTab.getByLabel("Viewer token", { exact: true }).inputValue(),
 		"test-viewer",
 	);
+	const untrusted = "http://localhost:2984";
+	let untrustedRequests = 0;
+	await page.route(untrusted + "/**", (route) => {
+		untrustedRequests++;
+		return route.abort();
+	});
+	await setToolTestSetting(anotherTab, "remote-execution-scheduler", untrusted);
+	await page.goto(site + "/tools/remote-execution");
+	await page.getByRole("button", { name: "Connect", exact: true }).click();
+	await page
+		.getByText("Set the scheduler’s viewer token in Tools settings.", {
+			exact: true,
+		})
+		.waitFor();
+	assert.equal(untrustedRequests, 0);
+	await setToolTestSetting(anotherTab, "remote-execution-scheduler", scheduler);
 	await anotherTab.close();
+	await page.goto(toolsSettings);
 
 	const ticketKey = "bcr.tools.remote-execution-scheduler";
 	const ticket = "bcr-iroh-v1:test-ticket";
@@ -2084,6 +2112,8 @@ test("Tools catalog faces and shared sidebar links open all tools", async (t) =>
 		["Remote Cache", "remote-cache"],
 		["Command Profile", "command-profile"],
 		["Query", "query"],
+		["Bazel Frontend", "bazel-frontend"],
+		["Browser Tab Worker", "remote-worker"],
 	];
 	await page.goto(site + "/tools");
 	const catalog = page.getByRole("navigation", {
@@ -2093,7 +2123,13 @@ test("Tools catalog faces and shared sidebar links open all tools", async (t) =>
 	const sidebar = page.getByRole("navigation", { name: "Tools", exact: true });
 	await catalog.getByRole("link", { name: "Build Events" }).waitFor();
 	assert.equal(await page.locator(".tools-net-art").count(), 1);
-	assert.equal(await catalog.getByRole("link").count(), tools.length);
+	assert.equal(await catalog.getByRole("link").count(), tools.length + 1);
+	assert.equal(
+		await catalog
+			.getByRole("link", { name: "Tools Settings" })
+			.getAttribute("href"),
+		"/settings/tools",
+	);
 	for (const [name, route] of tools) {
 		const link = catalog.getByRole("link", { name, exact: true });
 		await link.focus();
@@ -2102,7 +2138,11 @@ test("Tools catalog faces and shared sidebar links open all tools", async (t) =>
 			true,
 		);
 		await page.keyboard.press("Enter");
-		await page.waitForURL((url) => url.pathname === "/tools/" + route);
+		await page.waitForURL(
+			(url) =>
+				url.pathname === "/tools/" + route ||
+				url.pathname.startsWith("/tools/" + route + "/"),
+		);
 		await sidebar.getByRole("link", { name, exact: true }).waitFor();
 		assert.equal(
 			await sidebar
@@ -2110,7 +2150,7 @@ test("Tools catalog faces and shared sidebar links open all tools", async (t) =>
 				.getAttribute("aria-current"),
 			"page",
 		);
-		assert.equal(await sidebar.getByRole("link").count(), tools.length + 1);
+		assert.equal(await sidebar.getByRole("link").count(), tools.length + 2);
 		await sidebar.getByRole("link", { name: "All tools", exact: true }).click();
 		await catalog.waitFor();
 	}
@@ -2118,9 +2158,9 @@ test("Tools catalog faces and shared sidebar links open all tools", async (t) =>
 	const netWindow = page.locator(".tools-net-window");
 	const bounds = await netWindow.boundingBox();
 	for (const [name] of tools) {
-		const face = await catalog
-			.getByRole("link", { name, exact: true })
-			.boundingBox();
+		const tile = catalog.getByRole("link", { name, exact: true });
+		await tile.scrollIntoViewIfNeeded();
+		const face = await tile.boundingBox();
 		assert.ok(
 			face.x >= bounds.x && face.x + face.width <= bounds.x + bounds.width,
 			name,
@@ -2129,7 +2169,9 @@ test("Tools catalog faces and shared sidebar links open all tools", async (t) =>
 	assert.ok(
 		await netWindow.evaluate((element) => {
 			element.scrollLeft = -element.scrollWidth;
-			const canPan = element.scrollLeft < 0;
+			const canPan =
+				element.scrollLeft !== 0 ||
+				((element.scrollLeft = element.scrollWidth), element.scrollLeft !== 0);
 			element.scrollLeft = 0;
 			return canPan;
 		}),
@@ -2444,6 +2486,22 @@ test("Query opens a binary target graph by drop and follows ranked dependencies"
 	await page.keyboard.up("Control");
 	await canvasChanged(before);
 
+	await canvas.evaluate((node) => {
+		const context = node.getContext("2d");
+		const original = context.setTransform.bind(context);
+		context.setTransform = (...args) => {
+			if (args.length === 6) node.dataset.testDrawScale = String(args[0]);
+			return original(...args);
+		};
+	});
+	await page.mouse.wheel(0, 20);
+	await page.waitForFunction(
+		() =>
+			!!document.querySelector('[data-query="canvas"]').dataset.testDrawScale,
+	);
+	const beforePinchScale = Number(
+		await canvas.getAttribute("data-test-draw-scale"),
+	);
 	const cdp = await page.context().newCDPSession(page);
 	const x = Math.round(expanded.x + expanded.width / 2);
 	const y = Math.round(expanded.y + expanded.height / 2);
@@ -2466,7 +2524,13 @@ test("Query opens a binary target graph by drop and follows ranked dependencies"
 		type: "touchEnd",
 		touchPoints: [],
 	});
-	await canvasChanged(before);
+	await page.waitForFunction(
+		(scale) =>
+			Number(
+				document.querySelector('[data-query="canvas"]').dataset.testDrawScale,
+			) > scale,
+		beforePinchScale,
+	);
 	await page.keyboard.press("Escape");
 	await dialog.waitFor({ state: "hidden" });
 	assert.equal((await canvas.boundingBox()).width, normal.width);

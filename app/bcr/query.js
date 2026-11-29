@@ -9,9 +9,13 @@ const FileDropHandler = goog.require("goog.events.FileDropHandler");
 const { BrowserEvent } = goog.requireType("goog.events");
 const soy = goog.require("goog.soy");
 const { Component } = goog.require("stack.ui");
-const { NODE_WIDTH, NODE_HEIGHT, topologicalRanks, placeRanks } = goog.require(
-	"bcrfrontend.rankedGraph",
-);
+const {
+	NODE_WIDTH,
+	NODE_HEIGHT,
+	topologicalRanks,
+	placeRanks,
+	rankConnectedComponents,
+} = goog.require("bcrfrontend.rankedGraph");
 const { query } = goog.require("soy.bcrfrontend.query");
 
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
@@ -56,14 +60,17 @@ function buildGraph(result, includeSources = true) {
 			edgeCount++;
 		}
 	}
-	const ranks = topologicalRanks(
-		incoming,
-		nodes.map((node) => node.edges),
+	const outgoing = /** @type {!Array<!Array<number>>} */ (
+		nodes.map((node) => node.edges)
 	);
-	if (!ranks)
-		throw new Error(
-			"The result contains a dependency cycle and cannot be ranked.",
+	let ranks = topologicalRanks(incoming, outgoing);
+	if (!ranks) {
+		const reverse = /** @type {!Array<!Array<number>>} */ (nodes.map(() => []));
+		outgoing.forEach((edges, source) =>
+			edges.forEach((target) => reverse[target].push(source)),
 		);
+		ranks = rankConnectedComponents(outgoing, reverse);
+	}
 	const { positions, width, height } = placeRanks(ranks);
 	nodes.forEach((node, index) => {
 		node.x = positions[index].x;
@@ -593,18 +600,20 @@ class Query extends Component {
 		const bottom = top + canvas.clientHeight / this.scale_;
 		context.lineWidth = Math.max(1, 1 / this.scale_);
 		graph.nodes.forEach((node, index) => {
-			const x = node.x + NODE_WIDTH / 2;
 			for (const edge of node.edges) {
 				const to = graph.nodes[edge];
-				const end = to.x - NODE_WIDTH / 2;
+				const direction = to.x >= node.x ? 1 : -1;
+				const x = node.x + (direction * NODE_WIDTH) / 2;
+				const end =
+					to.x - ((to.x === node.x ? -1 : direction) * NODE_WIDTH) / 2;
+				const middle = to.x === node.x ? x + 28 : (x + end) / 2;
 				if (
-					end < left ||
-					x > right ||
+					Math.max(x, end, middle) < left ||
+					Math.min(x, end, middle) > right ||
 					Math.max(node.y, to.y) < top ||
 					Math.min(node.y, to.y) > bottom
 				)
 					continue;
-				const middle = (x + end) / 2;
 				context.strokeStyle =
 					index === this.selected_ || edge === this.selected_ ? accent : border;
 				context.beginPath();
@@ -615,8 +624,9 @@ class Query extends Component {
 					context.fillStyle = context.strokeStyle;
 					context.beginPath();
 					context.moveTo(end, to.y);
-					context.lineTo(end - 8, to.y - 4);
-					context.lineTo(end - 8, to.y + 4);
+					const tail = end + (middle > end ? 8 : -8);
+					context.lineTo(tail, to.y - 4);
+					context.lineTo(tail, to.y + 4);
 					context.fill();
 				}
 			}

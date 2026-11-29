@@ -47,13 +47,14 @@ const (
 
 type Service struct {
 	pb.UnimplementedBazelFrontendServiceServer
-	mu           sync.Mutex
-	frontends    map[string]*pb.Frontend
-	sessions     map[string]string
-	runTails     map[string][]byte
-	path         string
-	agentToken   string
-	controlToken string
+	mu             sync.Mutex
+	frontends      map[string]*pb.Frontend
+	sessions       map[string]string
+	runTails       map[string][]byte
+	runOutputBytes int64
+	path           string
+	agentToken     string
+	controlToken   string
 }
 
 func Open(path, agentToken, controlToken string) (*Service, error) {
@@ -64,6 +65,13 @@ func Open(path, agentToken, controlToken string) (*Service, error) {
 		path: path, agentToken: agentToken, controlToken: controlToken,
 		frontends: make(map[string]*pb.Frontend), sessions: make(map[string]string),
 		runTails: make(map[string][]byte),
+	}
+	for _, dir := range []string{path + ".output", path + ".queries"} {
+		total, err := retainedOutputBytes(dir)
+		if err != nil {
+			return nil, err
+		}
+		s.runOutputBytes += total
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -219,8 +227,17 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 	if session != "" && session != req.SessionId {
 		return nil, status.Error(codes.AlreadyExists, "this frontend already has an online session")
 	}
+	var retired *pb.Frontend
 	if previous == nil && len(s.frontends) >= maxFrontends {
-		return nil, status.Error(codes.ResourceExhausted, "frontend registration limit reached")
+		for _, candidate := range s.frontends {
+			if !candidate.Online && (retired == nil || candidate.LastSeenMs < retired.LastSeenMs ||
+				(candidate.LastSeenMs == retired.LastSeenMs && candidate.Id < retired.Id)) {
+				retired = candidate
+			}
+		}
+		if retired == nil {
+			return nil, status.Error(codes.ResourceExhausted, "frontend registration limit reached")
+		}
 	}
 	info := req.Frontend
 	next := &pb.Frontend{
@@ -246,9 +263,14 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 			} else if outcome != succeeded && outcome != failed && outcome != cancelled {
 				return nil, status.Error(codes.InvalidArgument, "invalid command outcome")
 			}
-			op.ExitCode = result.ExitCode
+			if outcome != cancelled {
+				op.ExitCode = result.ExitCode
+			}
 			updateOperationOutput(op, result.InvocationId, result.OutputTail)
-			if op.GetCommand().GetCommand() == "query" {
+			if op.StdoutFormat != 0 && outcome == failed && result.OutputTail != "" {
+				op.QueryResultError = result.OutputTail
+			}
+			if op.StdoutFormat == 0 && op.GetCommand().GetCommand() == "query" {
 				s.recordQueryResult(op, result)
 			}
 			finish(op, outcome, now)
@@ -278,8 +300,19 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 		reply.CancelOperationId = req.ActiveOperationId
 	}
 	if dirty {
+		if retired != nil {
+			delete(s.frontends, retired.Id)
+		}
 		if err := s.commit(next); err != nil {
+			if retired != nil {
+				s.frontends[retired.Id] = retired
+			}
 			return nil, err
+		}
+		if retired != nil {
+			for _, op := range retired.Operations {
+				s.removeRunOutput(op.Id)
+			}
 		}
 		if previous != nil && pending(next) == nil {
 			delete(s.runTails, pending(previous).GetId())

@@ -53,7 +53,7 @@ export const defaultInputLimitMiB = 64;
 const maxOutputBytes = 32 * 1024 * 1024;
 
 export class SchedulerRequestError extends Error {
-  constructor(message: string, readonly retryable: boolean) {
+  constructor(message: string, readonly retryable: boolean, readonly status?: number) {
     super(message);
   }
 }
@@ -72,7 +72,18 @@ export async function schedulerFetch(url: URL | string, init: RequestInit) {
 export function schedulerError(message: string, status: number, hasSession = false) {
   const retryable = status === 408 || status === 429 || status >= 500 ||
     (hasSession && (status === 401 || status === 409));
-  return new SchedulerRequestError(message + " (HTTP " + status + ")", retryable);
+  return new SchedulerRequestError(message + " (HTTP " + status + ")", retryable, status);
+}
+
+export async function schedulerJSON<T>(response: Response): Promise<T> {
+  try {
+    return await response.json() as T;
+  } catch (error) {
+    if (error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError")) {
+      throw new SchedulerRequestError("Scheduler response was interrupted: " + error.message, true);
+    }
+    throw error;
+  }
 }
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -143,7 +154,21 @@ export class BrowserWorker {
 
   async #rpc<T>(method: string, message: object, signal = AbortSignal.timeout(20_000)): Promise<T> {
     const response = await this.#request(method, "POST", JSON.stringify(message), "application/json", signal);
-    return await response.json() as T;
+    return await schedulerJSON<T>(response);
+  }
+
+  async #retryRequest<T>(method: string, message: object, signal: AbortSignal): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        return await this.#rpc<T>(method, message, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+      } catch (error) {
+        if (signal.aborted || !(error instanceof SchedulerRequestError) || !error.retryable ||
+            error.status === 401 || error.status === 409) throw error;
+        const backoff = AbortSignal.any([signal, AbortSignal.timeout(Math.min(200 << Math.min(attempt, 5), 5000))]);
+        if (!backoff.aborted) await new Promise<void>(resolve => backoff.addEventListener("abort", () => resolve(), { once: true }));
+      }
+    }
   }
 
   #blobPath(offer: Offer, digest: Digest) {
@@ -240,7 +265,7 @@ export class BrowserWorker {
     }, memory => {
       actionStats.memory = memory;
       this.#update?.(stats);
-    });
+    }, durationMs(offer.executionTimeout));
 
     let outputBytes = 0;
     const put = async (bytes: Uint8Array) => {
@@ -307,9 +332,9 @@ export class BrowserWorker {
     try {
       while (!this.#draining && !heartbeatError) {
         this.#status(`Ready in ${registered.poolId}`);
-        const { offer } = await this.#rpc<{ offer?: Offer }>("lease", {
+        const { offer } = await this.#retryRequest<{ offer?: Offer }>("lease", {
           sessionId: this.#session, requestId: crypto.randomUUID(),
-        }, AbortSignal.any([this.#stopPolling.signal, AbortSignal.timeout(25_000)]));
+        }, this.#stopPolling.signal);
         if (!offer || this.#draining) continue;
         const lease = { sessionId: this.#session, leaseId: offer.leaseId };
         await this.#rpc("acknowledge", lease);
@@ -322,8 +347,7 @@ export class BrowserWorker {
         stats.action = actionStats;
         this.#update?.(stats);
         try {
-          const timeout = AbortSignal.timeout(durationMs(offer.executionTimeout));
-          const signal = AbortSignal.any([cancel.signal, timeout]);
+          const signal = cancel.signal;
           this.#status("Fetching action inputs");
           let outcome;
           try {
@@ -332,7 +356,7 @@ export class BrowserWorker {
             actionStats.phase = "report";
           } catch (error) {
             if (cancel.signal.aborted) continue;
-            if (timeout.aborted) {
+            if (error instanceof DOMException && error.name === "TimeoutError") {
               outcome = { result: { executionStatus: { code: 4, message: "Browser action timed out" } } };
             } else {
               if (error instanceof SchedulerRequestError && error.retryable) throw error;
@@ -343,7 +367,11 @@ export class BrowserWorker {
           if (!cancel.signal.aborted) {
             this.#status("Reporting action result");
             this.#update?.(stats);
-            await this.#rpc("complete", { ...lease, ...outcome });
+            try {
+              await this.#retryRequest("complete", { ...lease, ...outcome }, cancel.signal);
+            } catch (error) {
+              if (!cancel.signal.aborted) throw error;
+            }
           }
         } finally {
           this.#active = undefined;

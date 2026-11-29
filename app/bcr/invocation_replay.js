@@ -206,6 +206,14 @@ class InvocationReplay {
 		this.window_ = clock;
 		this.root_.hidden = !clock;
 		if (!clock) return;
+		if (
+			this.position_ !== null &&
+			(this.position_ < clock.start || this.position_ >= clock.end)
+		) {
+			this.stopFrame_();
+			this.position_ = this.position_ < clock.start ? clock.start : null;
+			this.onPosition_(this.position_, false);
+		}
 		for (; this.eventIndex_ < progress.history.length; this.eventIndex_++) {
 			const mark = progress.history[this.eventIndex_];
 			const action = mark.event?.getAction();

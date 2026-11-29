@@ -29,6 +29,8 @@ const ToolSetting = {
  */
 function readToolSetting(key) {
 	try {
+		const origin = credentialOrigin(key);
+		if (origin !== null) return readToolCredential(key, origin);
 		const saved = window.localStorage.getItem(key);
 		if (saved !== null) return saved;
 		const session = window.sessionStorage.getItem(key) || "";
@@ -44,12 +46,38 @@ function readToolSetting(key) {
 
 /**
  * @param {!ToolSetting} key
+ * @param {string} address The exact destination captured by the caller.
+ * @return {string}
+ */
+function readToolCredential(key, address) {
+	try {
+		const saved = window.localStorage.getItem(key);
+		if (!saved || !saved.startsWith("[")) return "";
+		const pair = /** @type {!Array<string>} */ (JSON.parse(saved));
+		return pair[0] === address ? pair[1] || "" : "";
+	} catch (_error) {
+		return "";
+	}
+}
+
+/**
+ * @param {!ToolSetting} key
  * @param {string} value
+ * @param {string=} boundOrigin
  * @return {boolean}
  */
-function writeToolSetting(key, value) {
+function writeToolSetting(key, value, boundOrigin) {
 	try {
-		window.localStorage.setItem(key, value.trim());
+		const origin = credentialOrigin(key);
+		if (origin !== null) {
+			// Store the endpoint and secret together. Another tab cannot see a mixed pair.
+			window.localStorage.setItem(
+				key,
+				JSON.stringify([boundOrigin ?? origin, value.trim()]),
+			);
+		} else {
+			window.localStorage.setItem(key, value.trim());
+		}
 		return true;
 	} catch (_error) {
 		return false;
@@ -94,6 +122,23 @@ function toolSetting(key) {
 			return "64";
 		default:
 			return "";
+	}
+}
+
+/**
+ * @param {!ToolSetting} key
+ * @return {?string}
+ */
+function credentialOrigin(key) {
+	switch (key) {
+		case ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN:
+			return toolSetting(ToolSetting.BAZEL_FRONTEND_ORIGIN);
+		case ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN:
+			return toolSetting(ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN);
+		case ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN:
+			return toolSetting(ToolSetting.REMOTE_EXECUTION_SCHEDULER);
+		default:
+			return null;
 	}
 }
 
@@ -143,6 +188,7 @@ function cacheStatusURL(address) {
 exports = {
 	ToolSetting,
 	readToolSetting,
+	readToolCredential,
 	writeToolSetting,
 	toolSetting,
 	schedulerOrigin,

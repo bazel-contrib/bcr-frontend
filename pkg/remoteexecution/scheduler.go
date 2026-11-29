@@ -279,6 +279,13 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 			return err
 		}
 		for position, pool := range s.config.Pools {
+			current, err := readPoolSettings(ctx, tx, pool.ID)
+			if err != nil && status.Code(err) != codes.NotFound {
+				return err
+			}
+			if current.Browser {
+				return fmt.Errorf("configured pool %q already belongs to a browser pool", pool.ID)
+			}
 			if err := ensureInstance(ctx, tx, pool.Instance); err != nil {
 				return err
 			}

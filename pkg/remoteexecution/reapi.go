@@ -213,6 +213,7 @@ func (s *Scheduler) checkResultBlobs(ctx context.Context, instance string, resul
 			digests = append(digests, digest)
 		}
 	}
+	var roots []*re.Digest
 	for _, dir := range result.OutputDirectories {
 		if root := dir.GetRootDirectoryDigest(); root != nil {
 			digests = append(digests, root)
@@ -222,6 +223,7 @@ func (s *Scheduler) checkResultBlobs(ctx context.Context, instance string, resul
 			if dir.GetRootDirectoryDigest() == nil {
 				return status.Error(codes.InvalidArgument, "output directory requires a digest")
 			}
+			roots = append(roots, dir.GetRootDirectoryDigest())
 			continue
 		}
 		var tree re.Tree
@@ -235,6 +237,31 @@ func (s *Scheduler) checkResultBlobs(ctx context.Context, instance string, resul
 			for _, file := range directory.GetFiles() {
 				digests = append(digests, file.GetDigest())
 			}
+		}
+	}
+	visited := make(map[string]int64)
+	for len(roots) != 0 {
+		digest := roots[len(roots)-1]
+		roots = roots[:len(roots)-1]
+		if err := checkDigest(digest); err != nil {
+			return err
+		}
+		if size, ok := visited[digest.Hash]; ok {
+			if size != digest.SizeBytes {
+				return status.Error(codes.InvalidArgument, "inconsistent output directory digest size")
+			}
+			continue
+		}
+		directory := new(re.Directory)
+		if err := s.readCAS(ctx, instance, digest, directory); err != nil {
+			return err
+		}
+		visited[digest.Hash] = digest.SizeBytes
+		for _, child := range directory.Directories {
+			roots = append(roots, child.GetDigest())
+		}
+		for _, file := range directory.Files {
+			digests = append(digests, file.GetDigest())
 		}
 	}
 	seen := make(map[string]int64, len(digests))
@@ -378,7 +405,7 @@ func (s *Scheduler) WaitExecution(req *re.WaitExecutionRequest, stream re.Execut
 		return err
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE operations SET client_streams=client_streams+1, cancel_after=NULL
-		WHERE name=? AND state != ?`, req.Name, completed)
+		WHERE name=? AND state != ? AND (cancel_after IS NULL OR cancel_after > ?)`, req.Name, completed, time.Now().UnixNano())
 	if err != nil {
 		return err
 	}

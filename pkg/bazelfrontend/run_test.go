@@ -3,9 +3,11 @@ package bazelfrontend
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +25,28 @@ type disconnectedRunStream struct {
 
 func (s disconnectedRunStream) Context() context.Context { return s.ctx }
 func (disconnectedRunStream) Send(*pb.RunResponse) error { return io.ErrClosedPipe }
+
+func TestAppendRunChunkStorageLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "command.output")
+	if appended, err := appendRunChunk(path, 1, []byte("xyz"), 3); appended || status.Code(err) != codes.OutOfRange {
+		t.Fatalf("first append with nonzero offset = %v, %v", appended, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("rejected frame created an output file: %v", err)
+	}
+	if appended, err := appendRunChunk(path, 0, []byte("xyz"), 3); !appended || err != nil {
+		t.Fatalf("initial append = %v, %v", appended, err)
+	}
+	if appended, err := appendRunChunk(path, 0, []byte("xyz"), 0); appended || err != nil {
+		t.Fatalf("retry after reaching limit = %v, %v", appended, err)
+	}
+	if appended, err := appendRunChunk(path, 3, []byte("!"), 0); appended || status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("append beyond limit = %v, %v", appended, err)
+	}
+	if content, err := os.ReadFile(path); err != nil || string(content) != "xyz" {
+		t.Fatalf("retained content = %q, %v", content, err)
+	}
+}
 
 func TestRunDisconnectBeforeAcknowledgment(t *testing.T) {
 	for _, tc := range []struct {
@@ -223,9 +247,23 @@ func TestFailedModuleGraphRetainsStdoutAndStderr(t *testing.T) {
 	}
 
 	// Older backends retained stdout but omitted the availability flag on exit 2.
-	result.ModuleGraphAvailable = false
+	findRun(s.frontends[frontendID], op.Id).ModuleGraphAvailable = false
 	if err := s.save(); err != nil {
 		t.Fatal(err)
+	}
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]*pb.Frontend
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if persisted := findRun(saved[frontendID], op.Id); persisted.GetState() != failed || persisted.GetModuleGraphAvailable() {
+		t.Fatalf("invalid recovery fixture: %v", persisted)
+	}
+	if data, err := os.ReadFile(s.runOutputPath(op.Id, moduleGraphJSON, false)); err != nil || string(data) != graph {
+		t.Fatalf("invalid retained stdout fixture: %q (%v)", data, err)
 	}
 	reopened, err := Open(s.path, agentKey, controlKey)
 	if err != nil {

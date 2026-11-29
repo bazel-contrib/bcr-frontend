@@ -447,16 +447,12 @@ class CommandProfile extends Component {
 			}
 			this.tracks_.push(track);
 			if (track.counter) continue;
-			const longest = track.events
-				.filter((event) => event.end > event.start)
-				.sort((a, b) => b.end - b.start - (a.end - a.start))
-				.slice(0, 25);
-			for (const event of longest) this.longest_.push({ track, event });
+			for (const event of track.events)
+				if (event.end > event.start) this.longest_.push({ track, event });
 		}
 		this.longest_.sort(
 			(a, b) => b.event.end - b.event.start - (a.event.end - a.event.start),
 		);
-		this.longest_.length = Math.min(this.longest_.length, 25);
 		this.pickerKey_ = "";
 		this.updatePicker_();
 		this.selected_ = null;
@@ -471,19 +467,22 @@ class CommandProfile extends Component {
 	/** @private */
 	updatePicker_() {
 		const cutoff = this.cutoff_();
-		const key =
-			"entries:" +
-			this.longest_
-				.map(({ event }) => (event.end <= cutoff ? "1" : "0"))
-				.join("");
+		/** @type {!Array<number>} */ const visible = [];
+		for (let index = 0; index < this.longest_.length; index++) {
+			const { event } = this.longest_[index];
+			if (event.end > cutoff) continue;
+			visible.push(index);
+			if (visible.length === 25) break;
+		}
+		const key = "entries:" + visible.join(",");
 		if (key === this.pickerKey_) return;
 		this.pickerKey_ = key;
 		const picker = /** @type {!HTMLSelectElement} */ (this.field_("events"));
 		picker.replaceChildren(
 			createDom("option", { "value": "" }, "Select an event"),
 		);
-		this.longest_.forEach(({ event }, index) => {
-			if (event.end > cutoff) return;
+		visible.forEach((index) => {
+			const { event } = this.longest_[index];
 			picker.add(
 				/** @type {!HTMLOptionElement} */ (
 					createDom(

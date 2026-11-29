@@ -36,6 +36,14 @@ func (s *Service) recordQueryResult(op, result *pb.Operation) {
 
 func (s *Service) writeQueryResult(id string, data []byte) error {
 	path := s.queryResultPath(id)
+	var previous int64
+	if info, err := os.Stat(path); err == nil {
+		previous = info.Size()
+	}
+	delta := int64(len(data)) - previous
+	if delta > 0 && delta > maxRetainedOutputBytes-s.runOutputBytes {
+		return errors.New("Bazel Frontend command output exceeded the storage limit")
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -49,7 +57,11 @@ func (s *Service) writeQueryResult(id string, data []byte) error {
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	s.runOutputBytes += delta
+	return nil
 }
 
 func (s *Service) serveStructuredOutput(format pb.OutputFormat, contentType string) http.HandlerFunc {

@@ -41,6 +41,24 @@ let UntimedRun;
 
 /** @typedef {{at: number, duration: ?number, mnemonic: string, label: string, output: string, status: string, estimated: boolean, color: string}} */
 let SpiralTick;
+/**
+ * @param {!Array<!SpiralTick>} ticks
+ * @param {number} at
+ * @param {boolean=} after
+ * @return {number}
+ */
+function spiralTickIndex(ticks, at, after = false) {
+	let start = 0;
+	let end = ticks.length;
+	while (start < end) {
+		const middle = (start + end) >>> 1;
+		const time = ticks[middle].at;
+		if (time < at || (after && time === at)) start = middle + 1;
+		else end = middle;
+	}
+	return start;
+}
+
 /** @typedef {{tick: !SpiralTick, x: number, y: number, dx: number, dy: number}} */
 let SpiralMark;
 
@@ -784,6 +802,7 @@ class InvocationActionMap {
 			this.full_ = full;
 			const changedView = this.view_ !== view;
 			this.view_ = view;
+			this.replayIndex_ = -1;
 			this.canvas_.setAttribute(
 				"aria-label",
 				this.hasSpiral()
@@ -879,7 +898,48 @@ class InvocationActionMap {
 			this.timeline_.push(segment);
 			timedByIndex.set(index, segment);
 		});
-		this.timeline_.sort((a, b) => a.start - b.start || a.end - b.end);
+		// Rank only zero-duration actions that share a timestamp. For other
+		// compatible producer/consumer pairs, ordering by start and end suffices.
+		/** @type {!Map<number, number>} */ const ranks = new Map();
+		/** @type {!Map<number, !Array<number>>} */ const followers = new Map();
+		/** @type {!Map<number, number>} */ const indegree = new Map();
+		/** @type {!Array<number>} */ const ready = [];
+		for (const segment of this.timeline_) {
+			if (segment.start !== segment.end) continue;
+			let parents = 0;
+			for (const input of segment.action.inputs) {
+				const producer = timedByIndex.get(input);
+				if (
+					!producer ||
+					producer.start !== segment.start ||
+					producer.end !== segment.end
+				)
+					continue;
+				if (!followers.has(input)) followers.set(input, []);
+				followers.get(input).push(segment.nodeIndex);
+				parents++;
+			}
+			indegree.set(segment.nodeIndex, parents);
+			if (!parents) ready.push(segment.nodeIndex);
+		}
+		for (let index = 0; index < ready.length; index++) {
+			const node = ready[index];
+			for (const child of followers.get(node) || []) {
+				ranks.set(
+					child,
+					Math.max(ranks.get(child) || 0, (ranks.get(node) || 0) + 1),
+				);
+				const left = indegree.get(child) - 1;
+				indegree.set(child, left);
+				if (!left) ready.push(child);
+			}
+		}
+		this.timeline_.sort(
+			(a, b) =>
+				a.start - b.start ||
+				a.end - b.end ||
+				(ranks.get(a.nodeIndex) || 0) - (ranks.get(b.nodeIndex) || 0),
+		);
 		this.timeline_.forEach((segment, i) => {
 			segment.index = i;
 			for (const index of segment.action.inputs) {
@@ -1028,9 +1088,21 @@ class InvocationActionMap {
 
 		this.drawSpiralTimeTicks_(ctx, elapsed, scale, width, height, foreground);
 
+		// Discard ticks outside the largest radius that can intersect the canvas.
+		const radiusLimit = Math.hypot(
+			width / 2 + Math.abs(this.panX_) + 28,
+			height / 2 + Math.abs(this.panY_) + 28,
+		);
+		const ticks = this.spiralTicks_;
+		const first = spiralTickIndex(
+			ticks,
+			now - Math.max(0, radiusLimit - SPIRAL_INSET) / scale,
+		);
+		const end = spiralTickIndex(ticks, now, true);
+		const step = Math.max(1, Math.ceil((end - first) / 3000));
 		// The outward normal makes each mark cross the spiral like a clock tick.
-		for (const tick of this.spiralTicks_) {
-			if (tick.at > now) break;
+		for (let index = first; index < end; index += step) {
+			const tick = ticks[index];
 			const radius = SPIRAL_INSET + (now - tick.at) * scale;
 			const angle = Math.log(radius / SPIRAL_INSET) / SPIRAL_PITCH;
 			const x = Math.sin(angle) * radius;
@@ -1911,6 +1983,51 @@ class InvocationActionMap {
 			nearest = id;
 		});
 		return nearest;
+	}
+
+	/** @param {!KeyboardEvent} event */
+	selectFromKeyboard(event) {
+		const step =
+			event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+		if ((!step && event.key !== "Escape") || this.hasSpiral()) return;
+		if (this.hasTimeline()) {
+			const current = this.timeline_.findIndex(
+				(segment) => segment.action === this.selectedAction_,
+			);
+			const candidate =
+				step && this.timeline_.length
+					? this.timeline_[
+							current < 0
+								? step > 0
+									? 0
+									: this.timeline_.length - 1
+								: (current + step + this.timeline_.length) %
+									this.timeline_.length
+						].action
+					: null;
+			this.selectedAction_ = candidate;
+			this.alignPath_(true);
+		} else {
+			/** @type {!Array<number>} */ const ids = [];
+			for (const id of this.marks_.keys()) if (id >= 0) ids.push(id);
+			const current =
+				this.remainingSelection_ === null
+					? -1
+					: ids.indexOf(this.remainingSelection_);
+			this.remainingSelection_ =
+				step && ids.length
+					? ids[
+							current < 0
+								? step > 0
+									? 0
+									: ids.length - 1
+								: (current + step + ids.length) % ids.length
+						]
+					: null;
+			this.renderRemainingPath_();
+			this.paint();
+		}
+		event.preventDefault();
 	}
 
 	/** @param {!PointerEvent=} event */

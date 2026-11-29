@@ -385,7 +385,9 @@ pub async fn execute(
         let tree = action
             .input_root_digest
             .context("missing input tree digest")?;
-        let temp = tempfile::tempdir()?;
+        let temp = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()?;
         let root = fs::canonicalize(temp.path()).await?;
         stage(blobs, &root, PathBuf::new(), tree, 0).await?;
         Ok((temp, root, command))

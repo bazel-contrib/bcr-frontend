@@ -1,7 +1,7 @@
 import { maxCacheBytes } from "./blob-cache.js";
 import { runAction } from "./runner.js";
 import {
-  BrowserWorker, defaultInputLimitMiB, SchedulerRequestError, schedulerError, schedulerFetch,
+  BrowserWorker, defaultInputLimitMiB, SchedulerRequestError, schedulerError, schedulerFetch, schedulerJSON,
   type WorkerOptions, type WorkerStats,
 } from "./worker.js";
 
@@ -49,18 +49,19 @@ async function enroll(params: URLSearchParams, signal: AbortSignal) {
     cache: "no-store", redirect: "error", credentials: "omit",
   });
   if (!response.ok) throw schedulerError("Enrollment failed", response.status);
-  const result = await response.json() as { workerId: string; token: string };
+  const result = await schedulerJSON<{ workerId: string; token: string }>(response);
   return { origin, ...result };
 }
 
-export async function mountRemoteWorker(root: HTMLElement): Promise<void> {
+export async function mountRemoteWorker(root: HTMLElement, lifetime?: AbortSignal): Promise<void> {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const initialInvite = fragment.has("invite") ? fragment : undefined;
   if (initialInvite) history.replaceState(null, "", location.pathname + location.search);
-  const response = await fetch(new URL("../worker-panel.html", import.meta.url));
+  const response = await fetch(new URL("../worker-panel.html", import.meta.url), { signal: lifetime });
   if (!response.ok) throw new Error("Could not load the Browser Tab Worker panel");
   const template = document.createElement("template");
   template.innerHTML = await response.text();
+  lifetime?.throwIfAborted();
   root.replaceChildren(template.content);
   const field = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-worker="${name}"]`)!;
   const testButton = field<HTMLButtonElement>("test");
@@ -291,6 +292,11 @@ export async function mountRemoteWorker(root: HTMLElement): Promise<void> {
   };
 
   stopButton.onclick = () => onStop?.();
+  lifetime?.addEventListener("abort", () => {
+    onStop?.();
+    clearInterval(clock);
+    cancelAnimationFrame(pendingRender);
+  }, { once: true });
 
   finish();
   if (preferences.autoJoin && initialInvite?.get("invite") && initialInvite.get("pool") && initialInvite.get("origin")) {

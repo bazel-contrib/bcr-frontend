@@ -12,7 +12,7 @@ use iroh::{
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::Semaphore,
     time::timeout,
@@ -184,6 +184,30 @@ async fn read_token(receive: &mut RecvStream, size: usize) -> Result<Vec<u8>> {
     Ok(credential)
 }
 
+pub async fn connect_worker_listener(backend: SocketAddr) -> Result<TcpStream> {
+    let mut stream = TcpStream::connect(backend).await?;
+    stream
+        .write_all(
+            format!("GET /internal/iroh-worker-listener HTTP/1.1\r\nHost: {backend}\r\n\r\n")
+                .as_bytes(),
+        )
+        .await?;
+    let mut response = Vec::new();
+    while !response.ends_with(b"\r\n\r\n") {
+        ensure!(response.len() < 4096, "invalid worker listener response");
+        response.push(stream.read_u8().await?);
+    }
+    let response = std::str::from_utf8(&response)?;
+    ensure!(
+        response.starts_with("HTTP/1.1 204 ")
+            && response
+                .lines()
+                .any(|line| line.eq_ignore_ascii_case("X-BCR-Worker-Listener: 1")),
+        "configure the gateway with the dedicated --remote_execution_http_listen address"
+    );
+    Ok(stream)
+}
+
 pub async fn serve_connection(
     connection: Connection,
     backend: SocketAddr,
@@ -192,53 +216,60 @@ pub async fn serve_connection(
     limit: Arc<Semaphore>,
 ) {
     let peer = connection.remote_id();
-    while let Ok((mut send, mut receive)) = connection.accept_bi().await {
-        let Ok(permit) = limit.clone().try_acquire_owned() else {
+    // The worker opens one Iroh connection per TCP socket or enrollment.
+    // Bound the entire connection so invalid streams cannot hold a permit.
+    let Ok(Ok((mut send, mut receive))) =
+        timeout(Duration::from_secs(5), connection.accept_bi()).await
+    else {
+        connection.close(1u32.into(), b"worker stream required");
+        return;
+    };
+    let Ok(_permit) = limit.try_acquire_owned() else {
+        let _ = send.reset(1u32.into());
+        return;
+    };
+    let upstream = timeout(Duration::from_secs(5), async {
+        let mut size = [0; 2];
+        receive.read_exact(&mut size).await?;
+        let size = u16::from_be_bytes(size) as usize;
+        if size == 0 {
+            let mut size = [0; 2];
+            receive.read_exact(&mut size).await?;
+            let credential = read_token(&mut receive, u16::from_be_bytes(size) as usize).await?;
+            let pool = tokens
+                .iter()
+                .find_map(|entry| {
+                    entry
+                        .pool
+                        .as_ref()
+                        .filter(|_| bool::from(entry.token.as_bytes().ct_eq(&credential)))
+                })
+                .context("invalid Iroh pool enrollment credential")?;
+            let claim = format!("{CREDENTIAL_PREFIX}:{pool}:{peer}");
+            let signature = URL_SAFE_NO_PAD.encode(gateway_key.sign(claim.as_bytes()).to_bytes());
+            send.write_all(format!("{claim}:{signature}").as_bytes())
+                .await?;
+            send.finish()?;
+            return Ok::<_, anyhow::Error>(None);
+        }
+        let credential = read_token(&mut receive, size).await?;
+        let mut authorized = subtle::Choice::from(0);
+        for token in tokens.iter() {
+            authorized |= token.token.as_bytes().ct_eq(&credential);
+        }
+        ensure!(bool::from(authorized), "invalid Iroh worker credential");
+        Ok(Some(connect_worker_listener(backend).await?))
+    })
+    .await;
+    match upstream {
+        Ok(Ok(Some(tcp))) => {
+            let _ = timeout(Duration::from_secs(600), relay(tcp, send, receive)).await;
+        }
+        Ok(Ok(None)) => {
+            let _ = timeout(Duration::from_secs(5), send.stopped()).await;
+        }
+        _ => {
             let _ = send.reset(1u32.into());
-            continue;
-        };
-        let tokens = tokens.clone();
-        let gateway_key = gateway_key.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let upstream = timeout(Duration::from_secs(5), async {
-                let mut size = [0; 2];
-                receive.read_exact(&mut size).await?;
-                let size = u16::from_be_bytes(size) as usize;
-                if size == 0 {
-                    let mut size = [0; 2];
-                    receive.read_exact(&mut size).await?;
-                    let credential =
-                        read_token(&mut receive, u16::from_be_bytes(size) as usize).await?;
-                    let pool = tokens
-                        .iter()
-                        .find_map(|entry| {
-                            entry
-                                .pool
-                                .as_ref()
-                                .filter(|_| bool::from(entry.token.as_bytes().ct_eq(&credential)))
-                        })
-                        .context("invalid Iroh pool enrollment credential")?;
-                    let claim = format!("{CREDENTIAL_PREFIX}:{pool}:{peer}");
-                    let signature =
-                        URL_SAFE_NO_PAD.encode(gateway_key.sign(claim.as_bytes()).to_bytes());
-                    send.write_all(format!("{claim}:{signature}").as_bytes())
-                        .await?;
-                    send.finish()?;
-                    return Ok::<_, anyhow::Error>(None);
-                }
-                let credential = read_token(&mut receive, size).await?;
-                let mut authorized = subtle::Choice::from(0);
-                for token in tokens.iter() {
-                    authorized |= token.token.as_bytes().ct_eq(&credential);
-                }
-                ensure!(bool::from(authorized), "invalid Iroh worker credential");
-                Ok(Some(TcpStream::connect(backend).await?))
-            })
-            .await;
-            if let Ok(Ok(Some(tcp))) = upstream {
-                let _ = timeout(Duration::from_secs(600), relay(tcp, send, receive)).await;
-            }
-        });
+        }
     }
 }

@@ -112,6 +112,13 @@ class RemoteWorkerComponent extends Component {
 	constructor(helper) {
 		super(helper);
 		this.loaded_ = false;
+		this.mountLifetime_ = new AbortController();
+	}
+
+	/** @override */
+	disposeInternal() {
+		this.mountLifetime_.abort();
+		super.disposeInternal();
 	}
 
 	/** @override */
@@ -136,11 +143,14 @@ class RemoteWorkerComponent extends Component {
 		script.src = "/browser-worker/dist/page.js";
 		script.onload = () => {
 			script.remove();
-			const mount = /** @type {?function(!HTMLElement):!Promise<void>} */ (
-				window["bcrMountRemoteWorker"]
-			);
+			if (this.mountLifetime_.signal.aborted) return;
+			const mount =
+				/** @type {?function(!HTMLElement, !AbortSignal):!Promise<void>} */ (
+					window["bcrMountRemoteWorker"]
+				);
 			if (mount) {
-				mount(mountPoint).catch(() => {
+				mount(mountPoint, this.mountLifetime_.signal).catch(() => {
+					if (this.mountLifetime_.signal.aborted) return;
 					mountPoint.textContent =
 						"Could not start the Browser Tab Worker panel.";
 				});

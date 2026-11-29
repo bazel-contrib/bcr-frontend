@@ -50,9 +50,8 @@ func getPool(ctx context.Context, db queryer, id string) (*pb.Pool, error) {
 	var oldest sql.NullInt64
 	err = db.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE state = ?),
 		COUNT(*) FILTER (WHERE state = ?), COUNT(*) FILTER (WHERE state = ?),
-		MIN(enqueued) FILTER (WHERE state = ?) FROM operations WHERE pool = ?`,
-		op, pb.OperationState_OPERATION_STATE_RUNNING, pb.OperationState_OPERATION_STATE_LEASED,
-		op, id).Scan(&pool.QueuedOperations, &pool.RunningOperations, &pool.LeasedOperations, &oldest)
+		MIN(enqueued) FILTER (WHERE state = ?) FROM operations WHERE pool = ? AND state IN (?, ?, ?)`,
+		op, running, leased, op, id, op, running, leased).Scan(&pool.QueuedOperations, &pool.RunningOperations, &pool.LeasedOperations, &oldest)
 	if oldest.Valid {
 		pool.OldestQueuedAt = timestamp(oldest.Int64)
 	}
@@ -246,20 +245,27 @@ func (s *Scheduler) watchActivity(ctx context.Context, req *pb.WatchActivityRequ
 	if !validID.MatchString(req.PoolId) || (req.WorkerId != "" && !validID.MatchString(req.WorkerId)) {
 		return status.Error(codes.InvalidArgument, "invalid pool or worker ID")
 	}
-	latest, err := activitySequence(ctx, s.db)
-	if err != nil {
-		return err
-	}
-	var oldest uint64
-	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MIN(sequence), 0) FROM activity").Scan(&oldest); err != nil {
-		return err
-	}
-	if req.AfterSequence > latest || (oldest > 0 && req.AfterSequence < oldest-1) {
-		return status.Error(codes.OutOfRange, "refresh the execution snapshot")
-	}
 	cursor := req.AfterSequence
 	for {
-		events, err := readEvents(ctx, s.db, req.PoolId, req.WorkerId, cursor)
+		var events []*pb.ActivityEvent
+		err := s.transaction(ctx, func(tx *sql.Tx) error {
+			latest, err := activitySequence(ctx, tx)
+			if err != nil {
+				return err
+			}
+			var oldest uint64
+			if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MIN(sequence), 0) FROM activity").Scan(&oldest); err != nil {
+				return err
+			}
+			if cursor > latest || (oldest > 0 && cursor < oldest-1) {
+				return status.Error(codes.OutOfRange, "refresh the execution snapshot")
+			}
+			events, err = readEvents(ctx, tx, req.PoolId, req.WorkerId, cursor)
+			if err == nil && len(events) < activityBatchSize {
+				cursor = latest
+			}
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -267,7 +273,9 @@ func (s *Scheduler) watchActivity(ctx context.Context, req *pb.WatchActivityRequ
 			if err := send(record); err != nil {
 				return err
 			}
-			cursor = record.Sequence
+		}
+		if len(events) == activityBatchSize {
+			cursor = events[len(events)-1].Sequence
 		}
 		if len(events) == 0 {
 			if err := pause(ctx, pollInterval); err != nil {

@@ -19,9 +19,11 @@ import (
 )
 
 const (
-	rawOutput       = pb.OutputFormat_OUTPUT_FORMAT_RAW
-	queryProto      = pb.OutputFormat_OUTPUT_FORMAT_QUERY_PROTO
-	moduleGraphJSON = pb.OutputFormat_OUTPUT_FORMAT_MODULE_GRAPH_JSON
+	rawOutput              = pb.OutputFormat_OUTPUT_FORMAT_RAW
+	queryProto             = pb.OutputFormat_OUTPUT_FORMAT_QUERY_PROTO
+	moduleGraphJSON        = pb.OutputFormat_OUTPUT_FORMAT_MODULE_GRAPH_JSON
+	maxOutputFileBytes     = 64 << 20
+	maxRetainedOutputBytes = 2 << 30
 )
 
 func (s *Service) runOutputPath(id string, format pb.OutputFormat, stderr bool) string {
@@ -35,10 +37,35 @@ func (s *Service) runOutputPath(id string, format pb.OutputFormat, stderr bool) 
 	return filepath.Join(s.path+".output", id+suffix)
 }
 
+func retainedOutputBytes(dir string) (int64, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return 0, err
+		}
+		total += info.Size()
+	}
+	return total, nil
+}
+
 func (s *Service) removeRunOutput(id string) {
-	_ = os.Remove(s.queryResultPath(id))
-	_ = os.Remove(s.runOutputPath(id, rawOutput, false))
-	_ = os.Remove(s.runOutputPath(id, rawOutput, true))
+	for _, path := range []string{s.queryResultPath(id), s.runOutputPath(id, rawOutput, false), s.runOutputPath(id, rawOutput, true)} {
+		info, err := os.Stat(path)
+		if err == nil && os.Remove(path) == nil {
+			s.runOutputBytes -= info.Size()
+		}
+	}
 }
 
 func (s *Service) hasModuleGraphOutput(id string) bool {
@@ -111,14 +138,16 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 		if op.State == cancelling {
 			outcome = cancelled
 		}
-		op.ExitCode = frame.ExitCode
+		if outcome != cancelled {
+			op.ExitCode = frame.ExitCode
+		}
 		if op.StdoutFormat == queryProto && outcome != cancelled {
 			path := s.queryResultPath(op.Id)
 			if _, err := os.Stat(path); err == nil {
 				op.QueryResultAvailable = true
 			} else if errors.Is(err, os.ErrNotExist) && outcome == succeeded {
 				if err := s.writeQueryResult(op.Id, nil); err != nil {
-					return nil, status.Errorf(codes.Internal, "save empty query result: %v", err)
+					return nil, status.Errorf(codes.Unavailable, "save empty query result: %v", err)
 				}
 				op.QueryResultAvailable = true
 			}
@@ -134,9 +163,12 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 		if stderr {
 			data = frame.StandardError
 		}
-		appended, err := appendRunChunk(s.runOutputPath(op.Id, op.StdoutFormat, stderr), req.Offset, data)
+		appended, err := appendRunChunk(s.runOutputPath(op.Id, op.StdoutFormat, stderr), req.Offset, data, maxRetainedOutputBytes-s.runOutputBytes)
 		if err != nil {
 			return nil, err
+		}
+		if appended {
+			s.runOutputBytes += int64(len(data))
 		}
 		if appended && (stderr || op.StdoutFormat == rawOutput) {
 			tail := append(s.runTails[op.Id], data...)
@@ -153,7 +185,7 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 	}
 	if frame.Finished || current.StdoutFormat == 0 {
 		if err := s.commit(next); err != nil {
-			return nil, err
+			return nil, status.Errorf(codes.Unavailable, "persist command state: %s", status.Convert(err).Message())
 		}
 	} else {
 		s.frontends[id] = next
@@ -164,11 +196,20 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 	return reply, nil
 }
 
-func appendRunChunk(path string, offset uint64, data []byte) (bool, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return false, status.Errorf(codes.Internal, "open command output directory: %v", err)
+func appendRunChunk(path string, offset uint64, data []byte, remaining int64) (bool, error) {
+	file, err := os.OpenFile(path, os.O_RDWR, 0600)
+	if errors.Is(err, os.ErrNotExist) {
+		if offset != 0 {
+			return false, status.Error(codes.OutOfRange, "unexpected command output byte offset")
+		}
+		if int64(len(data)) > remaining || len(data) > maxOutputFileBytes {
+			return false, status.Error(codes.ResourceExhausted, "Bazel Frontend command output exceeded the storage limit")
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return false, status.Errorf(codes.Internal, "open command output directory: %v", err)
+		}
+		file, err = os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return false, status.Errorf(codes.Internal, "open command output: %v", err)
 	}
@@ -186,6 +227,9 @@ func appendRunChunk(path string, offset uint64, data []byte) (bool, error) {
 	}
 	if offset != size {
 		return false, status.Error(codes.OutOfRange, "unexpected command output byte offset")
+	}
+	if int64(len(data)) > remaining || size+uint64(len(data)) > maxOutputFileBytes {
+		return false, status.Error(codes.ResourceExhausted, "Bazel Frontend command output exceeded the storage limit")
 	}
 	if _, err := file.WriteAt(data, int64(offset)); err != nil {
 		_ = file.Truncate(int64(size))
@@ -205,9 +249,18 @@ func (s *Service) Run(req *pb.RunRequest, stream pb.BazelFrontendService_RunServ
 	if req.GetCommand().GetTerminal() {
 		defer func() {
 			// Cancel even if the caller disconnected before it received the operation ID.
-			_, _ = s.CancelCommand(context.WithoutCancel(ctx), &pb.CancelCommandRequest{
-				FrontendId: req.GetFrontendId(), OperationId: op.Id,
-			})
+			cancelCtx := context.WithoutCancel(ctx)
+			cancel := &pb.CancelCommandRequest{FrontendId: req.GetFrontendId(), OperationId: op.Id}
+			if _, err := s.CancelCommand(cancelCtx, cancel); status.Code(err) == codes.Internal {
+				go func() {
+					for {
+						time.Sleep(time.Second)
+						if _, err := s.CancelCommand(cancelCtx, cancel); status.Code(err) != codes.Internal {
+							return
+						}
+					}
+				}()
+			}
 		}()
 	}
 	if err := stream.Send(&pb.RunResponse{CommandId: op.Id, State: op.State}); err != nil {
@@ -265,6 +318,9 @@ func (s *Service) followRun(ctx context.Context, frontendID, commandID string, s
 				Finished: true, State: op.State, ExitCode: op.ExitCode,
 			}
 			// A pre-streaming agent only supplied a combined console tail.
+			if op.QueryResultError != "" {
+				response.StandardError = []byte(op.QueryResultError + "\n")
+			}
 			if op.StdoutFormat == 0 {
 				response.StandardError = []byte(op.OutputTail)
 			}

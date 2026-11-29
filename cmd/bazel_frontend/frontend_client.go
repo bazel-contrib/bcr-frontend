@@ -96,14 +96,15 @@ func streamFrontendCommand(ctx context.Context, client pb.BazelFrontendServiceCl
 		if !frame.Finished {
 			continue
 		}
+		if frame.State == pb.OperationState_OPERATION_STATE_CANCELLED {
+			return 130, nil
+		}
 		if frame.ExitCode != nil {
 			return int(frame.GetExitCode()), nil
 		}
 		switch frame.State {
 		case pb.OperationState_OPERATION_STATE_SUCCEEDED:
 			return 0, nil
-		case pb.OperationState_OPERATION_STATE_CANCELLED:
-			return 130, nil
 		case pb.OperationState_OPERATION_STATE_INTERRUPTED:
 			return 1, errors.New("the persistent frontend disconnected before the command finished")
 		default:

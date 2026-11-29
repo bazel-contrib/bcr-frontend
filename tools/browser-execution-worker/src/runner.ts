@@ -1,6 +1,6 @@
 import type { GuestAction, GuestMemory, GuestProgress, GuestResult } from "./guest.js";
 
-export function runAction(action: GuestAction, signal: AbortSignal, distro?: string, progress?: (progress: GuestProgress) => void, memory?: (sample: GuestMemory) => void): Promise<GuestResult> {
+export function runAction(action: GuestAction, signal: AbortSignal, distro?: string, progress?: (progress: GuestProgress) => void, memory?: (sample: GuestMemory) => void, executionTimeoutMs?: number): Promise<GuestResult> {
   signal.throwIfAborted();
   const worker = new Worker(new URL("./guest-worker.js", import.meta.url), { type: "module" });
   return new Promise<GuestResult>((resolve, reject) => {
@@ -13,7 +13,7 @@ export function runAction(action: GuestAction, signal: AbortSignal, distro?: str
       worker.terminate();
     }
     signal.addEventListener("abort", abort, { once: true });
-    worker.onmessage = (event: MessageEvent<{ result?: GuestResult; error?: string; progress?: GuestProgress; memory?: GuestMemory }>) => {
+    worker.onmessage = (event: MessageEvent<{ result?: GuestResult; error?: string; timedOut?: boolean; progress?: GuestProgress; memory?: GuestMemory }>) => {
       if (event.data.progress) {
         progress?.(event.data.progress);
         return;
@@ -24,6 +24,7 @@ export function runAction(action: GuestAction, signal: AbortSignal, distro?: str
       }
       finish();
       if (event.data.result) resolve(event.data.result);
+      else if (event.data.timedOut) reject(new DOMException(event.data.error, "TimeoutError"));
       else reject(new Error(event.data.error ?? "Guest worker stopped without a result"));
     };
     worker.onerror = event => {
@@ -31,7 +32,7 @@ export function runAction(action: GuestAction, signal: AbortSignal, distro?: str
       reject(new Error(event.message || "Guest worker failed to start"));
     };
     try {
-      worker.postMessage({ action, distro });
+      worker.postMessage({ action, distro, executionTimeoutMs });
     } catch (error) {
       finish();
       reject(error);

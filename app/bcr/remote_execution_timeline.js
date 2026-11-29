@@ -222,7 +222,12 @@ class PoolTimeline {
 					this.queued_--;
 				this.operations_.set(id, operation);
 			}
-			if (worker) this.workers_.set(String(worker["workerId"]), worker);
+			if (worker) {
+				const id = String(worker["workerId"]);
+				if (worker["state"] === "WORKER_STATE_OFFLINE")
+					this.workers_.delete(id);
+				else this.workers_.set(id, worker);
+			}
 			const pool = /** @type {?Record} */ (event["pool"] || null);
 			if (pool) this.queued_ = Number(pool["queuedOperations"] || 0);
 			if (operation || worker) steps++;
@@ -382,8 +387,9 @@ class PoolTimeline {
 				.filter((op) => op["workerId"] === id)
 				.slice(0, 4)
 				.reverse()) {
-				const elapsed =
-					timestamp(op["finishedAt"]) - timestamp(op["startedAt"]);
+				const start = timestamp(op["startedAt"]);
+				if (!start) continue;
+				const elapsed = timestamp(op["finishedAt"]) - start;
 				if (elapsed > 0)
 					track.append(
 						createDom(

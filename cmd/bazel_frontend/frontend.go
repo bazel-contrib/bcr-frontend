@@ -190,6 +190,7 @@ func runFrontend(args []string) error {
 		case info.Resources = <-resources:
 		default:
 		}
+		contactStarted := time.Now()
 		rpcCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		reply, err := client.Exchange(rpcCtx, req)
 		cancel()
@@ -198,7 +199,7 @@ func runFrontend(args []string) error {
 				fmt.Fprintln(os.Stderr, "frontend connection:", err)
 				lastError = err.Error()
 			}
-			if cancelRun != nil && time.Since(lastContact) > 14*time.Second {
+			if cancelRun != nil && time.Since(lastContact) > 12*time.Second {
 				cancelRun()
 			}
 		} else {
@@ -206,7 +207,7 @@ func runFrontend(args []string) error {
 				id := sha256.Sum256(key)
 				fmt.Fprintf(os.Stderr, "frontend connected for %s (BAZEL_FRONTEND_ID=%x)\n", workspace, id[:16])
 			}
-			lastContact, lastError = time.Now(), ""
+			lastContact, lastError = contactStarted, ""
 			req.Completed = nil
 			if cancelRun != nil && reply.CancelOperationId == req.ActiveOperationId {
 				cancelRun()

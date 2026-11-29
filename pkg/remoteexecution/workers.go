@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -447,6 +448,32 @@ func (s *Scheduler) CompleteLease(ctx context.Context, req *pb.CompleteLeaseRequ
 		return nil, err
 	}
 	fingerprint := sha256.Sum256(completion)
+	if result.GetActionResult() != nil {
+		if _, err := s.currentSession(ctx, s.db, req.SessionId, time.Now()); err != nil {
+			return nil, err
+		}
+		record, err := leaseForSession(ctx, s.db, req.LeaseId, req.SessionId)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Equal(record.completion, fingerprint[:]) {
+			return &pb.CompleteLeaseResponse{}, nil
+		}
+		if record.attempt.State != executing || record.deadline <= time.Now().UnixNano() {
+			return nil, status.Error(codes.FailedPrecondition, "lease is no longer current")
+		}
+		op, err := readOperation(ctx, s.db, record.attempt.OperationName)
+		if err != nil {
+			return nil, err
+		}
+		cacheCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = s.checkResultBlobs(cacheCtx, op.instance, result.ActionResult)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+	}
+	var publish *re.UpdateActionResultRequest
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		now := time.Now()
 		if _, err := s.currentSession(ctx, tx, req.SessionId, now); err != nil {
@@ -471,19 +498,10 @@ func (s *Scheduler) CompleteLease(ctx context.Context, req *pb.CompleteLeaseRequ
 			return endAttempt(ctx, tx, record, op, now, pb.AttemptState_ATTEMPT_STATE_FAILED)
 		}
 		response := &re.ExecuteResponse{Result: result.ActionResult, Status: result.ExecutionStatus}
-		cacheCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if result.ActionResult != nil {
-			if err := s.checkResultBlobs(cacheCtx, op.instance, result.ActionResult); err != nil {
-				return err
-			}
-		}
 		if op.cacheable && result.ExecutionStatus.Code == 0 && result.ActionResult.GetExitCode() == 0 {
-			if _, err := s.Backend.UpdateActionResult(cacheCtx, &re.UpdateActionResultRequest{
+			publish = &re.UpdateActionResultRequest{
 				InstanceName: op.instance, ActionDigest: op.summary.ActionDigest,
 				DigestFunction: op.summary.DigestFunction, ActionResult: result.ActionResult,
-			}); err != nil {
-				return err
 			}
 		}
 		record.attempt.State = pb.AttemptState_ATTEMPT_STATE_COMPLETED
@@ -502,6 +520,13 @@ func (s *Scheduler) CompleteLease(ctx context.Context, req *pb.CompleteLeaseRequ
 		}
 		return poolEvent(ctx, tx, record.attempt.PoolId)
 	})
+	if err == nil && publish != nil {
+		cacheCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if _, cacheErr := s.Backend.UpdateActionResult(cacheCtx, publish); cacheErr != nil {
+			log.Printf("could not cache remote execution result: %v", cacheErr)
+		}
+		cancel()
+	}
 	return &pb.CompleteLeaseResponse{}, err
 }
 

@@ -79,3 +79,6 @@ with the filesystem label `kwroot`.
 ```sh
 BCR_BROWSER_GUEST_IMAGE=/absolute/path/to/arm64.ext4 npm start
 ```
+
+Choose **Join pool** and dispatch a test action to exercise the custom image.
+The standalone self-test uses the SDK’s default image.

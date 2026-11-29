@@ -181,16 +181,25 @@ async fn session(
             }
         };
         if let Some(outcome) = outcome {
-            let _: CompleteLeaseResponse = scheduler
-                .rpc(
-                    "complete",
-                    &CompleteLeaseRequest {
-                        session_id: id.clone(),
-                        lease_id: offer.lease_id.clone(),
-                        outcome: Some(outcome),
-                    },
-                )
-                .await?;
+            let request = CompleteLeaseRequest {
+                session_id: id.clone(),
+                lease_id: offer.lease_id.clone(),
+                outcome: Some(outcome),
+            };
+            let complete = scheduler.rpc::<_, CompleteLeaseResponse>("complete", &request);
+            tokio::pin!(complete);
+            loop {
+                tokio::select! {
+                    result = &mut complete => { result?; break; }
+                    _ = shutdown.changed(), if !draining => {
+                        draining = true;
+                        if heartbeat(scheduler, &id, Some(&offer), true).await? { break; }
+                    }
+                    _ = tick.tick() => {
+                        if heartbeat(scheduler, &id, Some(&offer), draining).await? { break; }
+                    }
+                }
+            }
         }
     }
 }

@@ -738,6 +738,9 @@ class ExecutionLog extends Component {
 		this.pickerSlot_ = -1;
 		/** @private {!Array<!LogAction>} */
 		this.filtered_ = [];
+		/** @private @type {!Array<!LogAction>} */ this.replayFiltered_ = [];
+		/** @private */ this.replayFilterDirty_ = true;
+		/** @private */ this.filteredCount_ = 0;
 		/** @private */
 		this.page_ = 0;
 		/** @private {?Array<!ActionPair>} */
@@ -1050,6 +1053,7 @@ class ExecutionLog extends Component {
 		this.replayCount_ = -1;
 		this.completions_ = [];
 		this.completionByAction_.clear();
+		this.replayFilterDirty_ = true;
 		for (const action of log.actions) {
 			// Cached results can carry the original execution timestamp. Use
 			// only this invocation's BEP to place those entries in replay.
@@ -1264,24 +1268,51 @@ class ExecutionLog extends Component {
 			this.el_("outcome")
 		).value;
 		const query = slot.query.trim().toLowerCase();
-		this.filtered_ = log.actions.filter(
-			(action) =>
-				!slot.suppressed.has(action.mnemonic) &&
-				(!slot.outcome || action.outcome === slot.outcome) &&
-				(!query || action.search.includes(query)) &&
-				(this.replayAt_ === null ||
-					(this.completionByAction_.get(action) ?? Infinity) <= this.replayAt_),
-		);
+		/** @param {!LogAction} action */
+		const matches = (action) =>
+			!slot.suppressed.has(action.mnemonic) &&
+			(!slot.outcome || action.outcome === slot.outcome) &&
+			(!query || action.search.includes(query));
+		if (this.replayAt_ === null) {
+			this.filtered_ = log.actions.filter(matches);
+			this.filteredCount_ = this.filtered_.length;
+			this.replayFilterDirty_ = true;
+		} else {
+			/** @type {!Map<!LogAction, number>} */ const times =
+				this.completionByAction_;
+			if (this.replayFilterDirty_ || !preserveSelection) {
+				const filtered = log.actions.filter(matches);
+				this.replayFiltered_ = [];
+				for (let index = 0; index < filtered.length; index++) {
+					const action = filtered[index];
+					if (times.has(action)) this.replayFiltered_.push(action);
+				}
+				this.replayFiltered_.sort((a, b) => times.get(a) - times.get(b));
+				this.replayFilterDirty_ = false;
+			}
+			this.filtered_ = this.replayFiltered_;
+			let start = 0;
+			let end = this.filtered_.length;
+			while (start < end) {
+				const middle = (start + end) >>> 1;
+				if (times.get(this.filtered_[middle]) <= this.replayAt_)
+					start = middle + 1;
+				else end = middle;
+			}
+			this.filteredCount_ = start;
+		}
 		this.page_ = preserveSelection
 			? Math.min(
 					this.page_,
-					Math.max(0, Math.ceil(this.filtered_.length / PAGE_SIZE) - 1),
+					Math.max(0, Math.ceil(this.filteredCount_ / PAGE_SIZE) - 1),
 				)
 			: 0;
 		if (
 			!preserveSelection ||
 			!this.selected_ ||
-			!this.filtered_.includes(this.selected_)
+			(this.replayAt_ !== null &&
+				(this.completionByAction_.get(this.selected_) ?? Infinity) >
+					this.replayAt_)
 		)
 			this.select_(null);
 		this.renderRows_();
@@ -1301,7 +1332,7 @@ class ExecutionLog extends Component {
 	renderRows_() {
 		const rows = this.el_("rows");
 		dom.removeChildren(rows);
-		const total = this.filtered_.length;
+		const total = this.filteredCount_;
 		const start = this.page_ * PAGE_SIZE;
 		const end = Math.min(start + PAGE_SIZE, total);
 		for (let i = start; i < end; i++) {

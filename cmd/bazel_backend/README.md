@@ -330,6 +330,7 @@ bazel-bin/cmd/bazel_backend/bazel_backend_/bazel_backend \
   --remote_execution_grpc_listen=127.0.0.1:1971 \
   --remote_cache_grpc_listen=127.0.0.1:1972 --remote_cache_dir=cache \
   --bes_backend_grpc_listen=127.0.0.1:1973 --http_listen=127.0.0.1:1974 \
+  --remote_execution_http_listen=127.0.0.1:2976 \
   --http_allow_origin=http://localhost:8081
 ```
 
@@ -343,7 +344,7 @@ each pool the gateway serves.
 umask 077
 openssl rand -hex 32 > linux-enrollment-token
 bazel-bin/tools/remote-execution-worker/remote-execution-gateway \
-  --backend=127.0.0.1:1974 --relay="$IROH_RELAY" --key-file=gateway.key \
+  --backend=127.0.0.1:2976 --relay="$IROH_RELAY" --key-file=gateway.key \
   --ticket-dir=tickets --pool-token=linux=linux-enrollment-token
 ```
 
@@ -379,6 +380,7 @@ private.
 Direct Bazel at the gRPC listener and match the pool's instance and platform.
 
 ```sh
+EXECUTION_CLIENT_TOKEN="$(cat client-token)"
 bazel build //path:target \
   --remote_executor=grpc://127.0.0.1:1971 --remote_cache=grpc://127.0.0.1:1971 \
   --remote_instance_name=builds \
@@ -399,10 +401,9 @@ stops assigning new leases for that action. The client has 30 seconds to
 resume with `WaitExecution`. After that, the scheduler marks unfinished
 actions cancelled and revokes their worker leases.
 
-Build Events, Remote Execution observation, and the Iroh gateway backend
-can all share `--http_listen` (1974 here). The optional separate
-`--remote_execution_http_listen` is for deployments that want a distinct worker
-listener. `--remote_execution_grpc_listen` serves authenticated execution and
+Build Events and Remote Execution observation can share `--http_listen`
+(1974 here). The Iroh worker gateway requires the dedicated, worker-only
+`--remote_execution_http_listen` (2976 here). `--remote_execution_grpc_listen` serves authenticated execution and
 its cache. Its storage defaults to the SQLite path plus `.cache`. Set
 `--remote_execution_cache_dir` to keep using an existing execution cache.
 Cache-only clients continue to use `--remote_cache_grpc_listen` and its
@@ -579,6 +580,14 @@ connecting through a TLS proxy, set `BAZEL_FRONTEND_BACKEND=grpcs://host:443`.
 In **Tools settings → Bazel Frontend**, set the
 HTTP origin (for example `http://localhost:1974`) and the **control** token.
 Open **Tools → Bazel Frontend**, then select the registered workspace.
+
+The browser associates each token with the configured address. Re-enter a token
+saved by an earlier version or when changing the address.
+
+The backend stores up to 64 MiB per command output file, with a 2 GiB total limit
+for retained command output and query results. History retention removes the
+associated files. When registrations reach the limit, the backend retires the
+oldest offline registration to make room for a new one.
 Separate arguments with whitespace and quote values that contain spaces.
 The controller starts one command at a time per workspace.
 The agent assigns each command its Bazel invocation ID. It keeps stdout and

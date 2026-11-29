@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -369,6 +370,10 @@ func uploadCaptureFile(ctx context.Context, client *http.Client, base *url.URL, 
 	request.ContentLength = info.Size()
 	request.Header.Set("Content-Type", "application/octet-stream")
 	if token := os.Getenv("BCR_INVOKE_TOKEN"); token != "" {
+		ip := net.ParseIP(base.Hostname())
+		if base.Scheme != "https" && base.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return errors.New("BCR_INVOKE_TOKEN requires an HTTPS or loopback upload URL")
+		}
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	res, err := client.Do(request)

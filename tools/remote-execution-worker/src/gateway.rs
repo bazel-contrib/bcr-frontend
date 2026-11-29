@@ -25,7 +25,7 @@ use tunnel::{GatewayToken, Ticket};
 struct Options {
     #[arg(long)]
     relay: RelayUrl,
-    /// Loopback address from bazel_backend --http_listen or --remote_execution_http_listen.
+    /// Dedicated loopback address from bazel_backend --remote_execution_http_listen.
     #[arg(long)]
     backend: SocketAddr,
     #[arg(long)]
@@ -63,6 +63,12 @@ async fn main() -> Result<()> {
         options.backend.ip().is_loopback(),
         "use a loopback worker backend"
     );
+    timeout(
+        Duration::from_secs(5),
+        tunnel::connect_worker_listener(options.backend),
+    )
+    .await
+    .context("timed out checking the dedicated worker listener")??;
     let key = Arc::new(tunnel::identity(&options.key_file)?);
     let base = tunnel::gateway(&options.relay, key.as_ref().clone()).await?;
     timeout(Duration::from_secs(15), base.online())

@@ -233,15 +233,20 @@ impl ViewerApi {
             send.write_all(&status.to_be_bytes()).await?;
             loop {
                 tokio::select! {
-                    chunk = upstream.chunk() => match chunk? {
-                        Some(bytes) => {
+                    chunk = upstream.chunk() => match chunk {
+                        Ok(Some(bytes)) => {
                             if bytes.len() > remaining {
+                                let _ = send.reset(1u32.into());
                                 anyhow::bail!("invocation attachment exceeds the viewer limit");
                             }
                             remaining -= bytes.len();
                             send.write_all(&bytes).await?;
                         }
-                        None => break,
+                        Ok(None) => break,
+                        Err(error) => {
+                            let _ = send.reset(1u32.into());
+                            return Err(error.into());
+                        }
                     },
                     _ = send.stopped() => return Ok(()),
                 }

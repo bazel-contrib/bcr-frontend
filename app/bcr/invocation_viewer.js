@@ -806,6 +806,11 @@ class BuildEventViewerComponent extends Component {
 		handler.listen(canvas, "pointermove", (/** !events.BrowserEvent */ e) =>
 			map.move(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
 		);
+		handler.listen(canvas, "keydown", (/** !events.BrowserEvent */ event) =>
+			map.selectFromKeyboard(
+				/** @type {!KeyboardEvent} */ (event.getBrowserEvent()),
+			),
+		);
 		handler.listen(canvas, "pointerleave", () => map.clearHover());
 		handler.listen(canvas, ["pointercancel", "lostpointercapture"], () =>
 			map.end(),
@@ -913,7 +918,8 @@ class BuildEventViewerComponent extends Component {
 		const current = () => generation === this.loadGeneration_;
 		this.mapPending_ = true;
 		this.mapProbed_ = true;
-		this.mapAttempts_++;
+		if (this.progress_.finished || this.progress_.collectionEnded())
+			this.mapAttempts_++;
 		try {
 			if (!this.mapCapture_) {
 				const captureFile = await source.attachment(id, "capture");
@@ -1575,7 +1581,7 @@ class BuildEventViewerComponent extends Component {
 			payload ? payload.getOverallStatus() : 0,
 			ended ? "Summary unavailable" : "Awaiting summary",
 		);
-		badge.classList.add("mr-2");
+		badge.classList.add("mr-2", "bes-test-status");
 		const name = document.createElement("span");
 		name.className = "bes-test-target text-bold";
 		name.textContent = group.label || "Unnamed test";
@@ -1631,7 +1637,9 @@ class BuildEventViewerComponent extends Component {
 				attempt.getAttempt(),
 			].join(" / ");
 			ordinal.textContent = attemptLabel;
-			row.insertCell(-1).appendChild(testStatusLabel(result.getStatus()));
+			const badge = testStatusLabel(result.getStatus());
+			badge.classList.add("bes-test-status");
+			row.insertCell(-1).appendChild(badge);
 			const elapsed = result.getTestAttemptDuration();
 			const legacyMillis = Number(result.getTestAttemptDurationMillis());
 			row.insertCell(-1).textContent = elapsed
