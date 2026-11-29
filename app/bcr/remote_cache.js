@@ -214,15 +214,23 @@ class RemoteCacheComponent extends Component {
 	 */
 	renderSnapshot_(snapshot) {
 		this.snapshot_ = snapshot;
-		const selection = /** @type {!HTMLSelectElement} */ (this.field_("instance"));
-		const instances = /** @type {!Array<!Object<string, *>>} */ (snapshot["instances"] || []);
-		const names = /** @type {!Array<string>} */ (instances.map((instance) => String(instance["name"])));
+		const selection = /** @type {!HTMLSelectElement} */ (
+			this.field_("instance")
+		);
+		const instances = /** @type {!Array<!Object<string, *>>} */ (
+			snapshot["instances"] || []
+		);
+		const names = /** @type {!Array<string>} */ (
+			instances.map((instance) => String(instance["name"]))
+		);
 		const choices = JSON.stringify(names);
 		if (choices !== this.instanceChoices_) {
 			const previous = selection.value;
 			selection.options.length = 1;
 			for (const name of names) {
-				const option = /** @type {!HTMLOptionElement} */ (document.createElement("option"));
+				const option = /** @type {!HTMLOptionElement} */ (
+					document.createElement("option")
+				);
 				option.value = "instance:" + name;
 				option.textContent = name || "Default instance";
 				selection.add(option);
@@ -231,13 +239,20 @@ class RemoteCacheComponent extends Component {
 			if (selection.selectedIndex < 0) selection.selectedIndex = 0;
 			this.instanceChoices_ = choices;
 		}
-		if (this.started_ !== snapshot["startedAt"] || this.selectedInstance_ !== selection.value) {
+		if (
+			this.started_ !== snapshot["startedAt"] ||
+			this.selectedInstance_ !== selection.value
+		) {
 			this.previous_ = null;
 			this.rates_ = [];
 			this.started_ = String(snapshot["startedAt"]);
 			this.selectedInstance_ = selection.value;
 		}
-		const traffic = instances.find((instance) => "instance:" + String(instance["name"]) === selection.value) || snapshot;
+		const traffic =
+			instances.find(
+				(instance) =>
+					"instance:" + String(instance["name"]) === selection.value,
+			) || snapshot;
 		const sample = {
 			at: Date.parse(String(snapshot["sampledAt"])) / 1000,
 			uploaded: Number(traffic["uploadedBytes"]),

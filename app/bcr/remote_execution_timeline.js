@@ -33,7 +33,9 @@ function timestamp(value) {
  */
 function duration(seconds) {
 	const whole = Math.max(0, Math.floor(seconds));
-	return whole < 60 ? whole + "s" : Math.floor(whole / 60) + "m " + (whole % 60) + "s";
+	return whole < 60
+		? whole + "s"
+		: Math.floor(whole / 60) + "m " + (whole % 60) + "s";
 }
 
 /**
@@ -45,16 +47,21 @@ function duration(seconds) {
  */
 function operationState(operation) {
 	switch (operation["state"]) {
-		case QUEUED: return "Queued";
-		case LEASED: return "Leased";
-		case RUNNING: return "Running";
+		case QUEUED:
+			return "Queued";
+		case LEASED:
+			return "Leased";
+		case RUNNING:
+			return "Running";
 		case COMPLETED:
 			if (operation["cachedResult"]) return "Cache hit";
 			if (operation["executionCode"] === "CANCELLED") return "Cancelled";
-			return operation["executionCode"] === "OK" && !Number(operation["exitCode"])
+			return operation["executionCode"] === "OK" &&
+				!Number(operation["exitCode"])
 				? "Succeeded"
 				: "Failed";
-		default: return "Pending";
+		default:
+			return "Pending";
 	}
 }
 
@@ -84,7 +91,10 @@ class PoolTimeline {
 		this.operationURL_ = operationURL;
 		this.workerURL_ = workerURL;
 		this.content_ = createDom("div", "rex-timeline-lanes");
-		this.flights_ = createDom("div", {"class": "rex-timeline-flights", "aria-hidden": "true"});
+		this.flights_ = createDom("div", {
+			"class": "rex-timeline-flights",
+			"aria-hidden": "true",
+		});
 		this.status_ = createDom("p", "text-small color-fg-muted mb-3");
 		host.append(
 			createDom("h2", "h4 mb-1", "Live scheduling"),
@@ -140,25 +150,38 @@ class PoolTimeline {
 		let cursor = "";
 		while (!signal.aborted) {
 			try {
-				const packet = await this.read_(path + (cursor ? "?after=" + cursor : ""), signal);
+				const packet = await this.read_(
+					path + (cursor ? "?after=" + cursor : ""),
+					signal,
+				);
 				if (signal.aborted) return;
 				cursor = String(packet["cursor"]);
 				this.status_.textContent = "Live";
 				if (packet["snapshot"]) {
 					this.workers_.clear();
 					this.operations_.clear();
-					for (const worker of /** @type {!Array<!Record>} */ (packet["workers"] || []))
+					for (const worker of /** @type {!Array<!Record>} */ (
+						packet["workers"] || []
+					))
 						this.workers_.set(String(worker["workerId"]), worker);
-					for (const operation of /** @type {!Array<!Record>} */ (packet["operations"] || []))
+					for (const operation of /** @type {!Array<!Record>} */ (
+						packet["operations"] || []
+					))
 						this.operations_.set(String(operation["operationName"]), operation);
 					const counts = /** @type {!Record} */ (packet["pool"]);
 					this.queued_ = Number(counts["queuedOperations"] || 0);
 					this.render_(false);
 				} else {
-					await this.play_(/** @type {!Array<!Record>} */ (packet["events"] || []), signal);
+					await this.play_(
+						/** @type {!Array<!Record>} */ (packet["events"] || []),
+						signal,
+					);
 					if (this.queued_ > 0) {
-						const operations = /** @type {!Array<!Record>} */ (Array.from(this.operations_.values()));
-						if (!operations.some((operation) => operation["state"] === QUEUED)) cursor = "";
+						const operations = /** @type {!Array<!Record>} */ (
+							Array.from(this.operations_.values())
+						);
+						if (!operations.some((operation) => operation["state"] === QUEUED))
+							cursor = "";
 					}
 				}
 			} catch (/** @type {*} */ error) {
@@ -175,10 +198,14 @@ class PoolTimeline {
 	 * @param {!AbortSignal} signal
 	 */
 	async play_(events, signal) {
-		const updates = events.filter((event) => event["worker"] || event["operation"] || event["pool"]);
+		const updates = events.filter(
+			(event) => event["worker"] || event["operation"] || event["pool"],
+		);
 		// Keep the view near real time when replaying a burst or returning to the tab.
 		const animate = !this.motion_.matches && !document.hidden;
-		const transitions = updates.filter((event) => event["worker"] || event["operation"]).length;
+		const transitions = updates.filter(
+			(event) => event["worker"] || event["operation"],
+		).length;
 		const group = animate ? Math.max(1, Math.ceil(transitions / 8)) : Infinity;
 		let steps = 0;
 		let changed = false;
@@ -189,8 +216,10 @@ class PoolTimeline {
 			if (operation) {
 				const id = String(operation["operationName"]);
 				const previous = this.operations_.get(id);
-				if (previous?.["state"] !== QUEUED && operation["state"] === QUEUED) this.queued_++;
-				if (previous?.["state"] === QUEUED && operation["state"] !== QUEUED) this.queued_--;
+				if (previous?.["state"] !== QUEUED && operation["state"] === QUEUED)
+					this.queued_++;
+				if (previous?.["state"] === QUEUED && operation["state"] !== QUEUED)
+					this.queued_--;
 				this.operations_.set(id, operation);
 			}
 			if (worker) this.workers_.set(String(worker["workerId"]), worker);
@@ -222,17 +251,29 @@ class PoolTimeline {
 		const state = operationState(operation);
 		const start = timestamp(operation["startedAt"]);
 		const end = timestamp(operation["finishedAt"]);
-		return /** @type {!HTMLElement} */ (createDom("a", {
-			"class": "rex-timeline-card",
-			"href": this.operationURL_(this.pool_, id),
-			"data-timeline-operation": resource,
-			"data-timeline-lane": lane,
-			"data-timeline-state": state.toLowerCase().replace(/ /g, "-"),
-			"aria-label": hash + ", " + state,
-			"title": hash + " · " + state,
-		}, createDom("code", "", hash), createDom("span", {
-			"data-timeline-start": state === "Running" && start ? String(start) : "",
-		}, end && start ? duration((end - start) / 1000) : state)));
+		return /** @type {!HTMLElement} */ (
+			createDom(
+				"a",
+				{
+					"class": "rex-timeline-card",
+					"href": this.operationURL_(this.pool_, id),
+					"data-timeline-operation": resource,
+					"data-timeline-lane": lane,
+					"data-timeline-state": state.toLowerCase().replace(/ /g, "-"),
+					"aria-label": hash + ", " + state,
+					"title": hash + " · " + state,
+				},
+				createDom("code", "", hash),
+				createDom(
+					"span",
+					{
+						"data-timeline-start":
+							state === "Running" && start ? String(start) : "",
+					},
+					end && start ? duration((end - start) / 1000) : state,
+				),
+			)
+		);
 	}
 
 	/**
@@ -245,7 +286,9 @@ class PoolTimeline {
 	positions_() {
 		/** @type {!Map<string, !CardPosition>} */
 		const positions = new Map();
-		for (const node of this.content_.querySelectorAll("[data-timeline-operation]")) {
+		for (const node of this.content_.querySelectorAll(
+			"[data-timeline-operation]",
+		)) {
 			const element = /** @type {!HTMLElement} */ (node);
 			positions.set(String(element.getAttribute("data-timeline-operation")), {
 				element,
@@ -264,75 +307,166 @@ class PoolTimeline {
 
 	 */
 	render_(animate) {
-		const focused = document.activeElement?.getAttribute("data-timeline-operation");
+		const focused = document.activeElement?.getAttribute(
+			"data-timeline-operation",
+		);
 		const before = animate ? this.positions_() : null;
-		const operations = /** @type {!Array<!Record>} */ ([...this.operations_.values()]);
-		const queued = operations.filter((op) => op["state"] === QUEUED)
+		const operations = /** @type {!Array<!Record>} */ ([
+			...this.operations_.values(),
+		]);
+		const queued = operations
+			.filter((op) => op["state"] === QUEUED)
 			.sort((a, b) => timestamp(a["queuedAt"]) - timestamp(b["queuedAt"]));
-		const finished = operations.filter((op) => op["state"] === COMPLETED)
+		const finished = operations
+			.filter((op) => op["state"] === COMPLETED)
 			.sort((a, b) => timestamp(b["finishedAt"]) - timestamp(a["finishedAt"]));
-		for (const op of finished.slice(36)) this.operations_.delete(String(op["operationName"]));
+		for (const op of finished.slice(36))
+			this.operations_.delete(String(op["operationName"]));
 		if (queued.length > 256) {
 			for (const op of queued.splice(128, queued.length - 256))
 				this.operations_.delete(String(op["operationName"]));
 		}
 		const queue = createDom("div", "rex-timeline-track rex-timeline-queue");
 		if (queued.length > 10) {
-			for (const op of queued.slice(0, 5)) queue.append(this.card_(op, "queue"));
+			for (const op of queued.slice(0, 5))
+				queue.append(this.card_(op, "queue"));
 			queue.append(createDom("span", "text-small color-fg-muted", "…"));
 			for (const op of queued.slice(-5)) queue.append(this.card_(op, "queue"));
 		} else {
 			for (const op of queued) queue.append(this.card_(op, "queue"));
 		}
-		if (!queued.length) queue.append(createDom("span", "text-small color-fg-muted", this.queued_ ? "Waiting for the next visible assignment" : "No actions queued"));
+		if (!queued.length)
+			queue.append(
+				createDom(
+					"span",
+					"text-small color-fg-muted",
+					this.queued_
+						? "Waiting for the next visible assignment"
+						: "No actions queued",
+				),
+			);
 
 		const rows = createDom("div", "rex-timeline-workers");
-		const active = operations.filter((op) => op["state"] === RUNNING || op["state"] === LEASED);
+		const active = operations.filter(
+			(op) => op["state"] === RUNNING || op["state"] === LEASED,
+		);
 		this.workers_.forEach((worker, id) => {
 			const name = String(worker["displayName"] || id);
-			const state = String(worker["state"] || "").replace(/^WORKER_STATE_/, "").toLowerCase();
-			const status = state && state !== "unspecified"
-				? state.charAt(0).toUpperCase() + state.slice(1)
-				: "Unknown";
-			const label = createDom("div", "rex-timeline-worker-label",
+			const state = String(worker["state"] || "")
+				.replace(/^WORKER_STATE_/, "")
+				.toLowerCase();
+			const status =
+				state && state !== "unspecified"
+					? state.charAt(0).toUpperCase() + state.slice(1)
+					: "Unknown";
+			const label = createDom(
+				"div",
+				"rex-timeline-worker-label",
 				createDom("span", {
 					"class": "rex-timeline-worker-presence",
 					"data-worker-state": state,
 					"aria-hidden": "true",
 				}),
-				createDom("a", {
-					"href": this.workerURL_(this.pool_, id),
-					"title": name + " · " + status + (name === id ? "" : " · " + id),
-				}, name),
-				createDom("span", "sr-only", status));
+				createDom(
+					"a",
+					{
+						"href": this.workerURL_(this.pool_, id),
+						"title": name + " · " + status + (name === id ? "" : " · " + id),
+					},
+					name,
+				),
+				createDom("span", "sr-only", status),
+			);
 			const track = createDom("div", "rex-timeline-worker-track");
-			for (const op of finished.filter((op) => op["workerId"] === id).slice(0, 4).reverse()) {
-				const elapsed = timestamp(op["finishedAt"]) - timestamp(op["startedAt"]);
-				if (elapsed > 0) track.append(createDom("span", {
-					"class": "rex-timeline-history",
-					"title": operationState(op) + " · " + duration(elapsed / 1000),
-				}, duration(elapsed / 1000)));
+			for (const op of finished
+				.filter((op) => op["workerId"] === id)
+				.slice(0, 4)
+				.reverse()) {
+				const elapsed =
+					timestamp(op["finishedAt"]) - timestamp(op["startedAt"]);
+				if (elapsed > 0)
+					track.append(
+						createDom(
+							"span",
+							{
+								"class": "rex-timeline-history",
+								"title": operationState(op) + " · " + duration(elapsed / 1000),
+							},
+							duration(elapsed / 1000),
+						),
+					);
 			}
 			const assigned = active.filter((op) => op["workerId"] === id);
 			for (const op of assigned) track.append(this.card_(op, "worker:" + id));
-			if (!assigned.length) track.append(createDom("span", "text-small color-fg-muted", state === "online" ? "Idle" : ""));
-			rows.append(createDom("div", "rex-timeline-track rex-timeline-worker", track, label));
+			if (!assigned.length)
+				track.append(
+					createDom(
+						"span",
+						"text-small color-fg-muted",
+						state === "online" ? "Idle" : "",
+					),
+				);
+			rows.append(
+				createDom(
+					"div",
+					"rex-timeline-track rex-timeline-worker",
+					track,
+					label,
+				),
+			);
 		});
-		if (!this.workers_.size) rows.append(createDom("p", "text-small color-fg-muted mb-0", "No workers connected"));
+		if (!this.workers_.size)
+			rows.append(
+				createDom(
+					"p",
+					"text-small color-fg-muted mb-0",
+					"No workers connected",
+				),
+			);
 
-		const completed = createDom("div", "rex-timeline-track rex-timeline-completed");
-		for (const op of finished.slice(0, 12)) completed.append(this.card_(op, "completed"));
-		if (!finished.length) completed.append(createDom("span", "text-small color-fg-muted", "No completed actions yet"));
+		const completed = createDom(
+			"div",
+			"rex-timeline-track rex-timeline-completed",
+		);
+		for (const op of finished.slice(0, 12))
+			completed.append(this.card_(op, "completed"));
+		if (!finished.length)
+			completed.append(
+				createDom(
+					"span",
+					"text-small color-fg-muted",
+					"No completed actions yet",
+				),
+			);
 		removeChildren(this.content_);
 		this.content_.append(
-			createDom("section", {"aria-label": "Queued actions"}, createDom("h3", "h5 mb-2", "Queued · " + Math.max(this.queued_, queued.length)), queue),
-			createDom("section", {"aria-label": "Worker lanes"}, createDom("h3", "h5 mb-2", "Workers"), rows),
-			createDom("section", {"aria-label": "Completed actions"}, createDom("h3", "h5 mb-2", "Completed"), completed),
+			createDom(
+				"section",
+				{ "aria-label": "Queued actions" },
+				createDom(
+					"h3",
+					"h5 mb-2",
+					"Queued · " + Math.max(this.queued_, queued.length),
+				),
+				queue,
+			),
+			createDom(
+				"section",
+				{ "aria-label": "Worker lanes" },
+				createDom("h3", "h5 mb-2", "Workers"),
+				rows,
+			),
+			createDom(
+				"section",
+				{ "aria-label": "Completed actions" },
+				createDom("h3", "h5 mb-2", "Completed"),
+				completed,
+			),
 		);
 		this.tick_();
 		if (!animate && !focused) return;
 		const after = this.positions_();
-		if (focused) after.get(focused)?.element.focus({preventScroll: true});
+		if (focused) after.get(focused)?.element.focus({ preventScroll: true });
 		if (before) {
 			after.forEach((item, id) => this.animate_(before.get(id), item));
 		}
@@ -341,9 +475,12 @@ class PoolTimeline {
 	/** @private */
 	tick_() {
 		const now = Date.now();
-		for (const element of this.content_.querySelectorAll("[data-timeline-start]")) {
+		for (const element of this.content_.querySelectorAll(
+			"[data-timeline-start]",
+		)) {
 			const start = Number(element.getAttribute("data-timeline-start"));
-			if (start > 0) element.textContent = duration((now - start) / 1000) + " running";
+			if (start > 0)
+				element.textContent = duration((now - start) / 1000) + " running";
 		}
 	}
 
@@ -354,14 +491,23 @@ class PoolTimeline {
 	 */
 	animate_(from, to) {
 		if (to.element === document.activeElement) return;
-		const x = from ? from.rect.left - to.rect.left : to.lane === "queue" ? 36 : to.lane === "completed" ? -36 : 0;
+		const x = from
+			? from.rect.left - to.rect.left
+			: to.lane === "queue"
+				? 36
+				: to.lane === "completed"
+					? -36
+					: 0;
 		const y = from ? from.rect.top - to.rect.top : 0;
 		if (!x && !y && from) return;
 		const frames = [
-			{transform: "translate(" + x + "px," + y + "px)", opacity: from ? 1 : 0.3},
-			{transform: "translate(0,0)", opacity: 1},
+			{
+				transform: "translate(" + x + "px," + y + "px)",
+				opacity: from ? 1 : 0.3,
+			},
+			{ transform: "translate(0,0)", opacity: 1 },
 		];
-		const timing = {duration: 190, easing: "ease-out"};
+		const timing = { duration: 190, easing: "ease-out" };
 		if (!from || from.lane === to.lane) {
 			to.element.animate(frames, timing);
 			return;
@@ -370,8 +516,8 @@ class PoolTimeline {
 		const ghost = /** @type {!HTMLElement} */ (to.element.cloneNode(true));
 		ghost.removeAttribute("href");
 		ghost.removeAttribute("data-timeline-operation");
-		ghost.style.left = (to.rect.left - host.left) + "px";
-		ghost.style.top = (to.rect.top - host.top) + "px";
+		ghost.style.left = to.rect.left - host.left + "px";
+		ghost.style.top = to.rect.top - host.top + "px";
 		ghost.style.width = to.rect.width + "px";
 		this.flights_.append(ghost);
 		to.element.style.visibility = "hidden";
