@@ -12,6 +12,8 @@ const ToolSetting = {
 	REMOTE_EXECUTION_ADMIN_TOKEN: "bcr.tools.remote-execution-admin-token",
 	REMOTE_CACHE_STATUS: "bcr.tools.remote-cache-status",
 	REMOTE_CACHE_CONNECTED: "bcr.tools.remote-cache-connected",
+	BAZEL_FRONTEND_ORIGIN: "bcr.tools.bazel-frontend-origin",
+	BAZEL_FRONTEND_CONTROL_TOKEN: "bcr.tools.bazel-frontend-control-token",
 	BAZEL_BES_BACKEND: "bcr.tools.bazel-bes-backend",
 	BAZEL_REMOTE_CACHE: "bcr.tools.bazel-remote-cache",
 	BAZEL_REMOTE_EXECUTOR: "bcr.tools.bazel-remote-executor",
@@ -73,6 +75,7 @@ function toolSetting(key) {
 				: "http://localhost:1974";
 		case ToolSetting.REMOTE_EXECUTION_SCHEDULER:
 		case ToolSetting.REMOTE_CACHE_STATUS:
+		case ToolSetting.BAZEL_FRONTEND_ORIGIN:
 		case ToolSetting.WORKER_ENDPOINT:
 			return "http://localhost:1974";
 		case ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN: {

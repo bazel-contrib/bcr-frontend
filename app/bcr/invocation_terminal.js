@@ -241,30 +241,43 @@ class InvocationTerminal {
 	}
 
 	reset() {
-		this.clearHighlight();
 		this.query_ = "";
+		this.resetOutput_("No build output received.");
+	}
+
+	/** @private @param {string} emptyText */
+	resetOutput_(emptyText) {
+		this.clearHighlight();
 		this.matchOffset_ = -1;
 		this.cursor_ = 0;
 		this.partial_ = "";
 		this.style_ = defaultTerminalStyle();
 		this.root.scrollTop = 0;
 		dom.removeChildren(this.root);
-		this.tail_.textContent = "No build output received.";
+		this.tail_.textContent = emptyText;
 		this.root.appendChild(this.tail_);
 	}
 
 	/**
 	 * @param {!Array<string>} chunks
+	 * @param {number=} end
+	 * @param {string=} emptyText
 	 * @return {boolean} Whether the terminal content changed.
 	 */
-	update(chunks) {
-		if (this.cursor_ === chunks.length) return false;
+	update(chunks, end = chunks.length, emptyText = "No build output received.") {
+		const rewound = end < this.cursor_;
+		if (rewound) this.resetOutput_(emptyText);
+		if (end === this.cursor_) {
+			if (!end && this.tail_.textContent !== emptyText)
+				this.tail_.textContent = emptyText;
+			return rewound;
+		}
 		const follow =
 			this.cursor_ === 0 ||
 			this.root.scrollHeight - this.root.scrollTop - this.root.clientHeight <=
 				8;
 		let pending = this.partial_;
-		while (this.cursor_ < chunks.length) {
+		while (this.cursor_ < end) {
 			pending += chunks[this.cursor_++];
 			if (pending.length >= TERMINAL_LIMIT)
 				pending = this.appendLines_(pending);

@@ -44,7 +44,7 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
     <p class="color-fg-muted">This browser saves connection settings, including tokens and Iroh tickets, across tabs and sessions.</p>
     <div class="mb-3">
       <button class="btn" type="button" data-tool-copy aria-describedby="tool-settings-link-note">Copy settings link</button>
-      <p id="tool-settings-link-note" class="text-small color-fg-muted mt-2 mb-0">Opening the link replaces that browser’s tool settings. The link includes saved tokens and Iroh tickets.</p>
+      <p id="tool-settings-link-note" class="text-small color-fg-muted mt-2 mb-0">Opening the link replaces shared tool settings, including tokens and Iroh tickets. Bazel Frontend settings stay in this browser.</p>
       <p class="text-small mb-0" data-tool-share-status role="status"></p>
     </div>
     <p class="color-fg-danger text-small mb-0" data-tool-save role="status" hidden></p>
@@ -75,6 +75,12 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
         {sectionHeader(title: 'Remote Execution admin')}
         {toolSettingField(label: 'Scheduler admin HTTP origin', key: 'admin', placeholder: 'Defaults to the scheduler’s HTTP origin')}
         {toolSettingField(label: 'Admin token', key: 'admin-token', secret: true)}
+        {toolConnectionTest()}
+      </form>
+      <form class="bes-backend-form" data-tool-probe="frontend" aria-label="Bazel Frontend connection">
+        {sectionHeader(title: 'Bazel Frontend')}
+        {toolSettingField(label: 'Frontend backend HTTP origin', key: 'frontend-origin', placeholder: 'http://localhost:1974')}
+        {toolSettingField(label: 'Control token', key: 'frontend-control-token', secret: true)}
         {toolConnectionTest()}
       </form>
     </div>
@@ -116,6 +122,16 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
           <p>Pass <code data-tool-endpoint="bazel-cache"></code> to Bazel. Open <a href="/tools/remote-cache">Remote Cache</a> and click <strong>Connect</strong>.</p>
         </section>
         {remoteExecutionUsage()}
+        <section aria-label="Bazel Frontend usage">
+          {sectionHeader(title: 'Register a Bazel Frontend')}
+          <p>Build the launcher and backend. Start the backend with distinct token files using <code>--bazel_frontend_agent_token_file</code> and <code>--bazel_frontend_control_token_file</code>.</p>
+          <pre><code>{'bazel build //cmd/bazelisk //cmd/bazel_backend'}</code></pre>
+          <p>From the workspace you want to control, start the launcher with the agent token file:</p>
+          <pre><code>BCR_FRONTEND_BACKEND=grpc://localhost:1973 \{\n}
+          BCR_FRONTEND_AGENT_TOKEN_FILE=/path/to/frontend-agent.token \{\n}
+          /path/to/bazelisk frontend</code></pre>
+          <p>Set the control token in the form above and open <a href="/tools/bazel-frontend">Bazel Frontend</a>. The control token allows commands to run with the agent’s local permissions.</p>
+        </section>
         <section aria-label="File-based tools usage">
           {sectionHeader(title: 'Open local Bazel files')}
           <p>Run these commands in your workspace, then drop the generated file into the corresponding tool.</p>

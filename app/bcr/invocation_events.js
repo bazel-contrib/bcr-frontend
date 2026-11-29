@@ -327,6 +327,8 @@ class InvocationProgress {
 		/** @private @type {?number} */ this.frontierEndedAt_ = null;
 		/** @const {!Array<string>} */
 		this.logChunks = [];
+		/** @const {!Array<number>} */
+		this.logChunkReceipts = [];
 		this.log = "";
 		this.logTruncated = false;
 	}
@@ -437,7 +439,15 @@ class InvocationProgress {
 		if (progress) {
 			// BEP recommends stderr first when both streams share a wrapper.
 			const output = progress.getStderr() + progress.getStdout();
-			if (output) this.logChunks.push(output);
+			if (output) {
+				this.logChunks.push(output);
+				const previous =
+					this.logChunkReceipts[this.logChunkReceipts.length - 1];
+				// Preserve stream order if persisted receipt times ever move backward.
+				this.logChunkReceipts.push(
+					Math.max(previous ?? -Infinity, receivedAt ?? Infinity),
+				);
+			}
 			this.log += output;
 			if (this.log.length > TERMINAL_LIMIT) {
 				const cutoff = this.log.length - TERMINAL_LIMIT;

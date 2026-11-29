@@ -15,17 +15,20 @@ const { topologicalRanks } = goog.require("bcrfrontend.rankedGraph");
 const { InvocationProgress, FrontierMark } = goog.require(
 	"bcrfrontend.invocationEvents",
 );
-const { timestampMillis } = goog.require("bcrfrontend.invocationFormat");
+const { invocationOutputPath, timestampMillis } = goog.require(
+	"bcrfrontend.invocationFormat",
+);
 const { Completion, invocationReceipt, invocationWindow, timeTickIntervals } =
 	goog.require("bcrfrontend.invocationReplay");
 
 const TAU = Math.PI * 2;
-const RING_GAP = 70;
+const RANK_GAP = 54;
+const NODE_SPACING = 21;
 
 /** @typedef {{label: string, mnemonic: string, output: string, color: string, inputs: !Array<number>, status: string, timing: ?number, spawnStart: ?number, spawnEnd: ?number, actionStart: ?number, actionEnd: ?number, observedEnd: ?number}} */
 let ActionNode;
 
-/** @typedef {{label: string, action: ?ActionNode, parent: number, depth: number, radius: number, angle: number, velocity: number}} */
+/** @typedef {{label: string, action: ?ActionNode, parent: number, depth: number, x: number, y: number, vx: number, vy: number, preferredRadius: number, degree: number}} */
 let Mark;
 /** @typedef {{action: !ActionNode, start: number, end: number, angle: number, targetAngle: number, index: number, nodeIndex: number, estimated: boolean}} */
 let TimedAction;
@@ -53,14 +56,6 @@ const PATH_ANGLE = -Math.PI / 2;
 const PATH_CLEARANCE = 0.3;
 const CLOCK_ROTATION_FRAMES = 6;
 const SPOKE_ROTATION_FRAMES = 17;
-
-/**
- * @param {string} path
- * @return {string}
- */
-function outputKey(path) {
-	return path.replace(/^\.\//, "").replace(/^\/.*\/execroot\/[^/]+\//, "");
-}
 
 /**
  * @param {number} difference
@@ -379,7 +374,7 @@ class InvocationActionMap {
 		/** @private @type {!Set<number>} */ this.completionGoals_ = new Set();
 		/** @private @type {!Array<string>} */ this.requested_ = [];
 		/** @private @type {!Map<number, !Mark>} */ this.marks_ = new Map();
-		/** @private @type {!Array<!Array<number>>} */ this.rings_ = [];
+		/** @private */ this.graphRadius_ = 0;
 		/** @private @type {!Array<!Array<number>>} */ this.edges_ = [];
 		/** @private */ this.historyIndex_ = 0;
 		/** @private */ this.settle_ = 0;
@@ -416,7 +411,7 @@ class InvocationActionMap {
 		/** @private @type {!Array<number>} */ this.remainingChain_ = [];
 		/** @private @type {!Set<number>} */ this.remainingLinks_ = new Set();
 
-		/** @private */ this.showEdges_ = true;
+		/** @private */ this.showEdges_ = false;
 		/** @private @type {?{critical: number, previous: !Int32Array}} */ this.paths_ =
 			null;
 		/** @private @type {!Set<number>} */ this.path_ = new Set();
@@ -477,7 +472,7 @@ class InvocationActionMap {
 		this.requested_ = [];
 		this.historyIndex_ = 0;
 		this.marks_.clear();
-		this.rings_ = [];
+		this.graphRadius_ = 0;
 		this.edges_ = [];
 		this.dirty_ = true;
 		this.full_ = false;
@@ -514,7 +509,7 @@ class InvocationActionMap {
 		const { nodes, artifactPath } = ActionQuery.resolve(bytes);
 		this.nodes_ = nodes.map((node, index) => {
 			for (const id of node.action.getOutputIdsList()) {
-				const path = outputKey(artifactPath(id));
+				const path = invocationOutputPath(artifactPath(id));
 				const matches = this.outputs_.get(path) || [];
 				matches.push(index);
 				this.outputs_.set(path, matches);
@@ -602,7 +597,7 @@ class InvocationActionMap {
 		/** @type {!Set<number>} */ const candidates = new Set();
 		for (const path of paths) {
 			if (!path) continue;
-			const matches = this.outputs_.get(outputKey(path)) || [];
+			const matches = this.outputs_.get(invocationOutputPath(path)) || [];
 			if (matches.length === 1) candidates.add(matches[0]);
 			else {
 				const narrowed = matches.filter((i) => {
@@ -915,7 +910,7 @@ class InvocationActionMap {
 			const path = [...file.getPathPrefixList(), file.getName()]
 				.filter(Boolean)
 				.join("/");
-			for (const index of this.outputs_.get(outputKey(path)) || [])
+			for (const index of this.outputs_.get(invocationOutputPath(path)) || [])
 				goals.add(index);
 		};
 		this.targetOutputs_.forEach((target, label) => {
@@ -1910,10 +1905,7 @@ class InvocationActionMap {
 		/** @type {?number} */ let nearest = null;
 		let distance = 11;
 		this.marks_.forEach((mark, id) => {
-			const gap = Math.hypot(
-				mark.radius * Math.cos(mark.angle) * scale - x,
-				mark.radius * Math.sin(mark.angle) * scale - y,
-			);
+			const gap = Math.hypot(mark.x * scale - x, mark.y * scale - y);
 			if (gap >= distance) return;
 			distance = gap;
 			nearest = id;
@@ -1975,8 +1967,10 @@ class InvocationActionMap {
 		this.pathPanel_.hidden = true;
 		this.remainingLinks_.clear();
 		const previous = this.marks_;
+		const previousRadius = this.graphRadius_;
+		this.settle_ = 0;
 		this.marks_ = new Map();
-		this.rings_ = [];
+		this.graphRadius_ = 0;
 		this.edges_ = [];
 		/** @type {!Array<string>} */
 		const labels = this.expanded_.size
@@ -1987,9 +1981,12 @@ class InvocationActionMap {
 			action: null,
 			parent: -1,
 			depth: 0,
-			radius: 0,
-			angle: 0,
-			velocity: 0,
+			x: 0,
+			y: 0,
+			vx: 0,
+			vy: 0,
+			preferredRadius: 0,
+			degree: 0,
 		});
 		if (this.view_ !== "remaining" && !this.full_) return;
 		if (this.outcome_ && this.position_ === null && !this.full_) {
@@ -2003,6 +2000,7 @@ class InvocationActionMap {
 			targetRoots.set(label, labels.length === 1 ? -1 : -2 - index);
 		});
 		/** @type {!Array<number>} */ const pending = [];
+		/** @type {!Array<!Array<!Mark>>} */ const ranks = [];
 		/** @type {!Map<number, !Array<number>>} */ const targetActions = new Map();
 		// Top-level sinks are actions whose outputs aren't consumed by another
 		// action in this graph. Attach each to its requested target when known.
@@ -2022,17 +2020,22 @@ class InvocationActionMap {
 			if (this.marks_.has(id)) return;
 			if (id >= 0) this.remaining_++;
 			const depth = (this.marks_.get(parent)?.depth || 0) + 1;
-			this.marks_.set(id, {
+			/** @type {!Mark} */
+			const mark = {
 				label,
 				action,
 				parent,
 				depth,
-				radius: 0,
-				angle: previous.get(id)?.angle ?? NaN,
-				velocity: 0,
-			});
-			const ring = this.rings_[depth - 1] || (this.rings_[depth - 1] = []);
-			ring.push(id);
+				x: 0,
+				y: 0,
+				vx: 0,
+				vy: 0,
+				preferredRadius: 0,
+				degree: 0,
+			};
+			this.marks_.set(id, mark);
+			const rank = ranks[depth - 1] || (ranks[depth - 1] = []);
+			rank.push(mark);
 			pending.push(id);
 		};
 		targetRoots.forEach((id, label) => {
@@ -2069,14 +2072,42 @@ class InvocationActionMap {
 				this.edges_.push([id, child]);
 			}
 		}
-		let radius = 0;
-		for (const ring of this.rings_) {
-			radius = Math.max(radius + RING_GAP, (ring.length * 23) / TAU);
-			ring.forEach((id, index) => {
-				const mark = /** @type {!Mark} */ (this.marks_.get(id));
-				mark.radius = radius;
-				if (!Number.isFinite(mark.angle))
-					mark.angle = (index * TAU) / ring.length - Math.PI / 2;
+		// Allocate area with node count so a wide rank occupies a band of
+		// usable space instead of requiring an enormous circumference.
+		let inner = 18;
+		for (const rank of ranks) {
+			const outer = Math.max(
+				inner + RANK_GAP,
+				Math.sqrt(inner ** 2 + rank.length * 125),
+			);
+			rank.forEach((mark, index) => {
+				const fraction =
+					rank.length > 6
+						? 0.12 + 0.76 * (((index * GOLDEN_ANGLE) / TAU) % 1)
+						: 0.5;
+				mark.preferredRadius = Math.sqrt(
+					inner ** 2 + fraction * (outer ** 2 - inner ** 2),
+				);
+				const angle = (index * TAU) / rank.length - Math.PI / 2;
+				mark.x = Math.cos(angle) * mark.preferredRadius;
+				mark.y = Math.sin(angle) * mark.preferredRadius;
+			});
+			inner = outer;
+		}
+		this.graphRadius_ = ranks.length ? inner + NODE_SPACING : 0;
+		for (const [parent, child] of this.edges_) {
+			const a = /** @type {!Mark} */ (this.marks_.get(parent));
+			const b = /** @type {!Mark} */ (this.marks_.get(child));
+			a.degree++;
+			b.degree++;
+		}
+		if (previousRadius && this.graphRadius_) {
+			const ratio = this.graphRadius_ / previousRadius;
+			this.marks_.forEach((mark, id) => {
+				const old = previous.get(id);
+				if (!old) return;
+				mark.x = old.x * ratio;
+				mark.y = old.y * ratio;
 			});
 		}
 		this.renderRemainingPath_();
@@ -2086,34 +2117,70 @@ class InvocationActionMap {
 	/** @private */
 	step_() {
 		for (const [parent, dep] of this.edges_) {
-			if (parent === -1) continue;
 			const a = /** @type {!Mark} */ (this.marks_.get(parent));
 			const b = /** @type {!Mark} */ (this.marks_.get(dep));
-			const force = signedAngle(a.angle - b.angle) * 0.012;
-			b.velocity += force;
-			a.velocity -= force * 0.3;
+			const dx = b.x - a.x;
+			const dy = b.y - a.y;
+			const distance = Math.hypot(dx, dy);
+			if (!distance) continue;
+			const force = ((distance - RANK_GAP) / distance) * 0.045;
+			const weight = force / Math.sqrt(Math.max(a.degree, b.degree));
+			a.vx += dx * weight;
+			a.vy += dy * weight;
+			b.vx -= dx * weight;
+			b.vy -= dy * weight;
 		}
-		for (const ring of this.rings_) {
-			if (ring.length < 2) continue;
-			/** @type {!Array<!Mark>} */
-			const marks = ring.map(
-				(id) => /** @type {!Mark} */ (this.marks_.get(id)),
-			);
-			marks.sort((a, b) => a.angle - b.angle);
-			const space = TAU / marks.length;
-			marks.forEach((a, i) => {
-				const b = marks[(i + 1) % marks.length];
-				const gap = (i === marks.length - 1 ? TAU : 0) + b.angle - a.angle;
-				const repel = Math.max(0, space * 0.86 - gap) * 0.19;
-				a.velocity -= repel;
-				b.velocity += repel;
-			});
-		}
+
+		// Check nearby dots in both dimensions, including different ranks.
+		/** @type {!Map<string, !Array<!Mark>>} */ const cells = new Map();
 		for (const mark of this.marks_.values()) {
-			if (!mark.depth) continue;
-			mark.angle =
-				(mark.angle + Math.max(-0.2, Math.min(0.2, mark.velocity)) + TAU) % TAU;
-			mark.velocity *= 0.65;
+			const cx = Math.floor(mark.x / NODE_SPACING);
+			const cy = Math.floor(mark.y / NODE_SPACING);
+			for (let y = cy - 1; y <= cy + 1; y++) {
+				for (let x = cx - 1; x <= cx + 1; x++) {
+					const nearby = cells.get(x + "," + y);
+					if (!nearby) continue;
+					for (const other of nearby) {
+						const dx = mark.x - other.x || (mark.y === other.y ? 1 : 0);
+						const dy = mark.y - other.y;
+						const distance = Math.hypot(dx, dy);
+						if (distance >= NODE_SPACING) continue;
+						const push = ((NODE_SPACING - distance) / distance) * 0.23;
+						mark.vx += dx * push;
+						mark.vy += dy * push;
+						other.vx -= dx * push;
+						other.vy -= dy * push;
+					}
+				}
+			}
+			const key = cx + "," + cy;
+			const cell = cells.get(key);
+			if (cell) cell.push(mark);
+			else cells.set(key, [mark]);
+		}
+
+		for (const mark of this.marks_.values()) {
+			if (!mark.depth) {
+				mark.vx = mark.vy = 0;
+				continue;
+			}
+			const radius = Math.hypot(mark.x, mark.y);
+			if (radius) {
+				const pull = ((mark.preferredRadius - radius) / radius) * 0.075;
+				mark.vx += mark.x * pull;
+				mark.vy += mark.y * pull;
+			}
+			const speed = Math.hypot(mark.vx, mark.vy);
+			const step = speed > 12 ? 12 / speed : 1;
+			mark.x += mark.vx * step;
+			mark.y += mark.vy * step;
+			const limit = this.graphRadius_ / Math.hypot(mark.x, mark.y);
+			if (limit < 1) {
+				mark.x *= limit;
+				mark.y *= limit;
+			}
+			mark.vx *= 0.64;
+			mark.vy *= 0.64;
 		}
 	}
 
@@ -2124,10 +2191,9 @@ class InvocationActionMap {
 	 * @return {number}
 	 */
 	scale_(width, height) {
-		const last = this.rings_[this.rings_.length - 1];
-		const radius = last ? this.marks_.get(last[0])?.radius || 0 : 0;
 		return (
-			this.zoom_ * Math.min(1, Math.min(width, height) / (radius * 2 + 75))
+			this.zoom_ *
+			Math.min(1, Math.min(width, height) / (this.graphRadius_ * 2 + 75))
 		);
 	}
 
@@ -2193,12 +2259,10 @@ class InvocationActionMap {
 		 * @param {!Mark} mark
 		 * @return {!Array<number>}
 		 */
-		const position = (mark) => [
-			mark.radius * Math.cos(mark.angle) * scale,
-			mark.radius * Math.sin(mark.angle) * scale,
-		];
+		const position = (mark) => [mark.x * scale, mark.y * scale];
 		ctx.lineWidth = 1;
 		ctx.strokeStyle = border;
+		ctx.globalAlpha = Math.min(0.72, 11 / Math.sqrt(this.edges_.length));
 		ctx.beginPath();
 		for (const [parent, child] of this.edges_) {
 			const a = position(/** @type {!Mark} */ (this.marks_.get(parent)));
@@ -2207,6 +2271,7 @@ class InvocationActionMap {
 			ctx.lineTo(b[0], b[1]);
 		}
 		ctx.stroke();
+		ctx.globalAlpha = 1;
 		if (this.remainingLinks_.size) {
 			ctx.strokeStyle = fg;
 			ctx.lineWidth = 2;
@@ -2244,23 +2309,66 @@ class InvocationActionMap {
 			ctx.arc(
 				x,
 				y,
-				id === -1 ? 11 : action ? Math.max(2, Math.min(7, 6 * scale)) : 6,
+				id === -1 ? 11 : Math.max(2, Math.min(7, (action ? 6 : 8) * scale)),
 				0,
 				TAU,
 			);
 			ctx.fill();
 			ctx.globalAlpha = 1;
-			if (id < 0 || scale >= 0.9) {
-				ctx.fillStyle = fg;
-				ctx.font = id === -1 ? "bold 13px monospace" : "11px monospace";
-				ctx.textAlign = "center";
-				ctx.fillText(
-					action?.mnemonic || mark.label,
-					x,
-					y + (id === -1 ? 28 : 20),
-					Math.max(65, width - 28),
-				);
-			}
+		});
+		this.drawRemainingLabels_(ctx, width, height, scale, fg);
+	}
+	/**
+	 * @private
+	 * @param {!CanvasRenderingContext2D} ctx
+	 * @param {number} width
+	 * @param {number} height
+	 * @param {number} scale
+	 * @param {string} foreground
+	 */
+	drawRemainingLabels_(ctx, width, height, scale, foreground) {
+		const maxWidth = Math.max(1, Math.min(225, width - 16));
+		/** @type {!Array<{x: number, y: number, halfWidth: number}>} */
+		const labels = [];
+		/**
+		 * @param {number} id
+		 * @param {!Mark} mark
+		 */
+		const draw = (id, mark) => {
+			const x = mark.x * scale;
+			const y = mark.y * scale + (id === -1 ? 26 : 17);
+			if (
+				Math.abs(x + this.panX_) > width / 2 ||
+				Math.abs(y + this.panY_) > height / 2
+			)
+				return;
+			const text = mark.action?.mnemonic || mark.label;
+			ctx.font = id === -1 ? "bold 13px monospace" : "11px monospace";
+			const halfWidth = Math.min(maxWidth, ctx.measureText(text).width) / 2 + 4;
+			if (
+				labels.some(
+					(label) =>
+						Math.abs(y - label.y) < 15 &&
+						Math.abs(x - label.x) < label.halfWidth + halfWidth,
+				)
+			)
+				return;
+			labels.push({ x, y, halfWidth });
+			ctx.fillText(text, x, y, maxWidth);
+		};
+		ctx.fillStyle = foreground;
+		ctx.textAlign = "center";
+		const root = this.marks_.get(-1);
+		if (root) draw(-1, root);
+		for (const id of this.remainingLinks_) {
+			const mark = this.marks_.get(id);
+			if (mark) draw(id, mark);
+		}
+		this.marks_.forEach((mark, id) => {
+			if (labels.length >= 90 || id === -1 || this.remainingLinks_.has(id))
+				return;
+			if (id >= 0 ? scale >= 0.9 : scale >= 0.7 || this.marks_.size <= 40)
+				draw(id, mark);
 		});
 	}
 }

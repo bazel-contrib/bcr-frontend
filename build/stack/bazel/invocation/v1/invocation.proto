@@ -56,6 +56,8 @@ message Invocation {
   RemoteCacheStats remote_cache = 28;
   // User-supplied analytics grouping from Bazel's igroup build metadata.
   string invocation_group = 29;
+  // Attachment kinds available for this invocation, populated by GetInvocation.
+  repeated string attachment_kinds = 30;
 }
 
 message RemoteCacheStats {

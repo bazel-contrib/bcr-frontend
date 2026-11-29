@@ -1,7 +1,7 @@
 {namespace soy.bcrfrontend.query}
 
 import {octiconFile16} from 'app/bcr/octicons.soy';
-import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
+import {toolsSidebar} from 'app/bcr/tools.soy';
 
 {template query}
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start">
@@ -9,7 +9,6 @@ import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
       <aside class="PageLayout-pane action-query-sidebar">
         <h1 class="h2 mb-2">Query</h1>
         <p class="color-fg-muted">Explore dependencies between Bazel targets. Query files stay in this browser.</p>
-        <p>{toolSettingsLink()}</p>
         <section data-query="detail" aria-label="Selected target" hidden>
           <h2 class="h4" data-query="label"></h2>
           <p class="text-small color-fg-muted" data-query="location"></p>

@@ -189,7 +189,8 @@ function renderTimingLegend(list) {
 
 const RULER_HEIGHT = 29;
 const LANE_HEIGHT = 24;
-const LEFT_PAD = 12;
+const LABEL_PAD = 12;
+const LABEL_GAP = 16;
 const RIGHT_PAD = 12;
 
 /**
@@ -200,6 +201,26 @@ function spawnName(row) {
 	const name = row.spawn.getMnemonic() || "Spawn";
 	const target = row.spawn.getTargetLabel();
 	return target ? name + " · " + target : name;
+}
+
+/**
+ * @param {!CanvasRenderingContext2D} ctx
+ * @param {string} text
+ * @param {number} width
+ * @return {string}
+ */
+function fitLabel(ctx, text, width) {
+	if (ctx.measureText(text).width <= width) return text;
+	if (ctx.measureText("…").width > width) return "";
+	let low = 0;
+	let high = text.length;
+	while (low < high) {
+		const middle = Math.ceil((low + high) / 2);
+		if (ctx.measureText(text.slice(0, middle) + "…").width <= width)
+			low = middle;
+		else high = middle - 1;
+	}
+	return text.slice(0, low) + "…";
 }
 
 /**
@@ -340,7 +361,7 @@ class SpawnWaterfall {
 	 */
 	wheel(event) {
 		if (event.ctrlKey || event.metaKey) {
-			const ratio = (event.offsetX - LEFT_PAD) / this.plotWidth_();
+			const ratio = (event.offsetX - this.plotLeft_()) / this.plotWidth_();
 			this.zoom(event.deltaY < 0 ? 1.25 : 0.8, ratio);
 		} else if (
 			event.shiftKey ||
@@ -503,7 +524,14 @@ class SpawnWaterfall {
 	 * @return {number}
 	 */
 	plotWidth_() {
-		return Math.max(1, this.canvas_.clientWidth - LEFT_PAD - RIGHT_PAD);
+		return Math.max(1, this.canvas_.clientWidth - this.plotLeft_() - RIGHT_PAD);
+	}
+
+	/** @private @return {number} */
+	plotLeft_() {
+		return (
+			Math.min(310, Math.floor(this.canvas_.clientWidth * 0.34)) + LABEL_GAP
+		);
 	}
 
 	/**
@@ -579,7 +607,10 @@ class SpawnWaterfall {
 		ctx.fillRect(0, 0, width, height);
 		ctx.fillStyle = ruler;
 		ctx.fillRect(0, 0, width, RULER_HEIGHT);
+		const plotLeft = this.plotLeft_();
+		const plotRight = width - RIGHT_PAD;
 		const plotWidth = this.plotWidth_();
+		const labelWidth = Math.max(0, plotLeft - LABEL_PAD - LABEL_GAP);
 		const factor = plotWidth / this.span_;
 		const step = tickStep(this.span_, plotWidth);
 		const firstTick = Math.ceil(this.offset_ / step) * step;
@@ -588,7 +619,7 @@ class SpawnWaterfall {
 		ctx.fillStyle = line;
 		ctx.fillRect(0, RULER_HEIGHT - 1, width, 1);
 		for (let tick = firstTick; tick <= lastTick + step * 1e-8; tick += step) {
-			const x = LEFT_PAD + (tick - this.offset_) * factor;
+			const x = plotLeft + (tick - this.offset_) * factor;
 			ctx.fillStyle = line;
 			ctx.fillRect(
 				Math.round(x),
@@ -623,7 +654,7 @@ class SpawnWaterfall {
 				ctx.fillStyle = muted;
 				ctx.fillText(
 					"Start time unavailable · duration only",
-					LEFT_PAD,
+					LABEL_PAD,
 					y + 16,
 				);
 				continue;
@@ -634,20 +665,28 @@ class SpawnWaterfall {
 				ctx.fillStyle = accent;
 				ctx.fillRect(0, y, width, LANE_HEIGHT);
 			}
-			const x = LEFT_PAD + ((row.start || 0) - this.offset_) * factor;
+			ctx.fillStyle = style.color;
+			ctx.globalAlpha = 0.76;
+			ctx.fillText(
+				fitLabel(ctx, spawnName(row), labelWidth),
+				LABEL_PAD,
+				y + 16,
+			);
+			ctx.globalAlpha = 1;
+			const x = plotLeft + ((row.start || 0) - this.offset_) * factor;
 			const barWidth = (row.total || 0) * factor;
-			if (x + barWidth < LEFT_PAD || x > width - RIGHT_PAD) continue;
+			if (x + barWidth < plotLeft || x > plotRight) continue;
 			if (row.total === null || row.total === 0) {
 				ctx.fillStyle = muted;
-				ctx.fillRect(Math.max(LEFT_PAD, x), y + 9, 1, 7);
+				ctx.fillRect(Math.max(plotLeft, x), y + 9, 1, 7);
 			} else {
 				const breakdown = phaseBreakdown(row);
 				let position = x;
 				for (const phase of breakdown.phases) {
 					if (!phase.value) continue;
 					const next = position + (barWidth * phase.value) / breakdown.width;
-					const start = Math.max(LEFT_PAD, position);
-					const end = Math.min(width - RIGHT_PAD, next);
+					const start = Math.max(plotLeft, position);
+					const end = Math.min(plotRight, next);
 					if (end > start) {
 						ctx.fillStyle = phase.color || muted;
 						ctx.globalAlpha = row.start === null ? 0.55 : 0.85;
@@ -659,22 +698,9 @@ class SpawnWaterfall {
 				if (barWidth < 1) {
 					ctx.fillStyle =
 						breakdown.phases.find((phase) => phase.value > 0)?.color || muted;
-					ctx.fillRect(Math.max(LEFT_PAD, x), y + 7, 1, 10);
+					ctx.fillRect(Math.max(plotLeft, x), y + 7, 1, 10);
 				}
 			}
-			const labelX = Math.min(
-				Math.max(LEFT_PAD, x) + 4,
-				width - Math.min(165, width / 2),
-			);
-			ctx.fillStyle = style.color;
-			ctx.globalAlpha = 0.76;
-			ctx.fillText(
-				spawnName(row),
-				labelX,
-				y + 16,
-				Math.min(430, width - labelX - 5),
-			);
-			ctx.globalAlpha = 1;
 		}
 		ctx.restore();
 	}

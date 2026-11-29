@@ -81,7 +81,17 @@ func (s *Store) ListInvocations(ctx context.Context, req *pb.ListInvocationsRequ
 
 func (s *Store) GetInvocation(ctx context.Context, req *pb.GetInvocationRequest) (*pb.Invocation, error) {
 	inv, err := s.storage.Get(ctx, req.GetInvocationId())
-	return inv, storageError(err)
+	if err != nil {
+		return nil, storageError(err)
+	}
+	if storage, ok := s.storage.(*sqliteStorage); ok {
+		kinds, err := storage.attachmentKinds(ctx, req.GetInvocationId())
+		if err != nil {
+			return nil, storageError(err)
+		}
+		inv.AttachmentKinds = kinds
+	}
+	return inv, nil
 }
 
 func (s *Store) WatchInvocation(req *pb.WatchInvocationRequest, stream grpc.ServerStreamingServer[pb.InvocationEvent]) error {

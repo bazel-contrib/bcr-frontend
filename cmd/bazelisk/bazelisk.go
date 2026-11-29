@@ -31,6 +31,12 @@ const unknownCommandPattern = "is not a known command"
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "frontend" {
+		if err := runFrontend(args[1:]); err != nil {
+			log.Fatalf("bazelisk frontend: %v", err)
+		}
+		return
+	}
 	if startup, args, ok := invocationArgs(args); ok {
 		code, err := runInvoke(startup, args)
 		if err != nil {

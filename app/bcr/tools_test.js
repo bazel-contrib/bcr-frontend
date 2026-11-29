@@ -7,6 +7,7 @@ const BuildEvent = goog.require("proto.build_event_stream.BuildEvent");
 const BuildEventId = goog.require("proto.build_event_stream.BuildEventId");
 const BuildFinished = goog.require("proto.build_event_stream.BuildFinished");
 const BuildMetrics = goog.require("proto.build_event_stream.BuildMetrics");
+const BuildStarted = goog.require("proto.build_event_stream.BuildStarted");
 const FailureDetail = goog.require("proto.failure_details.FailureDetail");
 const NamedSetOfFiles = goog.require(
 	"proto.build_event_stream.NamedSetOfFiles",
@@ -30,6 +31,7 @@ const {
 	frontierWait,
 	layoutFrontier,
 } = goog.require("bcrfrontend.invocationFrontier");
+const { logChunkCountAt } = goog.require("bcrfrontend.invocationReplay");
 goog.require("bcrfrontend.tools");
 goog.require("goog.testing.jsunit");
 
@@ -481,6 +483,35 @@ testSuite({
 		const colored = root.querySelectorAll("span[style]");
 		assertEquals(2, colored.length);
 		assertEquals("final", colored[1].textContent);
+	},
+
+	testTerminalReplayRebuildsProgressLinesWhenRewound() {
+		const progress = new InvocationProgress();
+		const event = new BuildEvent();
+		const started = new BuildStarted();
+		started.setStartTimeMillis(10000);
+		event.setStarted(started);
+		progress.add(event, 20000);
+		/** @type {!Array<string>} */
+		const chunks = ["\x1b[31mFirst\nWorking", "\rDone\x1b[0m\n"];
+		chunks.forEach((text, index) => {
+			const output = new Progress();
+			output.setStdout(text);
+			const chunk = progressEvent(index, []);
+			chunk.setProgress(output);
+			progress.add(chunk, 21000 + index * 1000);
+		});
+		const root = /** @type {!HTMLElement} */ (document.createElement("div"));
+		const terminal = new InvocationTerminal(root);
+		assertEquals(0, logChunkCountAt(progress, 10999));
+		terminal.update(progress.logChunks, logChunkCountAt(progress, 11000));
+		assertEquals("First\nWorking", root.textContent);
+		terminal.update(progress.logChunks, logChunkCountAt(progress, 12000));
+		assertEquals("First\nDone\n", root.textContent);
+		terminal.update(progress.logChunks, logChunkCountAt(progress, 11999));
+		assertEquals("First\nWorking", root.textContent);
+		terminal.update(progress.logChunks, logChunkCountAt(progress, null));
+		assertEquals("First\nDone\n", root.textContent);
 	},
 
 	testParseCriticalPath() {

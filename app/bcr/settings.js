@@ -8,6 +8,7 @@ const events = goog.require("goog.events");
 const soy = goog.require("goog.soy");
 const { Component, Route } = goog.require("stack.ui");
 const { ContentSelect } = goog.require("bcrfrontend.ContentSelect");
+const { frontendRequest } = goog.require("bcrfrontend.bazelFrontend");
 const { getApplication } = goog.require("bcrfrontend.common");
 const { copyToClipboard } = goog.require("bcrfrontend.clipboard");
 const { RefreshController, RefreshMode } = goog.require("bcrfrontend.refresh");
@@ -112,6 +113,8 @@ const TOOL_FIELDS = {
 	"admin": ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN,
 	"admin-token": ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN,
 	"cache": ToolSetting.REMOTE_CACHE_STATUS,
+	"frontend-origin": ToolSetting.BAZEL_FRONTEND_ORIGIN,
+	"frontend-control-token": ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN,
 	"bazel-bes": ToolSetting.BAZEL_BES_BACKEND,
 	"bazel-cache": ToolSetting.BAZEL_REMOTE_CACHE,
 	"bazel-executor": ToolSetting.BAZEL_REMOTE_EXECUTOR,
@@ -121,6 +124,9 @@ const TOOL_FIELDS = {
 	"worker-auto-rejoin": ToolSetting.REMOTE_WORKER_AUTO_REJOIN,
 };
 
+const SHAREABLE_TOOL_FIELDS = Object.keys(TOOL_FIELDS).filter(
+	(name) => !name.startsWith("frontend-"),
+);
 const TOOL_SETTINGS_PATH = "/settings/tools";
 const TOOL_SETTINGS_LINK_VERSION = "1";
 
@@ -167,6 +173,10 @@ function endpointLabel(value) {
  * @return {!Promise<void>}
  */
 async function testToolConnection(kind, signal) {
+	if (kind === "frontend") {
+		await frontendRequest("", signal);
+		return;
+	}
 	if (kind === "bes") {
 		const backend = await openInvocationBackend(
 			toolSetting(ToolSetting.BUILD_EVENT_BACKEND),
@@ -320,7 +330,7 @@ class SettingsToolsComponent extends Component {
 	copySettingsLink_() {
 		const url = new URL(TOOL_SETTINGS_PATH, window.location.origin);
 		const params = new URLSearchParams({ "tools-settings": TOOL_SETTINGS_LINK_VERSION });
-		for (const name of Object.keys(TOOL_FIELDS)) {
+		for (const name of SHAREABLE_TOOL_FIELDS) {
 			params.set(name, readToolSetting(TOOL_FIELDS[name]));
 		}
 		url.hash = params.toString();
@@ -347,7 +357,7 @@ class SettingsToolsComponent extends Component {
 		url.hash = "";
 		window.history.replaceState(window.history.state, "", url);
 
-		const fields = Object.keys(TOOL_FIELDS);
+		const fields = SHAREABLE_TOOL_FIELDS;
 		// Import a complete configuration so a link cannot change endpoints while keeping the old tokens.
 		if (
 			params.get("tools-settings") !== TOOL_SETTINGS_LINK_VERSION ||

@@ -98,6 +98,7 @@ type Invocation struct {
 	BazelRemoteCacheHits *int64                 `protobuf:"varint,27,opt,name=bazel_remote_cache_hits,json=bazelRemoteCacheHits,proto3,oneof" json:"bazel_remote_cache_hits,omitempty"`
 	RemoteCache          *RemoteCacheStats      `protobuf:"bytes,28,opt,name=remote_cache,json=remoteCache,proto3" json:"remote_cache,omitempty"`
 	InvocationGroup      string                 `protobuf:"bytes,29,opt,name=invocation_group,json=invocationGroup,proto3" json:"invocation_group,omitempty"`
+	AttachmentKinds      []string               `protobuf:"bytes,30,rep,name=attachment_kinds,json=attachmentKinds,proto3" json:"attachment_kinds,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -277,6 +278,13 @@ func (x *Invocation) GetInvocationGroup() string {
 		return x.InvocationGroup
 	}
 	return ""
+}
+
+func (x *Invocation) GetAttachmentKinds() []string {
+	if x != nil {
+		return x.AttachmentKinds
+	}
+	return nil
 }
 
 type RemoteCacheStats struct {
@@ -1443,7 +1451,7 @@ var File_build_stack_bazel_invocation_v1_invocation_proto protoreflect.FileDescr
 
 const file_build_stack_bazel_invocation_v1_invocation_proto_rawDesc = "" +
 	"\n" +
-	"0build/stack/bazel/invocation/v1/invocation.proto\x12\x1fbuild.stack.bazel.invocation.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a2google/devtools/build/v1/publish_build_event.proto\"\xc0\t\n" +
+	"0build/stack/bazel/invocation/v1/invocation.proto\x12\x1fbuild.stack.bazel.invocation.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a2google/devtools/build/v1/publish_build_event.proto\"\xeb\t\n" +
 	"\n" +
 	"Invocation\x12#\n" +
 	"\rinvocation_id\x18\x01 \x01(\tR\finvocationId\x12\x19\n" +
@@ -1472,7 +1480,8 @@ const file_build_stack_bazel_invocation_v1_invocation_proto_rawDesc = "" +
 	"\x04role\x18\x17 \x01(\tR\x04role\x12:\n" +
 	"\x17bazel_remote_cache_hits\x18\x1b \x01(\x03H\x00R\x14bazelRemoteCacheHits\x88\x01\x01\x12T\n" +
 	"\fremote_cache\x18\x1c \x01(\v21.build.stack.bazel.invocation.v1.RemoteCacheStatsR\vremoteCache\x12)\n" +
-	"\x10invocation_group\x18\x1d \x01(\tR\x0finvocationGroupB\x1a\n" +
+	"\x10invocation_group\x18\x1d \x01(\tR\x0finvocationGroup\x12)\n" +
+	"\x10attachment_kinds\x18\x1e \x03(\tR\x0fattachmentKindsB\x1a\n" +
 	"\x18_bazel_remote_cache_hitsJ\x04\b\x03\x10\bJ\x04\b\x18\x10\x1bR\x19correlated_invocations_idR\x14parent_invocation_idR\auser_idR\bgroup_idR\n" +
 	"visibilityR\x04tagsR\x0ebuild_metadataR\x02ci\"\x9d\x01\n" +
 	"\x10RemoteCacheStats\x12L\n" +

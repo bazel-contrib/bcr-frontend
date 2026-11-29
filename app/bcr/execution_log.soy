@@ -2,7 +2,7 @@
 
 import {octiconFile16} from 'app/bcr/octicons.soy';
 import {sectionHeader} from 'app/bcr/registry.soy';
-import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
+import {toolsSidebar} from 'app/bcr/tools.soy';
 
 {template executionLog}
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start">
@@ -10,7 +10,6 @@ import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
       <div class="PageLayout-pane execution-log-sidebar">
         <h1 class="h2 mb-2">Execution Log</h1>
         <p class="color-fg-muted">Inspect Bazel spawns, cache hits, and failures. The log stays in this browser.</p>
-        <p>{toolSettingsLink()}</p>
         <p class="text-small color-fg-muted" id="execution-log-summary" role="status"></p>
         <div id="execution-log-invocation" class="text-small color-fg-muted"></div>
         <section class="mb-3" id="execution-log-filters" aria-label="Mnemonics" hidden>
@@ -30,7 +29,7 @@ import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
             <button type="button" class="btn btn-sm BtnGroup-item" id="execution-log-tab-diff" role="tab"
                 aria-selected="false" aria-controls="execution-log-diff-panel" tabindex="-1">Diff</button>
             <button type="button" class="btn btn-sm BtnGroup-item" id="execution-log-tab-metrics" role="tab"
-                aria-selected="false" aria-controls="execution-log-metrics-panel" tabindex="-1">Metrics</button>
+                aria-selected="false" aria-controls="execution-log-metrics-panel" tabindex="-1">Timeline</button>
           </div>
           <div class="execution-log-toolbar">
             <button type="button" class="btn btn-sm" id="execution-log-load-a">Load A</button>
@@ -44,56 +43,10 @@ import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
             <strong>Drop a compact execution log</strong>
             <button type="button" class="btn btn-outline btn-sm" id="execution-log-choose">Choose file</button>
           </div>
-          <p class="text-small mt-2 mb-2" id="execution-log-status" role="status" hidden></p>
-          <div id="execution-log-results" hidden>
-            <div class="execution-log-toolbar mb-3">
-              <input type="search" class="form-control input-sm" id="execution-log-search" aria-label="Search execution log"
-                  placeholder="Search mnemonic, target, runner, or output">
-              <select class="form-select select-sm" id="execution-log-outcome" aria-label="Filter by outcome">
-                <option value="">All outcomes</option>
-                <option value="executed">Executed</option>
-                <option value="cache">Cache hits</option>
-                <option value="failed">Failed</option>
-                <option value="symlink">Symlinks</option>
-              </select>
-              <button type="button" class="btn btn-sm" id="execution-log-replace">Open another file</button>
-            </div>
-            <div class="execution-log-table">
-              <table class="width-full" aria-label="Execution log entries" id="execution-log-table">
-                <thead>
-                  <tr><th scope="col">Action</th><th scope="col">Target / output</th><th scope="col">Outcome</th>
-                    <th scope="col">Runner</th><th scope="col">Time</th></tr>
-                </thead>
-                <tbody id="execution-log-rows"></tbody>
-              </table>
-            </div>
-            <p class="color-fg-muted mt-3" id="execution-log-empty" hidden></p>
-            <div class="flex-items-center flex-wrap mt-2 execution-log-pagination" id="execution-log-pagination" hidden>
-              <button type="button" class="btn btn-sm" id="execution-log-prev">Previous</button>
-              <span class="text-small color-fg-muted" id="execution-log-page" role="status"></span>
-              <button type="button" class="btn btn-sm" id="execution-log-next">Next</button>
-            </div>
-            <section id="execution-log-detail" class="mt-4" aria-labelledby="execution-log-detail-heading" hidden>
-              <h2 id="execution-log-detail-heading" class="h3 mb-2" tabindex="-1"></h2>
-              <div id="execution-log-detail-body"></div>
-            </section>
-          </div>
+          {executionLogEntries(prefix: 'execution-log', allowUpload: true)}
         </div>
         <div id="execution-log-diff-panel" role="tabpanel" aria-labelledby="execution-log-tab-diff" hidden>
-          <div class="execution-log-toolbar flex-items-center mb-2" aria-label="Invocations in the graph" role="group">
-            <label><input id="execution-log-include-a" type="checkbox" checked disabled> Invocation A</label>
-            <label><input id="execution-log-include-b" type="checkbox" checked disabled> Invocation B</label>
-            <button type="button" class="btn btn-sm" id="execution-log-diff-fit" hidden>Fit graph</button>
-          </div>
           <p class="color-fg-muted" id="execution-log-diff-status" role="status"></p>
-          <canvas class="action-query-canvas execution-log-graph" id="execution-log-diff-canvas" tabindex="0"
-              aria-label="Execution dependency graph" aria-describedby="execution-log-diff-help" hidden></canvas>
-          <p class="text-small color-fg-muted mt-2" id="execution-log-diff-help" hidden>
-            Drag to pan and scroll to zoom. Select a node with a click or Page Up and Page Down.
-          </p>
-          <p class="text-small color-fg-muted" id="execution-log-diff-key" hidden>
-            Matched nodes show A on the left and B on the right. Gray nodes are unchanged.
-          </p>
           <section class="mt-4" id="execution-log-diff-list" aria-label="Changed entries" hidden>
             <h2 class="h3 mb-2">Changed entries</h2>
             <div class="execution-log-table">
@@ -147,5 +100,57 @@ import {toolsSidebar, toolSettingsLink} from 'app/bcr/tools.soy';
         </div>
       </div>
     </div>
+  </div>
+{/template}
+
+{template attachedExecutionLog}
+  {@param prefix: string}
+  <div class="execution-log-content">
+    <p class="text-small color-fg-muted" id="{$prefix}-summary" role="status"></p>
+    <div id="{$prefix}-invocation" class="text-small color-fg-muted"></div>
+    <details class="mb-3" id="{$prefix}-filters" hidden>
+      <summary>Mnemonics</summary>
+      <div class="tool-mnemonics mt-2" id="{$prefix}-mnemonics"></div>
+    </details>
+    {executionLogEntries(prefix: $prefix, allowUpload: false)}
+  </div>
+{/template}
+
+{template executionLogEntries visibility="private"}
+  {@param prefix: string}
+  {@param allowUpload: bool}
+  <p class="text-small mt-2 mb-2" id="{$prefix}-status" role="status" hidden></p>
+  <div id="{$prefix}-results" hidden>
+    <div class="execution-log-toolbar mb-3">
+      <input type="search" class="form-control input-sm" id="{$prefix}-search" aria-label="Search execution log"
+          placeholder="Search mnemonic, target, runner, or output">
+      <select class="form-select select-sm" id="{$prefix}-outcome" aria-label="Filter by outcome">
+        <option value="">All outcomes</option>
+        <option value="executed">Executed</option>
+        <option value="cache">Cache hits</option>
+        <option value="failed">Failed</option>
+        <option value="symlink">Symlinks</option>
+      </select>
+      {if $allowUpload}<button type="button" class="btn btn-sm" id="{$prefix}-replace">Open another file</button>{/if}
+    </div>
+    <div class="execution-log-table">
+      <table class="width-full" aria-label="Execution log entries" id="{$prefix}-table">
+        <thead>
+          <tr><th scope="col">Action</th><th scope="col">Target / output</th><th scope="col">Outcome</th>
+            <th scope="col">Runner</th><th scope="col">Time</th></tr>
+        </thead>
+        <tbody id="{$prefix}-rows"></tbody>
+      </table>
+    </div>
+    <p class="color-fg-muted mt-3" id="{$prefix}-empty" hidden></p>
+    <div class="flex-items-center flex-wrap mt-2 execution-log-pagination" id="{$prefix}-pagination" hidden>
+      <button type="button" class="btn btn-sm" id="{$prefix}-prev">Previous</button>
+      <span class="text-small color-fg-muted" id="{$prefix}-page" role="status"></span>
+      <button type="button" class="btn btn-sm" id="{$prefix}-next">Next</button>
+    </div>
+    <section id="{$prefix}-detail" class="mt-4" aria-labelledby="{$prefix}-detail-heading" hidden>
+      <h2 id="{$prefix}-detail-heading" class="h3 mb-2" tabindex="-1"></h2>
+      <div id="{$prefix}-detail-body"></div>
+    </section>
   </div>
 {/template}

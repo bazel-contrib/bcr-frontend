@@ -42,6 +42,25 @@ function invocationReceipt(progress, receivedAt) {
 
 /**
  * @param {!InvocationProgress} progress
+ * @param {?number} position
+ * @return {number} Number of terminal chunks received by the playhead.
+ */
+function logChunkCountAt(progress, position) {
+	const receipts = progress.logChunkReceipts;
+	let low = 0;
+	let high = receipts.length;
+	if (position === null) return high;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		const time = invocationReceipt(progress, receipts[middle]) ?? Infinity;
+		if (time <= position) low = middle + 1;
+		else high = middle;
+	}
+	return low;
+}
+
+/**
+ * @param {!InvocationProgress} progress
  * @param {?number=} stoppedAt
  * @return {?ReplayWindow}
  */
@@ -452,7 +471,7 @@ class InvocationReplay {
 		this.stopFrame_();
 		const at = Math.min(clock.end, clock.start + offset);
 		this.position_ = at >= clock.end ? null : at;
-		this.onPosition_(this.position_, true);
+		this.onPosition_(this.position_, false);
 		this.updateControls_();
 	}
 
@@ -560,6 +579,7 @@ exports = {
 	Completion,
 	InvocationReplay,
 	invocationReceipt,
+	logChunkCountAt,
 	invocationStart,
 	invocationWindow,
 };

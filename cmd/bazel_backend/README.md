@@ -454,7 +454,7 @@ Use HTTPS for scheduler HTTP upstreams outside loopback. Caller gRPC
 headers travel over TLS or a loopback connection. Bazel request metadata
 also travels over plaintext links so cache metrics can be correlated.
 
-## Capture an invocation and its action map
+## Capture an invocation and its action graph
 
 Build the Bazelisk-based launcher and put it on your path as `bazel`, or call
 the built executable directly.
@@ -470,8 +470,11 @@ The launcher respects the workspace's Bazel version. An existing
 `--bes_backend` in your Bazel configuration can supply the BES endpoint in
 place of `BCR_INVOKE_BES`. Use `--build_metadata=igroup=NAME` to put the build
 in an invocation group. Open the invocation by its printed UUID to see the
-Action Map. As actions complete, their branches are pruned. On completion the
-center dot marks completion. The outer ring is time zero. Action segments run
+Action Graph. As actions complete, their branches are pruned. On completion the
+center dot marks completion. In **Remaining Actions**, dependencies tend
+toward the center, and actions can move in two dimensions to make room for
+nearby nodes. Click a node to inspect its downstream path. In **Action Timing
+Epoch**, the outer ring is time zero. Action segments run
 inward as time advances, and their length shows action duration.
 Colors identify mnemonics, and arrows connect producers to consumers. Hover
 over a segment to see its timing and highlight its dependencies. The longest
@@ -479,16 +482,23 @@ chain of measured actions starts at 12 o’clock. Click an action to rotate
 its downstream dependency chain onto that spoke and show the incoming and
 outgoing edges of every action on the spoke. The left column lists the chain.
 Open mnemonic-colored circles mark steps without timing in dependency order.
-Click empty space or
-**Critical path** to restore the default. Use **Show edges** to toggle the
-dependency lines.
-Switch between **Remaining Actions**, **Action Timing (Epoch)**, and
-**Action Timing (Spiral)** in the Action Map. Spiral shows action completions
+Click empty space or **Critical path** to restore the default alignment.
+Enable **Show edges** to display dependency lines.
+Switch between **Remaining Actions**, **Action Timing Epoch**, and
+**Action Timing (Spiral)** in the Action Graph. Spiral shows action completions
 as mnemonic-colored ticks, with newer ticks nearer the center. Longer ticks
 indicate longer actions when duration is available. The hand around the
 target makes one rotation per build second.
 **Show full graph** restores the analyzed dependencies and observed outcomes.
 Use the replay controls above the invocation tabs to play or scrub the build.
+In **Terminal**, replay shows the output received by the selected time.
+Build event files do not record when progress messages were received. Choose
+**Latest** to see the full terminal output for an uploaded file.
+When the launcher attaches a command profile or compact execution log, the
+invocation gets a **Profile** or **Exec Log** tab with a **Download** button.
+Replay clips the profile timeline at the playhead and shows execution log
+entries as their recorded completions are reached. Choose **Latest** to see
+execution log entries without a reliable completion time.
 Scroll or pinch over the timeline to zoom, or use the zoom buttons. Drag the
 playhead to seek, or drag the background to pan when zoomed.
 Playback runs within the visible time range. The blue dotted circle tracks
@@ -519,3 +529,50 @@ If upload fails, the build keeps its own exit code and the launcher prints
 the local spool path. Retry with `bazel invoke upload UUID` using the same
 `BCR_INVOKE_URL` and optional token. Iroh attachment reads require the
 updated companion and browser module.
+
+## Control a Bazel Frontend
+
+Bazel Frontend lets an authorized controller run Bazel in a workspace where
+you have explicitly started a Bazelisk agent. The agent runs as your local
+user, so give the control token only to people you trust to execute code in
+that workspace. The backend saves up to 25 command lines and output tails per
+frontend. Keep credentials out of command arguments and build output.
+
+Build the backend and launcher, then generate independent tokens:
+
+```bash
+bazel build //cmd/bazel_backend //cmd/bazelisk
+umask 077
+openssl rand -hex 32 > frontend-agent.token
+openssl rand -hex 32 > frontend-control.token
+```
+
+Add these options to your existing `bazel_backend` command:
+
+```bash
+--bazel_frontend_agent_token_file=/absolute/path/frontend-agent.token
+--bazel_frontend_control_token_file=/absolute/path/frontend-control.token
+--bazel_frontend_state=/absolute/path/bazel-frontends.json
+```
+
+Give the HTTP API the viewer's web origin through `--http_allow_origin`.
+The gRPC and HTTP listeners bind to loopback when this feature is enabled.
+For a remote agent or browser, forward ports 1973 and 1974 respectively over
+SSH, or terminate TLS in a trusted proxy with loopback upstreams. The agent
+accepts `grpcs://host:port` for TLS.
+
+From the workspace you want to control on Linux or macOS:
+
+```bash
+BCR_FRONTEND_BACKEND=grpc://localhost:1973 \
+BCR_FRONTEND_AGENT_TOKEN_FILE=/absolute/path/frontend-agent.token \
+/absolute/path/to/bazelisk frontend
+```
+
+The agent connects outbound through the build event gRPC listener and reuses a
+local identity per workspace. In **Tools settings → Bazel Frontend**, set the
+HTTP origin (for example `http://localhost:1974`) and the **control** token.
+Open **Tools → Bazel Frontend**, then select the registered workspace. Use one
+argument per line. The controller starts one command at a time per workspace.
+The **Capture build artifacts with invoke** checkbox applies to **Build** and
+uses the same invocation capture settings as `bazelisk invoke build`.

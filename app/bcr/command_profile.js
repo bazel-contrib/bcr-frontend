@@ -8,7 +8,9 @@ const { BrowserEvent } = goog.requireType("goog.events");
 const soy = goog.require("goog.soy");
 const { Component } = goog.require("stack.ui");
 const { gzipDecode } = goog.require("bcrfrontend.common");
-const { commandProfile } = goog.require("soy.bcrfrontend.commandProfile");
+const { attachedCommandProfile, commandProfile } = goog.require(
+	"soy.bcrfrontend.commandProfile",
+);
 
 const MAX_BYTES = 128 * 1024 * 1024;
 const ROW_HEIGHT = 30;
@@ -30,7 +32,7 @@ let TraceEvent;
 /** @typedef {{name: string, counter: boolean, events: !Array<!TraceEvent>, ends: !Array<number>, low: number, high: number}} */
 let Track;
 
-/** @typedef {{start: number, end: number, count: number, tracks: !Array<!Track>}} */
+/** @typedef {{start: number, end: number, count: number, origin: number, tracks: !Array<!Track>}} */
 let Profile;
 
 /** @typedef {{track: !Track, event: !TraceEvent, left: number, right: number, top: number}} */
@@ -158,7 +160,15 @@ function readProfile(data) {
 			a.name.localeCompare(b.name, undefined, { numeric: true }),
 	);
 	for (const track of ordered) indexTrack(track);
-	return { tracks: ordered, start, end: Math.max(start + 1, end), count };
+	const metadata = /** @type {?Record} */ (document["otherData"] || null);
+	const origin = metadata?.["profile_start_ts"] != null ? 0 : start;
+	return {
+		tracks: ordered,
+		start,
+		end: Math.max(start + 1, end),
+		count,
+		origin,
+	};
 }
 
 /** @param {!Track} track */
@@ -214,9 +224,16 @@ function color(text) {
 }
 
 class CommandProfile extends Component {
-	/** @param {?DomHelper=} dom */
-	constructor(dom) {
+	/**
+	 * @param {?DomHelper=} dom
+	 * @param {boolean=} embedded
+	 */
+	constructor(dom, embedded = false) {
 		super(dom);
+		/** @private @const */ this.embedded_ = embedded;
+		/** @private @type {?number} */ this.elapsed_ = null;
+		/** @private @type {?ResizeObserver} */ this.resize_ = null;
+		/** @private */ this.pickerKey_ = "";
 		/** @private {?Profile} */
 		this.profile_ = null;
 		/** @private {!Array<!Track>} */
@@ -234,47 +251,23 @@ class CommandProfile extends Component {
 
 	/** @override */
 	createDom() {
-		this.setElementInternal(soy.renderAsElement(commandProfile));
+		this.setElementInternal(
+			soy.renderAsElement(
+				this.embedded_ ? attachedCommandProfile : commandProfile,
+			),
+		);
 	}
 
 	/** @override */
 	enterDocument() {
 		super.enterDocument();
 		const handler = this.getHandler();
-		const content = this.field_("drop").parentElement;
-		const file = /** @type {!HTMLInputElement} */ (this.field_("file"));
-		const drop = new FileDropHandler(/** @type {!Element} */ (content), true);
-		this.registerDisposable(drop);
-		for (const key of /** @type {!Array<string>} */ (["choose", "replace"]))
-			handler.listen(this.field_(key), "click", () => file.click());
-		handler.listen(file, "change", () => {
-			const selected = file.files?.[0];
-			file.value = "";
-			if (selected) void this.load_(selected);
-		});
-		handler.listen(content, "dragenter", (/** !BrowserEvent */ event) => {
-			const drag = /** @type {!DragEvent} */ (event.getBrowserEvent());
-			if (drag.dataTransfer?.types.includes("Files"))
-				content.classList.add("is-dragging");
-		});
-		handler.listen(content, "dragleave", (/** !BrowserEvent */ event) => {
-			if (!content.contains(/** @type {?Node} */ (event.relatedTarget)))
-				content.classList.remove("is-dragging");
-		});
-		handler.listen(
-			drop,
-			FileDropHandler.EventType.DROP,
-			(/** !BrowserEvent */ event) => {
-				content.classList.remove("is-dragging");
-				const drag = /** @type {!DragEvent} */ (event.getBrowserEvent());
-				const selected = drag.dataTransfer?.files[0];
-				if (selected) void this.load_(selected);
-			},
-		);
+		if (!this.embedded_) this.bindUpload_();
+		this.resize_ = new ResizeObserver(() => this.schedule_());
+		this.resize_.observe(this.field_("viewport"));
 		handler.listen(this.field_("search"), "input", () => this.filter_());
 		handler.listen(this.field_("position"), "input", () => this.schedule_());
 		handler.listen(this.field_("viewport"), "scroll", () => this.schedule_());
-		handler.listen(window, "resize", () => this.schedule_());
 		handler.listen(this.field_("zoom-in"), "click", () => this.zoomBy_(2));
 		handler.listen(this.field_("zoom-out"), "click", () => this.zoomBy_(0.5));
 		handler.listen(this.field_("reset"), "click", () => this.zoomBy_(0));
@@ -307,9 +300,64 @@ class CommandProfile extends Component {
 		);
 	}
 
+	/** @private */
+	bindUpload_() {
+		const handler = this.getHandler();
+		const content = this.field_("drop").parentElement;
+		const file = /** @type {!HTMLInputElement} */ (this.field_("file"));
+		const drop = new FileDropHandler(/** @type {!Element} */ (content), true);
+		this.registerDisposable(drop);
+		for (const key of /** @type {!Array<string>} */ (["choose", "replace"]))
+			handler.listen(this.field_(key), "click", () => file.click());
+		handler.listen(file, "change", () => {
+			const selected = file.files?.[0];
+			file.value = "";
+			if (selected) void this.load(selected);
+		});
+		handler.listen(content, "dragenter", (/** !BrowserEvent */ event) => {
+			const drag = /** @type {!DragEvent} */ (event.getBrowserEvent());
+			if (drag.dataTransfer?.types.includes("Files"))
+				content.classList.add("is-dragging");
+		});
+		handler.listen(content, "dragleave", (/** !BrowserEvent */ event) => {
+			if (!content.contains(/** @type {?Node} */ (event.relatedTarget)))
+				content.classList.remove("is-dragging");
+		});
+		handler.listen(
+			drop,
+			FileDropHandler.EventType.DROP,
+			(/** !BrowserEvent */ event) => {
+				content.classList.remove("is-dragging");
+				const drag = /** @type {!DragEvent} */ (event.getBrowserEvent());
+				const selected = drag.dataTransfer?.files[0];
+				if (selected) void this.load(selected);
+			},
+		);
+	}
+
+	/** @param {?number} elapsed Milliseconds from invocation start. */
+	seek(elapsed) {
+		if (elapsed === this.elapsed_) return;
+		this.elapsed_ = elapsed;
+		if (this.selected_ && this.selected_.end > this.cutoff_()) {
+			this.selected_ = null;
+			this.field_("detail").hidden = true;
+		}
+		if (this.profile_) this.updatePicker_();
+		this.schedule_();
+	}
+
+	/** @private @return {number} */
+	cutoff_() {
+		return this.elapsed_ === null
+			? Infinity
+			: (this.profile_?.origin || 0) + this.elapsed_ * 1000;
+	}
+
 	/** @override */
 	exitDocument() {
 		this.generation_++;
+		this.resize_?.disconnect();
 		cancelAnimationFrame(this.frame_);
 		this.frame_ = 0;
 		super.exitDocument();
@@ -327,10 +375,9 @@ class CommandProfile extends Component {
 	}
 
 	/**
-	 * @private
 	 * @param {!File} file
 	 */
-	async load_(file) {
+	async load(file) {
 		const generation = ++this.generation_;
 		const status = this.field_("status");
 		status.textContent = "Reading " + file.name + "…";
@@ -356,7 +403,7 @@ class CommandProfile extends Component {
 				" events · " +
 				profile.tracks.length +
 				" tracks";
-			this.field_("drop").hidden = true;
+			if (!this.embedded_) this.field_("drop").hidden = true;
 			this.field_("viewer").hidden = false;
 			this.filter_();
 		} catch (/** @type {*} */ error) {
@@ -410,11 +457,33 @@ class CommandProfile extends Component {
 			(a, b) => b.event.end - b.event.start - (a.event.end - a.event.start),
 		);
 		this.longest_.length = Math.min(this.longest_.length, 25);
+		this.pickerKey_ = "";
+		this.updatePicker_();
+		this.selected_ = null;
+		this.field_("detail").hidden = true;
+		this.field_("viewport").scrollTop = 0;
+		this.field_("empty").hidden = this.tracks_.length > 0;
+		this.field_("timeline").hidden = !this.tracks_.length;
+		this.field_("space").style.height = this.tracks_.length * ROW_HEIGHT + "px";
+		this.schedule_();
+	}
+
+	/** @private */
+	updatePicker_() {
+		const cutoff = this.cutoff_();
+		const key =
+			"entries:" +
+			this.longest_
+				.map(({ event }) => (event.end <= cutoff ? "1" : "0"))
+				.join("");
+		if (key === this.pickerKey_) return;
+		this.pickerKey_ = key;
 		const picker = /** @type {!HTMLSelectElement} */ (this.field_("events"));
 		picker.replaceChildren(
 			createDom("option", { "value": "" }, "Select an event"),
 		);
-		this.longest_.forEach(({ event }, index) =>
+		this.longest_.forEach(({ event }, index) => {
+			if (event.end > cutoff) return;
 			picker.add(
 				/** @type {!HTMLOptionElement} */ (
 					createDom(
@@ -423,16 +492,9 @@ class CommandProfile extends Component {
 						timeText(event.end - event.start) + " · " + event.name,
 					)
 				),
-			),
-		);
-		picker.disabled = !this.longest_.length;
-		this.selected_ = null;
-		this.field_("detail").hidden = true;
-		this.field_("viewport").scrollTop = 0;
-		this.field_("empty").hidden = this.tracks_.length > 0;
-		this.field_("timeline").hidden = !this.tracks_.length;
-		this.field_("space").style.height = this.tracks_.length * ROW_HEIGHT + "px";
-		this.schedule_();
+			);
+		});
+		picker.disabled = picker.options.length <= 1;
 	}
 
 	/** @private @param {number} factor */
@@ -504,6 +566,7 @@ class CommandProfile extends Component {
 			createDom("span", null, timeText(start + span - profile.start)),
 		);
 		this.marks_ = [];
+		const cutoff = this.cutoff_();
 		const first = Math.floor(viewport.scrollTop / ROW_HEIGHT);
 		for (let index = first; index < this.tracks_.length; index++) {
 			const top = index * ROW_HEIGHT - viewport.scrollTop;
@@ -524,7 +587,26 @@ class CommandProfile extends Component {
 			context.clip();
 			context.fillText(track.name, 7, top + ROW_HEIGHT / 2);
 			context.restore();
-			this.drawTrack_(context, track, top, labelWidth, plotWidth, start, span);
+			this.drawTrack_(
+				context,
+				track,
+				top,
+				labelWidth,
+				plotWidth,
+				start,
+				span,
+				cutoff,
+			);
+		}
+		if (cutoff >= start && cutoff <= start + span) {
+			context.fillStyle =
+				style.getPropertyValue("--fgColor-accent").trim() || "#0969da";
+			context.fillRect(
+				labelWidth + ((cutoff - start) / span) * plotWidth,
+				0,
+				1,
+				height,
+			);
 		}
 	}
 
@@ -537,8 +619,9 @@ class CommandProfile extends Component {
 	 * @param {number} width
 	 * @param {number} start
 	 * @param {number} span
+	 * @param {number} cutoff
 	 */
-	drawTrack_(context, track, top, labelWidth, width, start, span) {
+	drawTrack_(context, track, top, labelWidth, width, start, span, cutoff) {
 		const first = firstVisible(track.ends, start);
 		context.save();
 		context.beginPath();
@@ -556,11 +639,13 @@ class CommandProfile extends Component {
 			index++
 		) {
 			const event = track.events[index];
+			if (event.start > cutoff) break;
 			if (!track.counter && event.end < start) continue;
 			const x = labelWidth + ((event.start - start) / span) * width;
 			if (event.start > start + span && (!track.counter || !previous)) break;
 			const left = Math.max(labelWidth, x);
-			const end = labelWidth + ((event.end - start) / span) * width;
+			const end =
+				labelWidth + ((Math.min(event.end, cutoff) - start) / span) * width;
 			const pixels = Math.max(2, Math.min(labelWidth + width, end) - left);
 			if (track.counter) {
 				const scale = track.high - track.low || 1;
@@ -611,7 +696,7 @@ class CommandProfile extends Component {
 	 * @param {!TraceEvent} event
 	 */
 	showEvent_(track, event) {
-		if (!this.profile_) return;
+		if (!this.profile_ || event.end > this.cutoff_()) return;
 		this.selected_ = event;
 		this.field_("title").textContent = event.name;
 		this.field_("timing").textContent =

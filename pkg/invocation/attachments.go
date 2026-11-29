@@ -1,6 +1,7 @@
 package invocation
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"errors"
@@ -27,6 +28,23 @@ CREATE TABLE IF NOT EXISTS invocation_attachments (
   PRIMARY KEY (invocation_id, kind)
 );
 PRAGMA user_version = 8;`
+
+func (s *sqliteStorage) attachmentKinds(ctx context.Context, id string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind FROM invocation_attachments WHERE invocation_id = ? ORDER BY kind`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var kinds []string
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			return nil, err
+		}
+		kinds = append(kinds, kind)
+	}
+	return kinds, rows.Err()
+}
 
 func (s *Store) serveAttachment(w http.ResponseWriter, r *http.Request) {
 	id, kind := r.PathValue("id"), r.PathValue("kind")

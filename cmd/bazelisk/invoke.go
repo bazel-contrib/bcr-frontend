@@ -223,7 +223,7 @@ func runInvoke(startup, args []string) (int, error) {
 		if err != nil {
 			mapState = "unavailable"
 			_ = os.Remove(path)
-			fmt.Fprintf(os.Stderr, "invoke: action map unavailable: %v\n", err)
+			fmt.Fprintf(os.Stderr, "invoke: action graph unavailable: %v\n", err)
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && (exit.ExitCode() == 8 || exit.ExitCode() == -1) {
 				_ = os.Remove(dir)

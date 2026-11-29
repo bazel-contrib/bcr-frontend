@@ -518,7 +518,7 @@ class InvocationGroupsComponent extends Component {
 		this.syncGroupOptions_(url);
 		replaceViewerLocation(url);
 		this.updateViewLinks_(url);
-		this.selectView_(view || (group || id ? "current" : "groups"));
+		this.selectView_(view || "current");
 		const sameGroup = group === this.group_;
 		const sameRun = id === (this.requestedId_ || this.watchedId_);
 		if (

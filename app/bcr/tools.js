@@ -2,6 +2,7 @@
 goog.module("bcrfrontend.tools");
 
 const ActionQuery = goog.require("bcrfrontend.ActionQuery");
+const { BazelFrontendComponent } = goog.require("bcrfrontend.bazelFrontend");
 const CommandProfile = goog.require("bcrfrontend.CommandProfile");
 const Query = goog.require("bcrfrontend.Query");
 const ExecutionLog = goog.require("bcrfrontend.ExecutionLog");
@@ -71,6 +72,11 @@ class ToolsSelect extends ContentSelect {
 		}
 		if (name === "remote-worker") {
 			this.addTab(name, new RemoteWorkerComponent(this.dom_));
+			this.select(name, route);
+			return;
+		}
+		if (name === "bazel-frontend") {
+			this.addTab(name, new BazelFrontendComponent(this.dom_));
 			this.select(name, route);
 			return;
 		}

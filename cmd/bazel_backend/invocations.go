@@ -15,7 +15,9 @@ import (
 	"syscall"
 	"time"
 
+	frontendpb "github.com/bazel-contrib/bcr-frontend/build/stack/bazel/frontend/v1"
 	invocationpb "github.com/bazel-contrib/bcr-frontend/build/stack/bazel/invocation/v1"
+	"github.com/bazel-contrib/bcr-frontend/pkg/bazelfrontend"
 	"github.com/bazel-contrib/bcr-frontend/pkg/invocation"
 	"github.com/bazel-contrib/bcr-frontend/pkg/remotecache"
 	"github.com/bazel-contrib/bcr-frontend/pkg/remoteexecution"
@@ -161,6 +163,9 @@ func run() error {
 	incompleteAfter := flag.Duration("bes_backend_incomplete_after", 5*time.Minute, "grace period before an abandoned invocation is marked incomplete")
 	cache := registerCacheFlags()
 	execution := registerExecutionFlags()
+	frontendAgentToken := flag.String("bazel_frontend_agent_token_file", "", "token file for Bazel Frontend agent registration")
+	frontendControlToken := flag.String("bazel_frontend_control_token_file", "", "token file for controlling Bazel Frontends")
+	frontendState := flag.String("bazel_frontend_state", "bazel-frontends.json", "path for Bazel Frontend registration and command history")
 	flag.Parse()
 	if len(origins) == 0 {
 		origins = []string{"http://localhost:8080"}
@@ -228,6 +233,27 @@ func run() error {
 		return err
 	}
 	defer httpListener.Close()
+	var frontends *bazelfrontend.Service
+	if *frontendAgentToken != "" || *frontendControlToken != "" {
+		if *frontendAgentToken == "" || *frontendControlToken == "" {
+			return errors.New("Bazel Frontend requires both an agent token file and a control token file")
+		}
+		if !listener.Addr().(*net.TCPAddr).IP.IsLoopback() || !httpListener.Addr().(*net.TCPAddr).IP.IsLoopback() {
+			return errors.New("Bazel Frontend requires loopback gRPC and HTTP listeners")
+		}
+		agent, err := bazelfrontend.ReadToken(*frontendAgentToken)
+		if err != nil {
+			return err
+		}
+		control, err := bazelfrontend.ReadToken(*frontendControlToken)
+		if err != nil {
+			return err
+		}
+		frontends, err = bazelfrontend.Open(*frontendState, agent, control)
+		if err != nil {
+			return err
+		}
+	}
 	logger := log.New(os.Stderr, "bazel_backend: ", log.LstdFlags)
 	server := grpc.NewServer(grpc.KeepaliveParams(keepalive.ServerParameters{
 		Time: time.Minute, Timeout: 20 * time.Second,
@@ -244,6 +270,9 @@ func run() error {
 	}
 	buildpb.RegisterPublishBuildEventServer(server, publisher)
 	invocationpb.RegisterInvocationServiceServer(server, store)
+	if frontends != nil {
+		frontendpb.RegisterBazelFrontendServiceServer(server, frontends)
+	}
 	serveErrors := make(chan error, 5)
 	dedicatedCache, err := execution.dedicatedCache(cache)
 	if err != nil {
@@ -287,6 +316,9 @@ func run() error {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/", store.Handler(origins...))
+	if frontends != nil {
+		mux.Handle(bazelfrontend.HTTPPrefix, frontends.Handler(origins...))
+	}
 	if cacheMonitor != nil {
 		mux.Handle("/api/remote-cache/", cacheMonitor.Handler(origins...))
 	}

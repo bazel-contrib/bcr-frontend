@@ -8,6 +8,7 @@ import {
   octiconCircleSlash16,
   octiconDatabase16,
   octiconFile16,
+  octiconGear16,
   octiconGraph16,
   octiconLog16,
   octiconPulse16,
@@ -15,6 +16,7 @@ import {
   octiconStop16,
   octiconStopwatch16,
   octiconTerminal16,
+  octiconTools16,
   octiconXCircleFill16
 } from 'app/bcr/octicons.soy';
 
@@ -64,8 +66,9 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   <section class="bes-events-side-section">
     {sectionHeader(title: 'Tools')}
     <nav class="tools-sidebar-links" aria-label="Tools">
-      <a class="tools-sidebar-index" href="/tools">All tools</a>
+      {toolLink(id: 'catalog', label: 'All tools', href: '/tools')}
       {toolLinks(current: $current)}
+      {toolLink(id: 'settings', label: 'Tools settings', href: '/settings/tools')}
     </nav>
   </section>
 {/template}
@@ -76,6 +79,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {toolLink(id: 'invocations', label: 'Build Events', current: $current, diagram: $diagram)}
   {toolLink(id: 'remote-execution', label: 'Remote Execution', current: $current, diagram: $diagram)}
   {toolLink(id: 'remote-worker', label: 'Remote Worker', current: $current, diagram: $diagram)}
+  {toolLink(id: 'bazel-frontend', label: 'Bazel Frontend', current: $current, diagram: $diagram)}
   {toolLink(id: 'action-query', label: 'Action Query', current: $current, diagram: $diagram)}
   {toolLink(id: 'execution-log', label: 'Execution Log', current: $current, diagram: $diagram)}
   {toolLink(id: 'remote-cache', label: 'Remote Cache', current: $current, diagram: $diagram)}
@@ -86,15 +90,18 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 {template toolLink visibility="private"}
   {@param id: string}
   {@param label: string}
+  {@param? href: string}
   {@param? current: string}
   {@param? diagram: bool}
-  <a href="/tools/{$id}" class="{if $diagram}tools-net-face tools-net-face-{$id}{else}tools-sidebar-link{/if}"
+  <a href="{if $href}{$href}{else}/tools/{$id}{/if}" class="{if $diagram}tools-net-face tools-net-face-{$id}{else}tools-sidebar-link{/if}"
     {if $id == $current}aria-current="page"{/if}>
     <span class="tools-link-icon" aria-hidden="true">
       {switch $id}
+        {case 'catalog'}{octiconTools16()}
+        {case 'settings'}{octiconGear16()}
         {case 'invocations'}{octiconPulse16()}
         {case 'remote-execution'}{octiconServer16()}
-        {case 'remote-worker'}{octiconTerminal16()}
+        {case 'remote-worker', 'bazel-frontend'}{octiconTerminal16()}
         {case 'query', 'action-query'}{octiconGraph16()}
         {case 'execution-log'}{octiconLog16()}
         {case 'remote-cache'}{octiconDatabase16()}
@@ -114,11 +121,11 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         <div class="tools-net-sheet">
           <svg class="tools-net-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 556"
             aria-hidden="true" focusable="false">
-            <path class="tools-net-paper" d="M458 100H475L485 82H651L661 100H678V186H764V201L782 211V273L764 283V312L782 322V381L764 391V406H690L678 394V296H568V406H678V492H552L542 510H484L474 492H458V406H360L350 424H284L274 406H262V296H152V283L134 273V211L152 201V186H163L173 168H240L250 186H274L284 168H350L360 186H458Z"/>
-            <path class="tools-net-face-shade" d="M458 100H678V186H458Z M458 186H764V296H568V406H458Z M678 296H764V406H690L678 394Z M458 406H568V492H458Z"/>
+            <path class="tools-net-paper" d="M458 100H475L485 82H651L661 100H678V186H764V201L782 211V273L764 283V312L782 322V381L764 391V406H678V296H568V406H678V492H552L542 510H484L474 492H458V406H360L350 424H284L274 406H262V296H152V283L134 273V211L152 201V186H163L173 168H240L250 186H274L284 168H350L360 186H458Z"/>
+            <path class="tools-net-face-shade" d="M458 100H678V186H458Z M458 186H764V296H568V406H458Z M678 296H764V406H678Z M458 406H568V492H458Z"/>
             <path class="tools-net-back" d="M152 186H372V406H262V296H152Z"/>
             <path class="tools-net-score" d="M458 186H678V296H764 M458 186V406H568V492 M372 186V406 M475 100H661 M764 201V283 M764 312V391 M474 492H552 M274 406H360 M152 201V283 M163 186H250 M274 186H360"/>
-            <path class="tools-net-face-seam" d="M568 186V296H458 M372 296H262V186"/>
+            <path class="tools-net-face-seam" d="M568 100V296H458 M678 186V296 M372 296H262V186"/>
           </svg>
           <nav class="tools-net-links" aria-label="Bazel tools">
             {toolLinks(diagram: true)}
@@ -146,8 +153,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
     <div class="PageLayout-columns">
       <div class="PageLayout-pane bes-events-sidebar">
         <h1 class="h2 mb-2">Build Events</h1>
-        <p class="color-fg-muted mb-0">Upload a build events file or connect to a{sp}
-          <a href="https://github.com/bazel-contrib/bcr-frontend">build event stream backend</a>.</p>
+        <p class="color-fg-muted mb-0">Upload a build events file or connect to a build event stream backend.</p>
         <section class="bes-events-side-section" aria-label="Backend">
           {sectionHeader(title: 'Backend')}
           <form class="bes-backend-form {css('igroup-form')}" aria-label="Backend">
@@ -184,10 +190,10 @@ import {sectionHeader} from 'app/bcr/registry.soy';
       <div class="PageLayout-content bes-events-content">
         <nav class="UnderlineNav bes-events-nav" aria-label="Build event views">
           <div class="UnderlineNav-body">
+            <a class="UnderlineNav-item" id="igroup-nav-groups" href="/tools/invocations/-/groups" data-view="groups">Groups</a>
+            <a class="UnderlineNav-item" id="igroup-nav-group" href="/tools/invocations/-/group" data-view="group">Group</a>
             <a class="UnderlineNav-item" id="igroup-nav-current" href="/tools/invocations/-/current"
                 data-view="current" aria-current="location">Invocation</a>
-            <a class="UnderlineNav-item" id="igroup-nav-group" href="/tools/invocations/-/group" data-view="group">Group</a>
-            <a class="UnderlineNav-item" id="igroup-nav-groups" href="/tools/invocations/-/groups" data-view="groups">Groups</a>
             <a class="UnderlineNav-item" id="igroup-nav-tests" href="/tools/invocations/-/tests" data-view="tests">Tests</a>
             <a class="UnderlineNav-item" id="igroup-nav-upload" href="/tools/invocations/-/upload" data-view="upload">Upload</a>
           </div>
@@ -350,6 +356,11 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {@param idPrefix: string}
   <div class="bes-invocation">
     <header class="bes-invocation-heading">
+      <div class="bes-invocation-identity">
+        <span class="bes-invocation-icon {css('bes-heading-icon')}" aria-hidden="true"></span>
+        <h2 class="bes-invocation-title"><code class="{css('bes-heading-id')}"></code></h2>
+        <span class="bes-invocation-state text-small text-bold {css('bes-heading-state')}"></span>
+      </div>
       <section class="bes-replay {css('bes-replay')}" aria-label="Build replay" hidden>
         <div class="bes-replay-controls">
           <button class="btn btn-sm" type="button" data-replay="play">Play</button>
@@ -371,8 +382,6 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         </div>
       </section>
 
-      <span class="bes-invocation-icon {css('bes-heading-icon')}" aria-hidden="true"></span>
-      <h2 class="bes-invocation-title"><code class="{css('bes-heading-id')}"></code></h2>
       <div class="bes-tabs d-none {css('bes-tabs')}" role="tablist" aria-label="Invocation views">
         <button type="button" role="tab" id="{$idPrefix}-bes-tab-overview" aria-controls="{$idPrefix}-bes-panel-overview"
             aria-selected="true" tabindex="0">Overview</button>
@@ -383,11 +392,11 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         <button type="button" role="tab" id="{$idPrefix}-bes-tab-metrics" aria-controls="{$idPrefix}-bes-panel-metrics"
             aria-selected="false" tabindex="-1">Metrics</button>
         <button type="button" role="tab" id="{$idPrefix}-bes-tab-action-map" aria-controls="{$idPrefix}-bes-panel-action-map"
-            aria-selected="false" tabindex="-1">Action Map</button>
-      </div>
-      <div class="bes-invocation-timing">
-        <span class="bes-invocation-state text-small text-bold {css('bes-heading-state')}"></span>
-        <time class="text-mono bes-invocation-elapsed {css('bes-heading-elapsed')}" aria-label="Build elapsed time" hidden></time>
+            aria-selected="false" tabindex="-1">Action Graph</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-profile" aria-controls="{$idPrefix}-bes-panel-profile"
+            aria-selected="false" tabindex="-1" data-attachment-tab="profile" hidden>Profile</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-exec-log" aria-controls="{$idPrefix}-bes-panel-exec-log"
+            aria-selected="false" tabindex="-1" data-attachment-tab="execution-log" hidden>Exec Log</button>
       </div>
     </header>
     <div class="d-none {css('results')}">
@@ -462,7 +471,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <button type="button" class="btn btn-sm {css('bes-download-log')}" disabled>Download log</button>
         </div>
         <div class="bes-terminal bes-terminal-full {css('bes-log-full')}" tabindex="0"
-             role="region" aria-label="Full build terminal output"></div>
+             role="region" aria-label="Build terminal output"></div>
       </div>
 
       <div role="tabpanel" id="{$idPrefix}-bes-panel-tests" aria-labelledby="{$idPrefix}-bes-tab-tests" tabindex="0" hidden>
@@ -482,15 +491,15 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         <div class="{css('action-map-content')}" hidden>
           <div class="d-flex flex-wrap flex-items-center flex-justify-between mb-2">
             <div class="d-flex flex-wrap flex-items-center" style="gap:8px">
-              <div class="BtnGroup" role="group" aria-label="Action Map view">
+              <div class="BtnGroup" role="group" aria-label="Action Graph view">
                 <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="remaining" aria-pressed="true">Remaining Actions</button>
-                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="epoch" aria-pressed="false">Action Timing (Epoch)</button>
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="epoch" aria-pressed="false">Action Timing Epoch</button>
                 <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="spiral" aria-pressed="false">Action Timing (Spiral)</button>
               </div>
               <label class="text-small"><input type="checkbox" class="{css('action-map-full')}"> Show full graph</label>
-              <label class="text-small" data-action-map="edges" hidden><input type="checkbox" checked> Show edges</label>
+              <label class="text-small" data-action-map="edges" hidden><input type="checkbox"> Show edges</label>
             </div>
-            <div>
+            <div class="d-flex flex-wrap" style="gap:8px">
               <button class="btn btn-sm {css('action-map-critical')}" type="button" hidden>Critical path</button>
               <button class="btn btn-sm" type="button" data-action-map="fit">Fit</button>
             </div>
@@ -515,9 +524,26 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <span class="text-small color-fg-muted" data-action-map="download-status" role="status"></span>
         </div>
       </div>
+      {invocationAttachmentTab(idPrefix: $idPrefix, id: 'profile', kind: 'profile')}
+      {invocationAttachmentTab(idPrefix: $idPrefix, id: 'exec-log', kind: 'execution-log')}
     </div>
   </div>
 {/template}
+
+{template invocationAttachmentTab visibility="private"}
+  {@param idPrefix: string}
+  {@param id: string}
+  {@param kind: string}
+  <div role="tabpanel" id="{$idPrefix}-bes-panel-{$id}" aria-labelledby="{$idPrefix}-bes-tab-{$id}"
+      tabindex="0" data-invocation-attachment="{$kind}" hidden>
+    <div class="d-flex flex-items-center flex-justify-between mb-2">
+      <p class="text-small color-fg-muted mb-0" data-attachment-status role="status"></p>
+      <button type="button" class="btn btn-sm ml-auto" data-attachment-download="{$kind}">Download</button>
+    </div>
+    <div data-attachment-view></div>
+  </div>
+{/template}
+
 
 {template remoteCache}
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start">
@@ -602,6 +628,64 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   </dl>
 {/template}
 
+{template bazelFrontend}
+  <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
+    <div class="PageLayout-columns">
+      <aside class="PageLayout-pane bes-events-sidebar">
+        <h1 class="h2 mb-2">Bazel Frontend</h1>
+        <p class="color-fg-muted mb-0">Run Bazel commands in registered workspaces and review their results.</p>
+        <section class="bes-events-side-section" aria-label="Backend">
+          {sectionHeader(title: 'Backend')}
+          <div class="bes-backend-actions">
+            <button class="btn btn-primary btn-sm" type="button" data-bf="connect">Connect</button>
+            {toolSettingsLink()}
+            <span class="Label" data-bf="status" role="status">Disconnected</span>
+          </div>
+          <div class="bes-backend-detail text-small color-fg-muted" data-bf="connection-detail"></div>
+        </section>
+        {toolsSidebar(current: 'bazel-frontend')}
+      </aside>
+      <div class="PageLayout-content bes-events-content">
+        <nav class="UnderlineNav bes-events-nav" aria-label="Bazel Frontend views">
+          <div class="UnderlineNav-body">
+            <a class="UnderlineNav-item" data-bf="frontends-tab" href="/tools/bazel-frontend/frontends">Frontends</a>
+            <a class="UnderlineNav-item" data-bf="frontend-tab" href="/tools/bazel-frontend/frontend">Frontend</a>
+          </div>
+        </nav>
+        <section class="pt-3" data-bf="frontends" aria-label="Frontends"></section>
+        <section class="pt-3" data-bf="frontend" aria-label="Frontend" hidden>
+          <div data-bf="summary"></div>
+          <section class="mt-4 pt-3 border-top" data-bf="commands" aria-label="Run a command" hidden>
+            <h2 class="h3 mb-3">Run a command</h2>
+            <div class="bes-backend-form">
+              <label>Arguments (one per line)
+                <textarea class="form-control input-block text-mono" data-bf="args" rows="3" placeholder="//path:target"></textarea>
+              </label>
+              <details class="mb-1">
+                <summary>Startup arguments</summary>
+                <label class="d-block mt-2">Startup arguments (one --flag or --flag=value per line)
+                  <textarea class="form-control input-block text-mono" data-bf="startup-args" rows="2" placeholder="--ignore_all_rc_files"></textarea>
+                </label>
+              </details>
+              <label class="bes-group-option" title="Run bazel invoke build to capture the action graph, execution log, and command profile.">
+                <input type="checkbox" data-bf="invoke"> Capture build artifacts with invoke
+              </label>
+              <div class="bes-backend-actions">
+                <button class="btn btn-primary" type="button" data-bf-command="build">Build</button>
+                <button class="btn" type="button" data-bf-command="test">Test</button>
+                <button class="btn" type="button" data-bf-command="run">Run</button>
+                <button class="btn" type="button" data-bf-command="query">Query</button>
+              </div>
+              <p class="text-small mb-0" data-bf="command-status" role="status"></p>
+            </div>
+          </section>
+          <section class="mt-4 pt-3 border-top" data-bf="history" aria-label="Command history" hidden></section>
+        </section>
+      </div>
+    </div>
+  </div>
+{/template}
+
 {template remoteWorker}
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
     <div class="PageLayout-columns">
@@ -641,18 +725,11 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <nav aria-label="Remote execution breadcrumb">
             <ol class="rex-breadcrumb" data-rex="breadcrumb"><li><span aria-current="page">Scheduler</span></li></ol>
           </nav>
-          <div class="d-flex flex-wrap gap-2">
+          <div class="rex-navigation-actions">
             <a href="/tools/remote-execution/instances" class="btn btn-sm">Instances</a>
             <a href="/tools/remote-execution/manage" class="btn btn-sm">Manage pools and instances</a>
           </div>
         </header>
-        <div class="mt-3" data-rex="instance-filter" hidden>
-          <label>Execution instance
-            <select class="form-select ml-2" data-rex="instance-choice">
-              <option value="">All instances</option>
-            </select>
-          </label>
-        </div>
         <section class="pt-3" data-rex="browser-invite" aria-label="Join browser pool" hidden></section>
         <section class="rex-timeline" data-rex="timeline" aria-label="Live scheduling" hidden></section>
         <section class="pt-3 rex-panel" data-rex="panel" aria-label="Pools">
@@ -672,7 +749,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
       <button class="btn" data-rex="admin-load" type="submit">Load settings</button>
     </form>
     <p class="color-fg-muted" data-rex="admin-status" role="status"></p>
-    <form class="mb-4" data-rex="admin-instance-form" aria-label="Instance settings" hidden>
+    <form data-rex="admin-instance-form" aria-label="Instance settings" hidden>
       <h3 class="h4">Execution instance</h3>
       <div class="bes-backend-form">
         <label>REAPI instance name
@@ -685,21 +762,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         <button class="btn" data-rex="admin-save-instance" type="submit">Save instance</button>
       </div>
     </form>
-    <form class="mb-4" data-rex="admin-browser-form" aria-label="Create browser pool" hidden>
-      <h3 class="h4">Browser pools</h3>
-      <div data-rex="admin-browser-pools"></div>
-      <div class="bes-backend-form">
-        <p class="text-small color-fg-muted mb-0">A browser pool gets a dedicated Linux ARM64 execution instance with the same ID.</p>
-        <label>Browser pool ID
-          <input class="form-control input-block" data-rex="admin-browser-id" type="text" maxlength="128" required value="browser-01">
-        </label>
-        <label>Browser pool display name
-          <input class="form-control input-block" data-rex="admin-browser-name" type="text" maxlength="256" required value="Browser workers">
-        </label>
-        <button class="btn btn-primary" data-rex="admin-create-browser" type="submit">Create browser pool</button>
-      </div>
-    </form>
-    <form data-rex="admin-form" aria-label="Pool settings" hidden>
+    <form class="mt-4 pt-3 border-top" data-rex="admin-form" aria-label="Pool settings" hidden>
       <h3 class="h4">Worker pool</h3>
       <div class="bes-backend-form">
         <label>Pool to configure
@@ -724,6 +787,20 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <textarea class="form-control input-block" data-rex="admin-revoked" rows="2"></textarea>
         </label>
         <button class="btn btn-primary" data-rex="admin-save" type="submit">Save pool</button>
+      </div>
+    </form>
+    <form class="mt-4 pt-3 border-top" data-rex="admin-browser-form" aria-label="Create browser pool" hidden>
+      <h3 class="h4">Browser pools</h3>
+      <div data-rex="admin-browser-pools"></div>
+      <div class="bes-backend-form">
+        <p class="text-small color-fg-muted mb-0">A browser pool gets a dedicated Linux ARM64 execution instance with the same ID.</p>
+        <label>Browser pool ID
+          <input class="form-control input-block" data-rex="admin-browser-id" type="text" maxlength="128" required value="browser-01">
+        </label>
+        <label>Browser pool display name
+          <input class="form-control input-block" data-rex="admin-browser-name" type="text" maxlength="256" required value="Browser workers">
+        </label>
+        <button class="btn btn-primary" data-rex="admin-create-browser" type="submit">Create browser pool</button>
       </div>
     </form>
   </section>

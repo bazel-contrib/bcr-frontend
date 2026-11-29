@@ -11,7 +11,9 @@ go_library(
     importpath = "github.com/bazel-contrib/bcr-frontend/cmd/bazel_backend",
     visibility = ["//visibility:private"],
     deps = [
+        "//build/stack/bazel/frontend/v1:frontend",
         "//build/stack/bazel/invocation/v1:invocation",
+        "//pkg/bazelfrontend",
         "//pkg/invocation",
         "//pkg/remotecache",
         "//pkg/remoteexecution",

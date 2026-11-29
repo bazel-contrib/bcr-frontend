@@ -22,6 +22,7 @@ const { remoteExecution } = goog.require("soy.bcrfrontend.tools");
 let Record;
 
 const PATH = "/tools/remote-execution";
+const OPERATIONS_PAGE_SIZE = 25;
 const TITLES = {
 	instances: "Instances",
 	pool: "Pool",
@@ -142,6 +143,9 @@ function link(view, pool = "", worker = "", operation = "") {
 	return path;
 }
 
+/** @const {!Array<string>} */
+const WORKER_STATUSES = ["online", "draining", "offline"];
+
 /** @typedef {{view: string, pool: string, worker: string, operation: string}} */
 let ExecutionLocation;
 
@@ -235,16 +239,21 @@ function operationId(name) {
  * @param {string} title
  * @param {!Array<string>} headers
  * @param {!Array<!Array<(string|Element)>>} rows
+ * @param {string=} emptyMessage
  * @return {!Element}
  */
-function table(title, headers, rows) {
+function table(title, headers, rows, emptyMessage = "") {
 	const heading = createDom("h3", "h4 mb-2", title);
 	if (rows.length === 0)
 		return createDom(
 			"section",
 			null,
 			heading,
-			createDom("p", "color-fg-muted", "No " + title.toLowerCase() + " yet."),
+			createDom(
+				"p",
+				"color-fg-muted",
+				emptyMessage || "No " + title.toLowerCase() + " yet.",
+			),
 		);
 	const header = createDom(
 		"tr",
@@ -610,6 +619,13 @@ class RemoteExecutionComponent extends Component {
 		this.operation_ = "";
 		this.poolName_ = "";
 		this.workerName_ = "";
+		/** @private @const {!Set<string>} */ this.workerStatuses_ = new Set([
+			"online",
+			"draining",
+		]);
+		/** @private @type {!Array<!Record>} */ this.workers_ = [];
+		/** @private @type {!Array<string>} */ this.operationPageCursors_ = [""];
+
 		/** @private {?Record} */
 		this.schedulerStatus_ = null;
 		/** @private {?AbortController} */
@@ -654,6 +670,11 @@ class RemoteExecutionComponent extends Component {
 			"click",
 			(/** !events.BrowserEvent */ event) => {
 				const element = /** @type {!Element} */ (event.target);
+				const page = element.closest("button[data-operations-page]");
+				if (page) {
+					this.changeOperationsPage_(page);
+					return;
+				}
 				const invocation = element.closest("a[data-rex-invocation]");
 				if (invocation) {
 					if (this.backend_) {
@@ -701,7 +722,25 @@ class RemoteExecutionComponent extends Component {
 				this.saveManagedInstance_();
 			},
 		);
-		this.getHandler().listen(this.field_("instance-choice"), "change", () => this.refresh_());
+		this.getHandler().listen(
+			this.field_("panel"),
+			"change",
+			(/** !events.BrowserEvent */ event) => {
+				const target = event.target;
+				if (
+					!(target instanceof HTMLInputElement) ||
+					!target.hasAttribute("data-worker-status")
+				)
+					return;
+				const section = target.closest("[data-rex-workers]");
+				if (!section) return;
+				if (target.checked) this.workerStatuses_.add(target.value);
+				else this.workerStatuses_.delete(target.value);
+				const updated = this.workersTable_();
+				section.replaceWith(updated);
+				this.restoreWorkerFilterFocus_(updated, target.value);
+			},
+		);
 	}
 
 	/** @override @param {!Route} route */
@@ -748,7 +787,11 @@ class RemoteExecutionComponent extends Component {
 			this.timeline_?.close();
 			this.clearBrowserInvite_();
 		}
-		if (state.pool !== this.pool_) this.poolName_ = "";
+		if (state.pool !== this.pool_) {
+			this.poolName_ = "";
+			this.workers_ = [];
+			this.operationPageCursors_ = [""];
+		}
 		if (state.pool !== this.pool_ || state.worker !== this.worker_)
 			this.workerName_ = "";
 		this.view_ = state.view;
@@ -757,7 +800,6 @@ class RemoteExecutionComponent extends Component {
 		this.operation_ = state.operation;
 		this.renderBreadcrumb_();
 		this.field_("manage").hidden = this.view_ !== "manage";
-		this.field_("instance-filter").hidden = this.view_ !== "instances";
 		const panel = this.field_("panel");
 		panel.hidden = this.view_ === "manage";
 		if (!panel.hidden) panel.setAttribute("aria-label", TITLES[this.view_]);
@@ -1166,6 +1208,7 @@ class RemoteExecutionComponent extends Component {
 		this.iroh_ = null;
 		this.backend_ = "";
 		this.schedulerStatus_ = null;
+		this.operationPageCursors_ = [""];
 		if (this.view_ === "scheduler") this.empty_("Checking scheduler…");
 		const connection = new AbortController();
 		this.active_ = connection;
@@ -1313,9 +1356,10 @@ class RemoteExecutionComponent extends Component {
 	 * @param {string} path
 	 * @param {string} key
 	 * @param {!AbortSignal} signal
+	 * @param {number=} limit
 	 * @return {!Promise<!Array<!Record>>}
 	 */
-	async list_(path, key, signal) {
+	async list_(path, key, signal, limit = 500) {
 		const result = [];
 		let token = "";
 		do {
@@ -1327,7 +1371,7 @@ class RemoteExecutionComponent extends Component {
 			);
 			result.push(.../** @type {!Array<!Record>} */ (data[key] || []));
 			token = String(data["nextPageToken"] || "");
-		} while (token && result.length < 500);
+		} while (token && !signal.aborted && result.length < limit);
 		return result;
 	}
 
@@ -1361,6 +1405,169 @@ class RemoteExecutionComponent extends Component {
 		}
 	}
 
+	/** @private @return {!Element} */
+	workersTable_() {
+		const rows = this.workers_.filter((worker) =>
+			this.workerStatuses_.has(stateText(worker["state"])),
+		);
+		const section = table(
+			"Workers",
+			["Worker", "Status", "Slots", "Last seen"],
+			rows.map((worker) => [
+				viewLink(
+					valueText(worker["displayName"] || worker["workerId"]),
+					link("worker", this.pool_, String(worker["workerId"])),
+				),
+				stateLabel(worker["state"]),
+				String(worker["occupiedSlots"] || 0) +
+					" / " +
+					String(worker["totalSlots"] || 0),
+				tableTime(worker["lastSeenAt"]),
+			]),
+			this.workers_.length ? "No workers match the selected statuses." : "",
+		);
+		section.setAttribute("data-rex-workers", "");
+		const filters = createDom("div", {
+			"class": "bes-group-controls mb-2 text-small",
+			"role": "group",
+			"aria-label": "Worker status",
+		});
+		for (const state of WORKER_STATUSES) {
+			const checkbox = /** @type {!HTMLInputElement} */ (
+				createDom("input", {
+					"type": "checkbox",
+					"value": state,
+					"data-worker-status": "",
+				})
+			);
+			checkbox.checked = this.workerStatuses_.has(state);
+			if (checkbox.checked) checkbox.setAttribute("checked", "");
+			filters.append(
+				createDom(
+					"label",
+					"bes-group-option",
+					checkbox,
+					state.charAt(0).toUpperCase() + state.slice(1),
+				),
+			);
+		}
+		section.insertBefore(
+			filters,
+			section.firstElementChild?.nextSibling || null,
+		);
+		return section;
+	}
+
+	/**
+	 * @private
+	 * @param {!Element} scope
+	 * @param {string} state
+	 */
+	restoreWorkerFilterFocus_(scope, state) {
+		const field = /** @type {?HTMLElement} */ (
+			scope.querySelector('input[data-worker-status][value="' + state + '"]')
+		);
+		field?.focus({ preventScroll: true });
+	}
+
+	/** @private @param {!Element} button */
+	changeOperationsPage_(button) {
+		const navigation = button.closest("[data-operations-pagination]");
+		if (
+			this.view_ !== "pool" ||
+			!navigation ||
+			navigation.hasAttribute("aria-busy") ||
+			button.hasAttribute("disabled")
+		) return;
+		if (button.getAttribute("data-operations-page") === "next") {
+			const cursor = button.getAttribute("data-page-token");
+			if (!cursor) return;
+			this.operationPageCursors_.push(cursor);
+		} else {
+			if (this.operationPageCursors_.length <= 1) return;
+			this.operationPageCursors_.pop();
+		}
+		navigation.setAttribute("aria-busy", "true");
+		void this.refresh_();
+	}
+
+	/**
+	 * @private
+	 * @param {!Record} page
+	 * @param {!Map<string, string>} workerNames
+	 * @return {!Element}
+	 */
+	operationsTable_(page, workerNames) {
+		const rows = /** @type {!Array<!Record>} */ (page["operations"] || []);
+		const result = table(
+			"Operations",
+			["Action", "Status", "Worker", "Queued", "Invocation"],
+			rows.map((op) => {
+				const workerId = valueText(op["workerId"]);
+				const name = workerNames.get(workerId);
+				const worker = name
+					? viewLink(name, link("worker", this.pool_, workerId))
+					: null;
+				worker?.setAttribute("title", workerId);
+				return [
+					this.operationLink_(op, workerId === "—" ? "" : workerId),
+					stateLabel(op["state"]),
+					worker || workerId,
+					tableTime(op["queuedAt"]),
+					invocationLink(op),
+				];
+			}),
+		);
+		const number = this.operationPageCursors_.length;
+		const nextToken = String(page["nextPageToken"] || "");
+		if (number === 1 && !nextToken) return result;
+		const previous = /** @type {!HTMLButtonElement} */ (
+			createDom(
+				"button",
+				{
+					"type": "button",
+					"class": "btn btn-sm",
+					"data-operations-page": "previous",
+					"aria-label": "Previous operations page",
+				},
+				"Previous",
+			)
+		);
+		previous.disabled = number === 1;
+		const next = /** @type {!HTMLButtonElement} */ (
+			createDom(
+				"button",
+				{
+					"type": "button",
+					"class": "btn btn-sm",
+					"data-operations-page": "next",
+					"data-page-token": nextToken,
+					"aria-label": "Next operations page",
+				},
+				"Next",
+			)
+		);
+		next.disabled = !nextToken;
+		result.append(
+			createDom(
+				"nav",
+				{
+					"class": "d-flex flex-items-center flex-wrap gap-2 mt-2",
+					"data-operations-pagination": "",
+					"aria-label": "Operations pages",
+				},
+				previous,
+				createDom(
+					"span",
+					{ "class": "text-small color-fg-muted", "role": "status" },
+					"Page " + number.toLocaleString(),
+				),
+				next,
+			),
+		);
+		return result;
+	}
+
 	/**
 	 * @private
 	 * @param {!Array<!Element>} content
@@ -1371,8 +1578,28 @@ class RemoteExecutionComponent extends Component {
 			.map((/** !Element */ element) => element.outerHTML)
 			.join("");
 		if (panel.innerHTML !== next) {
+			const focused = document.activeElement;
+			const filter =
+				focused instanceof HTMLInputElement &&
+				panel.contains(focused) &&
+				focused.hasAttribute("data-worker-status")
+					? focused.value
+					: "";
+			const direction =
+				focused && panel.contains(focused)
+					? focused.getAttribute("data-operations-page")
+					: null;
 			removeChildren(panel);
 			content.forEach((/** !Element */ element) => appendChild(panel, element));
+			if (filter) this.restoreWorkerFilterFocus_(panel, filter);
+			if (direction) {
+				const enabled = /** @type {?HTMLElement} */ (
+					panel.querySelector(
+						'[data-operations-page="' + direction + '"]:enabled',
+					) || panel.querySelector("[data-operations-page]:enabled")
+				);
+				enabled?.focus({ preventScroll: true });
+			}
 		}
 	}
 
@@ -1478,30 +1705,10 @@ class RemoteExecutionComponent extends Component {
 	 * @return {!Element}
 	 */
 	renderInstances_(instances) {
-		const choice = /** @type {!HTMLSelectElement} */ (this.field_("instance-choice"));
-		const selected = choice.value;
-		for (let index = 0; index < instances.length; index++) {
-			const instance = instances[index];
-			const value = "instance:" + String(instance["name"]);
-			const label = instanceLabel(instance);
-			const existing = choice.options.item(index + 1);
-			if (existing) {
-				existing.value = value;
-				existing.textContent = label;
-			} else {
-				appendChild(choice, createDom("option", { value }, label));
-			}
-		}
-		choice.options.length = instances.length + 1;
-		choice.value = selected;
-		if (choice.selectedIndex < 0) choice.selectedIndex = 0;
-		const visible = choice.value
-			? instances.filter((instance) => choice.value === "instance:" + String(instance["name"]))
-			: instances;
 		return table(
 			"Execution instances",
 			["Instance", "REAPI name", "Pools", "Online workers", "Queued", "Leased", "Running"],
-			visible.map((instance) => [
+			instances.map((instance) => [
 				instanceLabel(instance),
 				String(instance["name"] || "—"),
 				instancePools(instance),
@@ -1576,13 +1783,23 @@ class RemoteExecutionComponent extends Component {
 				const detail = await this.read_(path, signal);
 				activity =
 					path + "/activity?after=" + String(detail["activitySequence"] || "0");
-				const workers = await this.list_(path + "/workers", "workers", signal);
-				const operations = await this.list_(
-					path + "/operations",
-					"operations",
+				const workers = await this.list_(
+					path + "/workers",
+					"workers",
+					signal,
+					Infinity,
+				);
+				const cursor =
+					this.operationPageCursors_[this.operationPageCursors_.length - 1];
+				const operations = await this.read_(
+					path +
+						"/operations?page_size=" +
+						OPERATIONS_PAGE_SIZE +
+						(cursor ? "&page_token=" + encodeURIComponent(cursor) : ""),
 					signal,
 				);
 				if (signal.aborted) return;
+				this.workers_ = workers;
 				const pool = /** @type {!Record} */ (detail["pool"]);
 				this.poolName_ = String(pool["displayName"] || this.pool_);
 				this.renderBrowserInvite_(pool);
@@ -1608,40 +1825,8 @@ class RemoteExecutionComponent extends Component {
 							" running · oldest queued " +
 							localTime(pool["oldestQueuedAt"]),
 					),
-					table(
-						"Workers",
-						["Worker", "Status", "Slots", "Last seen"],
-						workers.map((worker) => [
-							viewLink(
-								valueText(worker["displayName"] || worker["workerId"]),
-								link("worker", this.pool_, String(worker["workerId"])),
-							),
-							stateLabel(worker["state"]),
-							String(worker["occupiedSlots"] || 0) +
-								" / " +
-								String(worker["totalSlots"] || 0),
-							tableTime(worker["lastSeenAt"]),
-						]),
-					),
-					table(
-						"Operations",
-						["Action", "Status", "Worker", "Queued", "Invocation"],
-						operations.map((op) => {
-							const workerId = valueText(op["workerId"]);
-							const name = workerNames.get(workerId);
-							const worker = name
-								? viewLink(name, link("worker", this.pool_, workerId))
-								: null;
-							worker?.setAttribute("title", workerId);
-							return [
-								this.operationLink_(op, workerId === "—" ? "" : workerId),
-								stateLabel(op["state"]),
-								worker || workerId,
-								tableTime(op["queuedAt"]),
-								invocationLink(op),
-							];
-						}),
-					),
+					this.workersTable_(),
+					this.operationsTable_(operations, workerNames),
 				];
 			} else if (this.view_ === "worker" && this.pool_ && this.worker_) {
 				const workerPath =
