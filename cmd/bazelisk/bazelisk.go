@@ -37,6 +37,13 @@ func main() {
 		}
 		return
 	}
+	if id := os.Getenv("BAZEL_FRONTEND_ID"); id != "" {
+		code, err := runViaFrontend(id, args)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "bazelisk frontend:", err)
+		}
+		os.Exit(code)
+	}
 	if startup, args, ok := invocationArgs(args); ok {
 		code, err := runInvoke(startup, args)
 		if err != nil {

@@ -102,7 +102,7 @@ func dialFrontend(address string) (*grpc.ClientConn, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || u.Port() == "" || u.User != nil ||
 		u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("set BCR_FRONTEND_BACKEND to grpc://localhost:1975 or a grpcs://host:port endpoint")
+		return nil, errors.New("set BAZEL_FRONTEND_BACKEND to grpc://localhost:1975 or a grpcs://host:port endpoint")
 	}
 	var transport credentials.TransportCredentials
 	switch u.Scheme {
@@ -124,11 +124,11 @@ func runFrontend(args []string) error {
 	if len(args) != 0 {
 		return errors.New("usage: bazelisk frontend")
 	}
-	token, err := bazelfrontend.ReadToken(os.Getenv("BCR_FRONTEND_AGENT_TOKEN_FILE"))
+	token, err := bazelfrontend.ReadToken(os.Getenv("BAZEL_FRONTEND_AGENT_TOKEN_FILE"))
 	if err != nil {
-		return fmt.Errorf("BCR_FRONTEND_AGENT_TOKEN_FILE: %w", err)
+		return fmt.Errorf("BAZEL_FRONTEND_AGENT_TOKEN_FILE: %w", err)
 	}
-	conn, err := dialFrontend(os.Getenv("BCR_FRONTEND_BACKEND"))
+	conn, err := dialFrontend(os.Getenv("BAZEL_FRONTEND_BACKEND"))
 	if err != nil {
 		return err
 	}
@@ -203,7 +203,8 @@ func runFrontend(args []string) error {
 			}
 		} else {
 			if lastContact.IsZero() || lastError != "" {
-				fmt.Fprintf(os.Stderr, "frontend connected for %s\n", workspace)
+				id := sha256.Sum256(key)
+				fmt.Fprintf(os.Stderr, "frontend connected for %s (BAZEL_FRONTEND_ID=%x)\n", workspace, id[:16])
 			}
 			lastContact, lastError = time.Now(), ""
 			req.Completed = nil
@@ -307,7 +308,7 @@ func runFrontendProcess(ctx context.Context, exe, workspace string, args []strin
 	env := cmd.Environ()
 	cmd.Env = make([]string, 0, len(env))
 	for _, item := range env {
-		if !strings.HasPrefix(item, "BCR_FRONTEND_") {
+		if !strings.HasPrefix(item, "BAZEL_FRONTEND_") {
 			cmd.Env = append(cmd.Env, item)
 		}
 	}

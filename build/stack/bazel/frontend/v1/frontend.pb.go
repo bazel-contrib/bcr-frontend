@@ -143,6 +143,7 @@ type Command struct {
 	Command       string                 `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
 	Args          []string               `protobuf:"bytes,3,rep,name=args,proto3" json:"args,omitempty"`
 	Invoke        bool                   `protobuf:"varint,4,opt,name=invoke,proto3" json:"invoke,omitempty"`
+	Terminal      bool                   `protobuf:"varint,5,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -205,6 +206,13 @@ func (x *Command) GetInvoke() bool {
 	return false
 }
 
+func (x *Command) GetTerminal() bool {
+	if x != nil {
+		return x.Terminal
+	}
+	return false
+}
+
 type Operation struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -216,8 +224,6 @@ type Operation struct {
 	ExitCode     *int32                 `protobuf:"varint,7,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	OutputTail   string                 `protobuf:"bytes,8,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
 	InvocationId string                 `protobuf:"bytes,9,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
-	// Legacy completion payload from pre-streaming agents.
-	//
 	// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
 	QueryResult          []byte       `protobuf:"bytes,10,opt,name=query_result,json=queryResult,proto3" json:"query_result,omitempty"`
 	QueryResultAvailable bool         `protobuf:"varint,11,opt,name=query_result_available,json=queryResultAvailable,proto3" json:"query_result_available,omitempty"`
@@ -510,13 +516,11 @@ func (x *RunResponse) GetStdoutFormat() OutputFormat {
 }
 
 type ReportRunRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	IdentityKey []byte                 `protobuf:"bytes,1,opt,name=identity_key,json=identityKey,proto3" json:"identity_key,omitempty"`
-	SessionId   string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Response    *RunResponse           `protobuf:"bytes,3,opt,name=response,proto3" json:"response,omitempty"`
-	// The byte offset in the channel carried by this frame. Acknowledged frames
-	// may be replayed after a connection failure.
-	Offset        uint64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IdentityKey   []byte                 `protobuf:"bytes,1,opt,name=identity_key,json=identityKey,proto3" json:"identity_key,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Response      *RunResponse           `protobuf:"bytes,3,opt,name=response,proto3" json:"response,omitempty"`
+	Offset        uint64                 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -816,14 +820,11 @@ func (x *Frontend) GetInfoError() string {
 }
 
 type ExchangeRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	IdentityKey []byte                 `protobuf:"bytes,1,opt,name=identity_key,json=identityKey,proto3" json:"identity_key,omitempty"`
-	SessionId   string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Frontend    *Frontend              `protobuf:"bytes,3,opt,name=frontend,proto3" json:"frontend,omitempty"`
-	// The operation still running locally, if any.
-	ActiveOperationId string `protobuf:"bytes,4,opt,name=active_operation_id,json=activeOperationId,proto3" json:"active_operation_id,omitempty"`
-	// Repeated until the server acknowledges receipt with a successful response.
-	//
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	IdentityKey       []byte                 `protobuf:"bytes,1,opt,name=identity_key,json=identityKey,proto3" json:"identity_key,omitempty"`
+	SessionId         string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Frontend          *Frontend              `protobuf:"bytes,3,opt,name=frontend,proto3" json:"frontend,omitempty"`
+	ActiveOperationId string                 `protobuf:"bytes,4,opt,name=active_operation_id,json=activeOperationId,proto3" json:"active_operation_id,omitempty"`
 	// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
 	Completed          *Operation `protobuf:"bytes,5,opt,name=completed,proto3" json:"completed,omitempty"`
 	ActiveInvocationId string     `protobuf:"bytes,6,opt,name=active_invocation_id,json=activeInvocationId,proto3" json:"active_invocation_id,omitempty"`
@@ -1198,12 +1199,13 @@ var File_build_stack_bazel_frontend_v1_frontend_proto protoreflect.FileDescripto
 
 const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\n" +
-	",build/stack/bazel/frontend/v1/frontend.proto\x12\x17stack.bazel.frontend.v1\"r\n" +
+	",build/stack/bazel/frontend/v1/frontend.proto\x12\x17stack.bazel.frontend.v1\"\x8e\x01\n" +
 	"\aCommand\x12!\n" +
 	"\fstartup_args\x18\x01 \x03(\tR\vstartupArgs\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x03 \x03(\tR\x04args\x12\x16\n" +
-	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\x85\x05\n" +
+	"\x06invoke\x18\x04 \x01(\bR\x06invoke\x12\x1a\n" +
+	"\bterminal\x18\x05 \x01(\bR\bterminal\"\x85\x05\n" +
 	"\tOperation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12:\n" +
 	"\acommand\x18\x02 \x01(\v2 .stack.bazel.frontend.v1.CommandR\acommand\x12=\n" +

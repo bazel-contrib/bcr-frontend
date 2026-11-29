@@ -7,6 +7,7 @@ const CommandProfile = goog.require("bcrfrontend.CommandProfile");
 const Query = goog.require("bcrfrontend.Query");
 const ExecutionLog = goog.require("bcrfrontend.ExecutionLog");
 const dom = goog.require("goog.dom");
+const BrowserEvent = goog.requireType("goog.events.BrowserEvent");
 const soy = goog.require("goog.soy");
 const { Component, Route } = goog.require("stack.ui");
 const { ContentSelect } = goog.require("bcrfrontend.ContentSelect");
@@ -17,7 +18,9 @@ const { RemoteCacheComponent } = goog.require("bcrfrontend.remoteCache");
 const { RemoteExecutionComponent } = goog.require(
 	"bcrfrontend.remoteExecution",
 );
-const { remoteWorker, toolsCatalog, toolsSelect } = goog.require("soy.bcrfrontend.tools");
+const { remoteWorker, toolsCatalog, toolsSelect } = goog.require(
+	"soy.bcrfrontend.tools",
+);
 
 class ToolsSelect extends ContentSelect {
 	/** @param {?dom.DomHelper=} opt_domHelper */
@@ -133,18 +136,22 @@ class RemoteWorkerComponent extends Component {
 		script.src = "/browser-worker/dist/page.js";
 		script.onload = () => {
 			script.remove();
-			const mount = /** @type {?function(!HTMLElement):!Promise<void>} */ (window["bcrMountRemoteWorker"]);
+			const mount = /** @type {?function(!HTMLElement):!Promise<void>} */ (
+				window["bcrMountRemoteWorker"]
+			);
 			if (mount) {
 				mount(mountPoint).catch(() => {
-					mountPoint.textContent = "Could not start the Remote Worker panel.";
+					mountPoint.textContent =
+						"Could not start the Browser Tab Worker panel.";
 				});
 			} else {
-				mountPoint.textContent = "Remote Worker assets did not initialize.";
+				mountPoint.textContent =
+					"Browser Tab Worker assets did not initialize.";
 			}
 		};
 		script.onerror = () => {
 			script.remove();
-			mountPoint.textContent = "Remote Worker assets could not load.";
+			mountPoint.textContent = "Browser Tab Worker assets could not load.";
 		};
 		document.head.appendChild(script);
 	}
@@ -159,6 +166,35 @@ class ToolsCatalogComponent extends Component {
 	/** @override */
 	createDom() {
 		this.setElementInternal(soy.renderAsElement(toolsCatalog));
+	}
+
+	/** @override */
+	enterDocument() {
+		super.enterDocument();
+		const root = this.getElementStrict();
+		const tiles = /** @type {!HTMLElement} */ (
+			root.querySelector(".tools-net-links")
+		);
+		const title = /** @type {!HTMLElement} */ (
+			root.querySelector("[data-tool-preview-title]")
+		);
+		const summary = /** @type {!HTMLElement} */ (
+			root.querySelector("[data-tool-preview-text]")
+		);
+		this.getHandler().listen(
+			tiles,
+			["pointerover", "focusin"],
+			(/** !BrowserEvent */ event) => {
+				const target = event.target;
+				if (!(target instanceof Element)) return;
+				const tile = target.closest("[data-tool-preview]");
+				if (!tile) return;
+				const label = tile.getAttribute("data-tool-label");
+				if (title.textContent === label) return;
+				title.textContent = label;
+				summary.textContent = tile.getAttribute("data-tool-preview");
+			},
+		);
 	}
 }
 

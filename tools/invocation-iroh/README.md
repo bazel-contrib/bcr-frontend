@@ -73,7 +73,7 @@ override configuration, create
 the settings you need and restart both units. For example:
 
 ```ini
-BCR_FRONTEND_ORIGIN=http://localhost:8081
+BAZEL_FRONTEND_ORIGIN=http://localhost:8081
 BCR_IROH_ARGS="--relay=https://relay.example.com"
 ```
 

@@ -41,15 +41,23 @@ func invocationArgs(args []string) (startup, command []string, ok bool) {
 		if !strings.HasPrefix(flag, "--") {
 			break
 		}
-		if flag == args[i] && slices.Contains([]string{
-			"--bazelrc", "--output_base", "--install_base", "--output_user_root", "--host_jvm_args",
-			"--host_javabase", "--server_javabase", "--max_idle_secs", "--connect_timeout_secs",
-			"--command_port", "--io_nice_level", "--failure_detail_out", "--digest_function",
-		}, flag) {
+		if flag == args[i] && startupOptionTakesValue(flag) {
 			i++
 		}
 	}
 	return nil, nil, false
+}
+
+func startupOptionTakesValue(flag string) bool {
+	switch flag {
+	case "--bazelrc", "--output_base", "--install_base", "--output_user_root", "--host_jvm_args",
+		"--host_javabase", "--server_javabase", "--max_idle_secs", "--connect_timeout_secs",
+		"--command_port", "--io_nice_level", "--failure_detail_out", "--digest_function",
+		"--macos_qos_class", "--invocation_policy", "--jvm_out":
+		return true
+	default:
+		return false
+	}
 }
 
 type invokeOptions struct {

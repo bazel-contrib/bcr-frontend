@@ -76,15 +76,24 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 {template toolLinks visibility="private"}
   {@param? current: string}
   {@param? diagram: bool}
-  {toolLink(id: 'invocations', label: 'Build Events', current: $current, diagram: $diagram)}
-  {toolLink(id: 'remote-execution', label: 'Remote Execution', current: $current, diagram: $diagram)}
-  {toolLink(id: 'remote-worker', label: 'Remote Worker', current: $current, diagram: $diagram)}
-  {toolLink(id: 'bazel-frontend', label: 'Bazel Frontend', current: $current, diagram: $diagram)}
-  {toolLink(id: 'action-query', label: 'Action Query', current: $current, diagram: $diagram)}
-  {toolLink(id: 'execution-log', label: 'Execution Log', current: $current, diagram: $diagram)}
-  {toolLink(id: 'remote-cache', label: 'Remote Cache', current: $current, diagram: $diagram)}
-  {toolLink(id: 'command-profile', label: 'Command Profile', current: $current, diagram: $diagram)}
-  {toolLink(id: 'query', label: 'Query', current: $current, diagram: $diagram)}
+  {let $tools: map(
+    'invocations': record(label: 'Build Events', preview: 'Watch live builds or open a build events file. Use invocation groups to compare build times, cache rates, and test results.'),
+    'remote-execution': record(label: 'Remote Execution', preview: 'Inspect worker pools, queues, and individual operations. Watch the scheduler assign actions to workers.'),
+    'remote-worker': record(label: 'Browser Tab Worker', preview: 'Join a worker pool and contribute a Linux ARM64 execution slot while your browser tab stays open.'),
+    'bazel-frontend': record(label: 'Bazel Frontend', preview: 'Run Bazel commands in a connected workspace, follow their output, rerun commands, and explore the module graph.'),
+    'action-query': record(label: 'Action Query', preview: 'Explore actions and artifacts from an aquery file. Filter by mnemonic or group actions by Bazel package.'),
+    'execution-log': record(label: 'Execution Log', preview: 'Inspect spawns and timing in a compact execution log, or compare the actions from two builds.'),
+    'remote-cache': record(label: 'Remote Cache', preview: 'Watch cache uploads and downloads, transfer speeds, active connections, and disk usage.'),
+    'command-profile': record(label: 'Command Profile', preview: 'Open a Bazel command profile to explore its trace and see where the build spent time.'),
+    'query': record(label: 'Query', preview: 'Open a Bazel query protobuf to explore target dependencies. Hide source files to simplify the graph.')
+  ) /}
+  {let $order: $diagram
+    ? ['bazel-frontend', 'query', 'action-query', 'invocations', 'remote-execution', 'remote-worker', 'remote-cache', 'execution-log', 'command-profile']
+    : ['invocations', 'remote-execution', 'remote-worker', 'bazel-frontend', 'action-query', 'execution-log', 'remote-cache', 'command-profile', 'query'] /}
+  {for $id in $order}
+    {let $tool: $tools.get($id)! /}
+    {toolLink(id: $id, label: $tool.label, preview: $tool.preview, current: $current, diagram: $diagram)}
+  {/for}
 {/template}
 
 {template toolLink visibility="private"}
@@ -93,7 +102,9 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {@param? href: string}
   {@param? current: string}
   {@param? diagram: bool}
+  {@param? preview: string}
   <a href="{if $href}{$href}{else}/tools/{$id}{/if}" class="{if $diagram}tools-net-face tools-net-face-{$id}{else}tools-sidebar-link{/if}"
+    {if $diagram}data-tool-label="{$label}" data-tool-preview="{$preview ?? ''}"{/if}
     {if $id == $current}aria-current="page"{/if}>
     <span class="tools-link-icon" aria-hidden="true">
       {switch $id}
@@ -114,7 +125,10 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 
 {template toolsCatalog}
   <div class="tools-catalog">
-    <h1 class="h2 mb-2">Tools</h1>
+    <div class="d-flex flex-items-center flex-justify-between mb-2">
+      <h1 class="h2 mb-0">Tools</h1>
+      {toolSettingsLink()}
+    </div>
     <p class="color-fg-muted">Explore Bazel builds, action graphs, remote execution, and cache activity.</p>
     <figure class="tools-net">
       <div class="tools-net-window">
@@ -130,6 +144,11 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <nav class="tools-net-links" aria-label="Bazel tools">
             {toolLinks(diagram: true)}
           </nav>
+          {toolsNetTileNumbers()}
+          <div class="tools-net-preview-panel" role="status" aria-atomic="true">
+            <strong data-tool-preview-title>Tool preview</strong>
+            <p class="color-fg-muted mb-0" data-tool-preview-text>Hover over or focus a tile to see what the tool does.</p>
+          </div>
         </div>
       </div>
       <figcaption class="tools-net-caption">
@@ -145,6 +164,20 @@ import {sectionHeader} from 'app/bcr/registry.soy';
       </figcaption>
     </figure>
   </div>
+{/template}
+
+/** Label the top-left panel corners in the 820-by-556 fold-out viewBox. */
+{template toolsNetTileNumbers visibility="private"}
+  {for $tile in [
+    record(number: 1, x: 152, y: 186), record(number: 2, x: 262, y: 186), record(number: 3, x: 262, y: 296),
+    record(number: 4, x: 458, y: 100), record(number: 5, x: 458, y: 186), record(number: 6, x: 458, y: 296),
+    record(number: 8, x: 568, y: 186),
+    record(number: 9, x: 678, y: 186), record(number: 10, x: 678, y: 296),
+    record(number: 11, x: 458, y: 406), record(number: 12, x: 372, y: 186),
+    record(number: 13, x: 568, y: 100), record(number: 14, x: 568, y: 406)
+  ]}
+    <span class="tools-net-tile-number" style="left: {$tile.x * 100 / 820}%; top: {$tile.y * 100 / 556}%;" aria-hidden="true">{$tile.number}</span>
+  {/for}
 {/template}
 
 {template invocationGroups}
@@ -308,48 +341,6 @@ import {sectionHeader} from 'app/bcr/registry.soy';
     <span class="dotted-leader" aria-hidden="true"></span>
     <span><kbd>{$altKeyLabel}</kbd> <kbd>Shift</kbd> <kbd>{$key}</kbd></span>
   </a>
-{/template}
-
-{template invocationGroupUsage}
-  <section>
-    {sectionHeader(title: 'How Invocation Groups work')}
-    <div class="bes-group-usage">
-      <p>Run these commands from the root of the source checkout.</p>
-      <ol class="bes-group-setup">
-        <li>
-          <h3 class="h4">Build and start the backend</h3>
-          <pre><code>{'bazel build //cmd/bazel_backend'}{\n}
-          {'"$(bazel info bazel-bin)/cmd/bazel_backend/bazel_backend_/bazel_backend"'} \{\n}
-          {'  '}--bes_backend_grpc_listen=localhost:1973 --http_listen=localhost:1974 \{\n}
-          {'  '}--http_allow_origin=https://registry.bazel.build --bes_backend_sqlite=invocations.sqlite</code></pre>
-        </li>
-        <li>
-          <h3 class="h4">Build and start the Iroh companion for remote viewing</h3>
-          <p>On the backend machine, open another terminal in the same checkout.</p>
-          <pre><code>{'bazel build -c opt //tools/invocation-iroh'}{\n}
-          {'"$(bazel info -c opt bazel-bin)/tools/invocation-iroh/invocation-iroh"'} --backend-port 1974 --key-file ./iroh.key</code></pre>
-          <p>The companion creates <code>iroh.key</code> if it is missing. Reuse the same key file across restarts to keep a stable Iroh address.</p>
-          <p>The printed Iroh ticket looks like <code>bcr-iroh-v1:eyJlbmRwb2ludCI6…</code>. Paste the full ticket into <strong>Build Event Backend</strong> in Tools settings.</p>
-          <p>The browser uses the relay address in the ticket to reach the companion and presents the ticket’s access credential. The companion reads group data and streams build events from the backend’s local HTTP API.</p>
-        </li>
-        <li>
-          <h3 class="h4">Publish a grouped build</h3>
-          <p>Use an address reachable from Bazel for <code>--bes_backend</code>. Publishing all actions includes successful actions in the event graph.</p>
-          <pre><code>{'bazel build //path:target'} \{\n}
-          {'  '}--bes_backend=grpc://localhost:1973 \{\n}
-          {'  '}--bes_results_url=https://registry.bazel.build/tools/invocations/release/ \{\n}
-          {'  '}--build_metadata=igroup=release \{\n}
-          {'  '}--build_event_publish_all_actions</code></pre>
-          <p>Bazel appends the invocation ID to the results URL. Keep the trailing slash and match the group in the URL to the group in <code>--build_metadata</code>.</p>
-        </li>
-      </ol>
-      <details>
-        <summary class="text-small color-fg-muted">Run the backend with Bazel or develop the viewer locally</summary>
-        <p class="mt-2 mb-0">To run the backend with Bazel, use <code>{'bazel run //cmd/bazel_backend --'}</code> followed by the same flags. For local viewer development, set <code>--http_allow_origin=http://localhost:8080</code> and run:</p>
-        <pre><code>{'bazel run //app/bcr:release --//app/bcr:release_type=dummy'}</code></pre>
-      </details>
-    </div>
-  </section>
 {/template}
 
 {template invocationViewer}
@@ -629,6 +620,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 {/template}
 
 {template bazelFrontend}
+  {@param shortcutModifier: string}
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
     <div class="PageLayout-columns">
       <aside class="PageLayout-pane bes-events-sidebar">
@@ -642,6 +634,14 @@ import {sectionHeader} from 'app/bcr/registry.soy';
             <span class="Label" data-bf="status" role="status">Disconnected</span>
           </div>
           <div class="bes-backend-detail text-small color-fg-muted" data-bf="connection-detail"></div>
+        </section>
+        <section class="bes-events-side-section" aria-label="Keyboard Shortcuts">
+          {sectionHeader(title: 'Keyboard Shortcuts')}
+          <div class="d-flex flex-items-center text-small">
+            <span class="color-fg-muted">Run selected command</span>
+            <span class="dotted-leader" aria-hidden="true"></span>
+            <span><kbd>{$shortcutModifier}</kbd> <kbd>Enter</kbd></span>
+          </div>
         </section>
         {toolsSidebar(current: 'bazel-frontend')}
       </aside>
@@ -677,10 +677,9 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 {/template}
 
 {template frontendCommandPane}
-  {@param shortcutModifier: string}
   {@param shortcut: string}
   <div>
-    {frontendCommandForm(shortcutModifier: $shortcutModifier, shortcut: $shortcut)}
+    {frontendCommandForm(shortcut: $shortcut)}
     <section class="mt-3 pt-3 border-top" data-bf="output-section" aria-label="Command output" hidden>
       <div class="bf-output-header">
         <h2 class="h3 mb-0">Command output</h2>
@@ -696,22 +695,19 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 {/template}
 
 {template frontendCommandForm visibility="private"}
-  {@param shortcutModifier: string}
   {@param shortcut: string}
   <div class="bes-backend-form mt-3">
     <details>
       <summary>Startup arguments</summary>
-      <label class="d-block mt-2">Startup arguments (one --flag or --flag=value per line)
-        <textarea class="form-control input-block text-mono" data-bf="startup-args" rows="2" placeholder="--ignore_all_rc_files"></textarea>
-      </label>
+      <textarea class="form-control input-block text-mono mt-2" data-bf="startup-args" rows="2" placeholder="--ignore_all_rc_files" aria-label="Startup arguments" aria-describedby="bf-argument-help"></textarea>
     </details>
-    <label>Arguments (one per line)
-      <textarea class="form-control input-block text-mono" data-bf="args" rows="3" placeholder="//path:target"></textarea>
+    <label>Arguments
+      <textarea class="form-control input-block text-mono" data-bf="args" rows="3" placeholder="//path:target" aria-describedby="bf-argument-help"></textarea>
     </label>
+    <p class="text-small color-fg-muted mb-0" id="bf-argument-help">Use quotes to keep spaces inside an argument.</p>
     <div class="bes-backend-actions">
-      <button class="btn btn-primary bf-execute" type="button" data-bf="execute" aria-keyshortcuts="{$shortcut}">
+      <button class="btn btn-primary" type="button" data-bf="execute" aria-keyshortcuts="{$shortcut}">
         <span data-bf="execute-label">Build</span>
-        <span aria-hidden="true"><kbd>{$shortcutModifier}</kbd> <kbd>Enter</kbd></span>
       </button>
       <label class="bes-group-option" data-bf="invoke-option" title="Run bazel invoke build to capture the action graph, execution log, and command profile.">
         <input type="checkbox" data-bf="invoke"> Capture with invoke
@@ -725,12 +721,12 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
     <div class="PageLayout-columns">
       <aside class="PageLayout-pane bes-events-sidebar">
-        <h1 class="h2 mb-2">Remote Worker</h1>
+        <h1 class="h2 mb-2">Browser Tab Worker</h1>
         <p class="color-fg-muted mb-0">Join a browser pool to run Bazel actions in a Linux ARM64 guest. Keep this tab open while it contributes one execution slot.</p>
         {toolsSidebar(current: 'remote-worker')}
       </aside>
       <div class="PageLayout-content bes-events-content" data-remote-worker="">
-        <p class="color-fg-muted" role="status">Loading worker…</p>
+        <p class="color-fg-muted" role="status">Loading Browser Tab Worker…</p>
       </div>
     </div>
   </div>
@@ -833,65 +829,10 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           <input class="form-control input-block" data-rex="admin-browser-id" type="text" maxlength="128" required value="browser-01">
         </label>
         <label>Browser pool display name
-          <input class="form-control input-block" data-rex="admin-browser-name" type="text" maxlength="256" required value="Browser workers">
+          <input class="form-control input-block" data-rex="admin-browser-name" type="text" maxlength="256" required value="Browser Tab Workers">
         </label>
         <button class="btn btn-primary" data-rex="admin-create-browser" type="submit">Create browser pool</button>
       </div>
     </form>
-  </section>
-{/template}
-
-{template remoteExecutionUsage}
-  <section aria-label="Remote execution usage">
-    <div class="bes-group-usage">
-      <h2 class="h3 mb-0">Set up remote execution</h2>
-      <p class="mb-0"><code>bazel_backend</code> schedules actions and serves the remote cache. Bazel submits actions over gRPC. Workers connect to the scheduler over HTTP or through an Iroh gateway.</p>
-      <ol class="bes-group-setup">
-        <li>
-          <h3 class="h4">Start the scheduler</h3>
-          <p>Run these commands in the BCR frontend source checkout. Set <code>--http_allow_origin</code> to the origin serving this page.</p>
-          <pre><code>umask 077{\n}
-          {'for role in client viewer admin; do openssl rand -hex 32 > "$role-token"; done'}{\n}
-          {'bazel build //cmd/bazel_backend //tools/remote-execution-worker/...'}{\n}
-          {'bazel-bin/cmd/bazel_backend/bazel_backend_/bazel_backend'} \{\n}
-          {'  '}--remote_execution_client_token_file=client-token --remote_execution_viewer_token_file=viewer-token \{\n}
-          {'  '}--remote_execution_admin_token_file=admin-token --remote_execution_sqlite=execution.sqlite \{\n}
-          {'  '}--remote_execution_grpc_listen=127.0.0.1:1971 \{\n}
-          {'  '}--remote_cache_grpc_listen=127.0.0.1:1972 --remote_cache_dir=cache \{\n}
-          {'  '}--bes_backend_grpc_listen=127.0.0.1:1973 --http_listen=127.0.0.1:1974 \{\n}
-          {'  '}--http_allow_origin=http://localhost:8081</code></pre>
-          <p>To serve this page locally on port 8081, run <code>{'bazel run //app/bcr:release --//app/bcr:release_type=dummy -- --port=8081'}</code>.</p>
-        </li>
-        <li>
-          <h3 class="h4">Issue a pool ticket and save the pool</h3>
-          <p>Set <code>IROH_RELAY</code> to your relay URL, then start the gateway in another terminal.</p>
-          <pre><code>umask 077{\n}
-          {'openssl rand -hex 32 > linux-enrollment-token'}{\n}
-          {'bazel-bin/tools/remote-execution-worker/remote-execution-gateway'} \{\n}
-          {'  --backend=127.0.0.1:1974 --relay="$IROH_RELAY" --key-file=gateway.key'} \{\n}
-          {'  '}--ticket-dir=tickets --pool-token=linux=linux-enrollment-token</code></pre>
-          <p>Save the scheduler admin HTTP origin and admin token in Tools settings. Open <strong>Manage pools and instances</strong> and load the settings. Create the REAPI instance <code>builds</code>, then assign it to a pool with ID <code>linux</code>, property <code>OSFamily=Linux</code>, and the gateway ID from <code>tickets/gateway.id</code>.</p>
-        </li>
-        <li>
-          <h3 class="h4">Start workers and connect the viewer</h3>
-          <p>Give each worker the same <code>tickets/pool-linux.ticket</code>. The ticket has no automatic expiration. Each worker needs its own persistent identity file, Linux x86-64, Bubblewrap, and <code>prlimit</code>.</p>
-          <pre><code>{'bazel-bin/tools/remote-execution-worker/remote-execution-worker'} \{\n}
-          {'  '}--ticket-file=tickets/pool-linux.ticket --identity-file=worker-01.key --name=worker-01</code></pre>
-          <p>In Tools settings, enter the scheduler origin and viewer token, or paste a read-only Iroh viewer ticket. In Remote Execution, click <strong>Connect</strong> and check <strong>Pools</strong> for an online worker.</p>
-          <p><strong>Scheduler</strong> shows readiness, work in flight, and recent activity. Open a pool to watch queued actions move onto worker lanes and into completed work. A service monitor can check <code>/api/remote-execution/readyz</code> on the shared HTTP listener.</p>
-        </li>
-        <li>
-          <h3 class="h4">Run a Bazel build</h3>
-          <p>In your build workspace, set <code>EXECUTION_CLIENT_TOKEN</code> to the configured client token. Use the execution gRPC listener for both <code>--remote_executor</code> and <code>--remote_cache</code>, and match the pool’s instance and platform properties.</p>
-          <pre><code>{'bazel build //path:target'} \{\n}
-          {'  '}--remote_executor=grpc://127.0.0.1:1971 --remote_cache=grpc://127.0.0.1:1971 \{\n}
-          {'  '}--remote_instance_name=builds \{\n}
-          {'  --remote_header="authorization=Bearer $EXECUTION_CLIENT_TOKEN"'} \{\n}
-          {'  '}--remote_default_exec_properties=OSFamily=Linux \{\n}
-          {'  '}--spawn_strategy=remote --remote_local_fallback=false</code></pre>
-          <p>Add <code>--remote_accept_cached=false</code> to test worker execution with remote cache reads disabled. The <strong>Pool</strong> tab shows which worker ran each action.</p>
-        </li>
-      </ol>
-    </div>
   </section>
 {/template}

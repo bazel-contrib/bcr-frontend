@@ -202,6 +202,14 @@ func (s *Service) Run(req *pb.RunRequest, stream pb.BazelFrontendService_RunServ
 	if err != nil {
 		return err
 	}
+	if req.GetCommand().GetTerminal() {
+		defer func() {
+			// Cancel even if the caller disconnected before it received the operation ID.
+			_, _ = s.CancelCommand(context.WithoutCancel(ctx), &pb.CancelCommandRequest{
+				FrontendId: req.GetFrontendId(), OperationId: op.Id,
+			})
+		}()
+	}
 	if err := stream.Send(&pb.RunResponse{CommandId: op.Id, State: op.State}); err != nil {
 		return err
 	}

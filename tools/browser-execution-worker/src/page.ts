@@ -58,7 +58,7 @@ export async function mountRemoteWorker(root: HTMLElement): Promise<void> {
   const initialInvite = fragment.has("invite") ? fragment : undefined;
   if (initialInvite) history.replaceState(null, "", location.pathname + location.search);
   const response = await fetch(new URL("../worker-panel.html", import.meta.url));
-  if (!response.ok) throw new Error("Could not load the Remote Worker panel");
+  if (!response.ok) throw new Error("Could not load the Browser Tab Worker panel");
   const template = document.createElement("template");
   template.innerHTML = await response.text();
   root.replaceChildren(template.content);

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"syscall"
 	"time"
 
 	pb "github.com/bazel-contrib/bcr-frontend/build/stack/bazel/frontend/v1"
@@ -36,15 +37,19 @@ func frontendCommandArgs(cmd *pb.Command, id string) ([]string, pb.OutputFormat,
 	if at < 0 {
 		at = len(args)
 	}
-	flags := []string{"--invocation_id=" + id}
 	output := pb.OutputFormat_OUTPUT_FORMAT_RAW
+	var flags []string
+	switch cmd.Command {
+	case "build", "test", "run", "query", "module-graph", "aquery", "cquery", "coverage":
+		flags = append(flags, "--invocation_id="+id)
+	}
 	if cmd.Command == "module-graph" {
 		flags = append(flags, "--output=json")
 		output = pb.OutputFormat_OUTPUT_FORMAT_MODULE_GRAPH_JSON
 	}
 	if cmd.Command == "query" {
 		format, specified := frontendQueryFormat(cmd.Args)
-		if !specified {
+		if !specified && !cmd.Terminal {
 			format = "proto"
 			flags = append(flags, "--output=proto")
 		}
@@ -123,6 +128,9 @@ func executeFrontendCommand(ctx, runCtx context.Context, cancel context.CancelFu
 			var exit *exec.ExitError
 			if errors.As(err, &exit) {
 				code := int32(exit.ExitCode())
+				if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+					code = 128 + int32(status.Signal())
+				}
 				result.ExitCode = &code
 			} else {
 				fmt.Fprintln(stderr, err)

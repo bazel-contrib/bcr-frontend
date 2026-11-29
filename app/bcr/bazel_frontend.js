@@ -101,11 +101,66 @@ function frontendPath(id) {
 }
 
 /**
+ * Split a command line into literal arguments. Quotes and backslashes only
+ * affect token boundaries. The launcher receives argv directly.
  * @param {string} value
+ * @param {string} field
  * @return {!Array<string>}
  */
-function argumentsFromLines(value) {
-	return value.split(/\r?\n/).filter((line) => line.trim() !== "");
+function parseArguments(value, field) {
+	/** @type {!Array<string>} */
+	const args = [];
+	let quote = "";
+	let word = "";
+	let started = false;
+	for (let i = 0; i < value.length; i++) {
+		const char = value.charAt(i);
+		if (char === "\\" && quote !== "'") {
+			const next = value.charAt(i + 1);
+			if (!next) throw new Error("Trailing backslash in " + field + ".");
+			if (next === "\n") {
+				i++;
+				continue;
+			}
+			if (!quote || ['"', "\\", "$", "`"].includes(next)) {
+				word += next;
+				started = true;
+				i++;
+				continue;
+			}
+		}
+		if (quote) {
+			if (char === quote) quote = "";
+			else word += char;
+		} else if (char === '"' || char === "'") {
+			quote = char;
+			started = true;
+		} else if (/\s/.test(char)) {
+			if (started) args.push(word);
+			word = "";
+			started = false;
+		} else {
+			word += char;
+			started = true;
+		}
+	}
+	if (quote) throw new Error("Unclosed quote in " + field + ".");
+	if (started) args.push(word);
+	return args;
+}
+
+/**
+ * @param {!Array<string>} args
+ * @return {string}
+ */
+function formatArguments(args) {
+	return args
+		.map((/** string */ arg) =>
+			/^[\w/@:.,=+-]+$/.test(arg)
+				? arg
+				: '"' + arg.replace(/["\\$`]/g, "\\$&") + '"',
+		)
+		.join(" ");
 }
 
 /**
@@ -448,7 +503,7 @@ function commandLine(op) {
 	const command = /** @type {!Record} */ (op["command"] || {});
 	const startup = /** @type {!Array<string>} */ (command["startupArgs"] || []);
 	const args = /** @type {!Array<string>} */ (command["args"] || []);
-	return [
+	return formatArguments([
 		"bazel",
 		...startup,
 		...(command["invoke"] ? ["invoke"] : []),
@@ -456,11 +511,7 @@ function commandLine(op) {
 			? ["mod", "graph", "--output=json"]
 			: [String(command["command"])]),
 		...args,
-	]
-		.map((/** string */ arg) =>
-			/^[\w/@:.,=+-]+$/.test(arg) ? arg : JSON.stringify(arg),
-		)
-		.join(" ");
+	]);
 }
 
 /**
@@ -628,11 +679,9 @@ class FrontendCommandSelect extends ContentSelect {
 class FrontendCommandComponent extends Component {
 	/** @override */
 	createDom() {
-		const mac = useCommandKey();
 		this.setElementInternal(
 			soy.renderAsElement(frontendCommandPane, {
-				shortcutModifier: mac ? "Command" : "Ctrl",
-				shortcut: mac ? "Meta+Enter" : "Control+Enter",
+				shortcut: useCommandKey() ? "Meta+Enter" : "Control+Enter",
 			}),
 		);
 	}
@@ -671,7 +720,11 @@ class BazelFrontendComponent extends Component {
 
 	/** @override */
 	createDom() {
-		this.setElementInternal(soy.renderAsElement(bazelFrontend));
+		this.setElementInternal(
+			soy.renderAsElement(bazelFrontend, {
+				shortcutModifier: useCommandKey() ? "Command" : "Ctrl",
+			}),
+		);
 	}
 
 	/** @override */
@@ -725,12 +778,19 @@ class BazelFrontendComponent extends Component {
 				if (!(button instanceof HTMLButtonElement)) return;
 				if (button === this.field_("execute") && this.canRun_) {
 					const draft = this.readDraft_();
-					void this.action_("/commands", {
-						"command": this.command_,
-						"args": argumentsFromLines(draft.args),
-						"startupArgs": argumentsFromLines(draft.startup),
-						"invoke": this.command_ === "build" && draft.invoke,
-					});
+					try {
+						void this.action_("/commands", {
+							"command": this.command_,
+							"args": parseArguments(draft.args, "arguments"),
+							"startupArgs": parseArguments(draft.startup, "startup arguments"),
+							"invoke": this.command_ === "build" && draft.invoke,
+						});
+					} catch (/** @type {*} */ error) {
+						this.field_("command-status").textContent =
+							error instanceof Error
+								? error.message
+								: "Invalid command arguments.";
+					}
 				} else if (button.hasAttribute("data-bf-operation")) {
 					const id = button.getAttribute("data-bf-operation");
 					const op = this.operations_.find((item) => item["id"] === id);
@@ -1063,10 +1123,12 @@ class BazelFrontendComponent extends Component {
 			);
 			const previous = /** @type {!Record} */ (latest?.["command"] || {});
 			const draft = this.drafts_.get(command) || {
-				args: /** @type {!Array<string>} */ (previous["args"] || []).join("\n"),
-				startup: /** @type {!Array<string>} */ (
-					previous["startupArgs"] || []
-				).join("\n"),
+				args: formatArguments(
+					/** @type {!Array<string>} */ (previous["args"] || []),
+				),
+				startup: formatArguments(
+					/** @type {!Array<string>} */ (previous["startupArgs"] || []),
+				),
 				invoke: Boolean(previous["invoke"]),
 			};
 			args.value = draft.args;
@@ -1078,7 +1140,7 @@ class BazelFrontendComponent extends Component {
 		}
 		args.placeholder =
 			command === "query"
-				? "deps(//path:target)"
+				? `"deps(//path:target, 2)"`
 				: command === "module-graph"
 					? "Optional graph arguments"
 					: "//path:target";

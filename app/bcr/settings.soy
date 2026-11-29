@@ -9,7 +9,7 @@ import {
   sectionHeader
 } from 'app/bcr/registry.soy';
 
-import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
+import {toolSetupNav} from 'app/bcr/settings_setup.soy';
 
 {template settingsSelect}
   {@inject pathUrl: string}
@@ -84,8 +84,8 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
         {toolConnectionTest()}
       </form>
     </div>
-    <section class="bes-events-side-section" aria-label="Remote Worker settings">
-      {sectionHeader(title: 'Remote Worker')}
+    <section class="bes-events-side-section" aria-label="Browser Tab Worker settings">
+      {sectionHeader(title: 'Browser Tab Worker')}
       <div class="bes-backend-form">
         <label class="FormControl-label width-full">Default input limit per action (MiB)
           <input class="form-control input-block" type="number" min="1" step="1" data-tool-setting="worker-input-limit">
@@ -111,41 +111,11 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
     <section class="bes-events-side-section" aria-label="Usage">
       {sectionHeader(title: 'Usage')}
       {toolArchitecture()}
-      <div class="tool-settings-usage">
-        {invocationGroupUsage()}
-        <section aria-label="Remote Cache usage">
-          {sectionHeader(title: 'Set up the remote cache')}
-          <p>Start <code>bazel_backend</code> with a cache listener and a storage directory. To proxy an existing cache and collect metrics, use <code>--remote_cache_backend=grpc://localhost:9072</code> as the storage backend. Use the HTTP listener for the status API.</p>
-          <pre><code>--remote_cache_grpc_listen=localhost:1972 \{\n}
-          --remote_cache_dir=./remote-cache --remote_cache_max_bytes=10737418240 \{\n}
-          --http_listen=localhost:1974</code></pre>
-          <p>Pass <code data-tool-endpoint="bazel-cache"></code> to Bazel. Open <a href="/tools/remote-cache">Remote Cache</a> and click <strong>Connect</strong>.</p>
-        </section>
-        {remoteExecutionUsage()}
-        <section aria-label="Bazel Frontend usage">
-          {sectionHeader(title: 'Register a Bazel Frontend')}
-          <p>Build the launcher and backend. Start the backend with distinct token files using <code>--bazel_frontend_agent_token_file</code> and <code>--bazel_frontend_control_token_file</code>. Add <code>--bazel_frontend_grpc_listen=127.0.0.1:1975</code> for a dedicated agent listener.</p>
-          <pre><code>{'bazel build //cmd/bazelisk //cmd/bazel_backend'}</code></pre>
-          <p>From the workspace you want to control, start the launcher with the agent token file:</p>
-          <pre><code>BCR_FRONTEND_BACKEND=grpc://localhost:1975 \{\n}
-          BCR_FRONTEND_AGENT_TOKEN_FILE=/path/to/frontend-agent.token \{\n}
-          /path/to/bazelisk frontend</code></pre>
-          <p>Set the control token in the form above and open <a href="/tools/bazel-frontend">Bazel Frontend</a>. The control token allows commands to run with the agent’s local permissions.</p>
-        </section>
-        <section aria-label="File-based tools usage">
-          {sectionHeader(title: 'Open local Bazel files')}
-          <p>Run these commands in your workspace, then drop the generated file into the corresponding tool.</p>
-          <p><a href="/tools/query">Query</a></p>
-          <pre><code>{'bazel query "deps(//absl/strings)" --output=proto > query.pb'}</code></pre>
-          <p><a href="/tools/action-query">Action Query</a></p>
-          <pre><code>{'bazel aquery "deps(//pkg:target)" --output=proto > actions.pb'}</code></pre>
-          <p><a href="/tools/execution-log">Execution Log</a></p>
-          <pre><code>{'bazel build //pkg:target --execution_log_compact_file=execution.log.zst'}</code></pre>
-          <p><a href="/tools/command-profile">Command Profile</a></p>
-          <pre><code>{'bazel build //pkg:target --profile=command.profile.gz'}</code></pre>
-          <p>Bazel also keeps the latest trace at <code>{'$(bazel info output_base)/command.profile.gz'}</code>.</p>
-        </section>
-      </div>
+    </section>
+    <section class="bes-events-side-section" aria-label="Setup">
+      {sectionHeader(title: 'Setup')}
+      {toolSetupNav()}
+      <div class="{css('content')}"></div>
     </section>
   </div>
 {/template}
@@ -170,55 +140,186 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
 
 {template toolArchitecture visibility="private"}
   <figure class="tool-architecture" aria-label="Bazel tool architecture">
-    <div class="tool-architecture-scroll">
+    <div class="tool-architecture-scroll" role="region" aria-label="Service connections" tabindex="0">
       <div class="tool-architecture-sheet">
-        <svg class="tool-architecture-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 530" aria-hidden="true">
+        <svg class="tool-architecture-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 788" aria-hidden="true" focusable="false">
           <defs>
             <marker id="tool-architecture-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto-start-reverse">
               <path d="M0 0L6 3L0 6Z"/>
             </marker>
           </defs>
-          <g class="tool-architecture-edges">
-            <path d="M706 109V244" marker-end="url(#tool-architecture-arrow)"/>
-            <path d="M170 256H581" marker-end="url(#tool-architecture-arrow)"/>
-            <path d="M170 294H581" marker-end="url(#tool-architecture-arrow)"/>
-            <path d="M170 332H581" marker-end="url(#tool-architecture-arrow)"/>
-            <path d="M706 359V423H410V453M706 423H600V453M706 423H790V453"/>
+          <g class="tool-architecture-boundaries">
+            <rect class="tool-architecture-clients" x="24" y="178" width="206" height="572" rx="9"/>
+            <rect class="tool-architecture-backend" x="617" y="148" width="436" height="602" rx="9"/>
+          </g>
+          <g class="tool-architecture-edges" marker-end="url(#tool-architecture-arrow)">
+            <path d="M584 75H1007V148"/>
+            <path d="M210 234H650"/>
+            <path d="M210 312H650"/>
+            <path d="M230 404H650"/>
+            <path d="M230 544H650"/>
+            <path d="M230 709H650"/>
+            <path d="M820 362H858"/>
+            <path d="M942 398V419"/>
+            <path d="M820 540H858"/>
+            <path d="M820 558H839V632H858"/>
+            <path d="M735 574V609"/>
+            <path d="M1026 540H1075"/>
+            <path d="M1026 632H1075"/>
           </g>
           <g class="tool-architecture-boxes">
-            <rect x="553" y="32" width="306" height="77" rx="7"/>
-            <path d="M553 58H859M570 45H573M580 45H583M590 45H593"/>
-            <rect x="33" y="244" width="137" height="115" rx="7"/>
-            <rect x="581" y="244" width="250" height="115" rx="7"/>
-            <rect x="336" y="453" width="148" height="54" rx="7"/>
-            <rect x="526" y="453" width="148" height="54" rx="7"/>
-            <rect x="716" y="453" width="148" height="54" rx="7"/>
+            <rect x="324" y="45" width="260" height="60" rx="7"/>
+            <path d="M324 63H584M337 54H340M347 54H350M357 54H360M372 63V55Q372 50 377 50H436Q441 50 441 55V63"/>
+            <rect x="44" y="213" width="166" height="119" rx="7"/>
+            <rect x="44" y="369" width="166" height="58" rx="7"/>
+            <rect x="650" y="207" width="170" height="54" rx="7"/>
+            <rect x="650" y="292" width="170" height="135" rx="7"/>
+            <rect x="858" y="326" width="168" height="72" rx="7"/>
+            <rect x="858" y="419" width="168" height="68" rx="7"/>
+            <rect x="650" y="514" width="170" height="60" rx="7"/>
+            <rect x="858" y="514" width="168" height="52" rx="7"/>
+            <rect x="858" y="606" width="168" height="52" rx="7"/>
+            <rect x="650" y="609" width="170" height="54" rx="7"/>
+            <rect x="650" y="682" width="170" height="54" rx="7"/>
+            <rect x="1075" y="505" width="148" height="70" rx="7"/>
+            <rect x="1075" y="597" width="148" height="70" rx="7"/>
           </g>
         </svg>
-        <div class="tool-architecture-node" style="--x:78.44%;--y:15.5%"><strong>Browser tab</strong></div>
-        <div class="tool-architecture-node" style="--x:11.28%;--y:56.9%"><strong>Bazel</strong></div>
-        <div class="tool-architecture-node" style="--x:78.44%;--y:56.9%">
-          <strong>bazel_backend</strong><span>Build events · Cache · Scheduler</span>
-        </div>
-        <div class="tool-architecture-node" style="--x:45.56%;--y:90.55%"><strong>Worker 1</strong></div>
-        <div class="tool-architecture-node" style="--x:66.67%;--y:90.55%"><strong>Worker 2</strong></div>
-        <div class="tool-architecture-node" style="--x:87.78%;--y:90.55%"><strong>Worker 3</strong></div>
-        <div class="tool-architecture-edge tool-architecture-browser" style="--x:78.44%;--y:33.35%">
-          <div>Build Events <code data-tool-endpoint="bes"></code></div>
-          <div>Remote Cache <code data-tool-endpoint="cache"></code></div>
-          <div>Scheduler <code data-tool-endpoint="scheduler"></code></div>
-          <div>Scheduler admin <code data-tool-endpoint="admin"></code></div>
-        </div>
-        <code class="tool-architecture-edge" style="--x:41.67%;--y:48.3%" data-tool-endpoint="bazel-bes"></code>
-        <code class="tool-architecture-edge" style="--x:41.67%;--y:55.47%" data-tool-endpoint="bazel-cache"></code>
-        <code class="tool-architecture-edge" style="--x:41.67%;--y:62.64%" data-tool-endpoint="bazel-executor"></code>
-        <div class="tool-architecture-edge tool-architecture-worker" style="--x:78.44%;--y:74.2%">
-          Workers <code data-tool-endpoint="worker"></code>
-        </div>
+        {call architectureLabel}
+          {param x: 454 /}{param y: 84 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Browser tab · Tools UI</strong>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 795 /}{param y: 75 /}{param kind: 'edge' /}
+          {param content kind="html"}
+            <strong>HTTP APIs or Iroh viewer ticket</strong>
+            <span class="tool-architecture-endpoint">Build Events <code data-tool-endpoint="bes"></code></span>
+            <span class="tool-architecture-endpoint">Remote Cache <code data-tool-endpoint="cache"></code></span>
+            <span class="tool-architecture-endpoint">Scheduler <code data-tool-endpoint="scheduler"></code></span>
+            <span class="tool-architecture-endpoint">Scheduler admin <code data-tool-endpoint="admin"></code></span>
+            <span class="tool-architecture-endpoint">Frontend control <code data-tool-endpoint="frontend-origin"></code></span>
+          {/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 127 /}{param y: 196 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Build clients</strong>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 127 /}{param y: 273 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Bazel Frontend</strong><span>Runs Bazel</span><code>bazel invoke build</code><span>captures extra artifacts</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 127 /}{param y: 398 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Bazel</strong><span>CLI or CI</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 127 /}{param y: 539 /}{param kind: 'node' /}
+          {param content kind="html"}<span>Both clients use<br>the same Bazel flags</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 835 /}{param y: 171 /}{param kind: 'node' /}
+          {param content kind="html"}<strong><code>bazel_backend</code></strong>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 735 /}{param y: 234 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Frontend pool</strong><span>Registered frontends</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 422 /}{param y: 234 /}{param kind: 'edge' /}
+          {param content kind="html"}<strong>Register and receive commands</strong><code>BAZEL_FRONTEND_BACKEND=grpc://localhost:1975</code>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 421 /}{param y: 312 /}{param kind: 'edge' /}
+          {param content kind="html"}
+            <strong>Upload by invocation ID</strong>
+            <code>BCR_INVOKE_URL=http://localhost:1974</code>
+            <span>Capture aquery before build, upload as it starts</span>
+            <span>Upload execution log and profile after</span>
+          {/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 735 /}{param y: 359 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Build Events backend</strong><span>Events and attachments</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 421 /}{param y: 404 /}{param kind: 'edge' /}
+          {param content kind="html"}
+            <strong>Stream build events · gRPC</strong><code data-tool-endpoint="bazel-bes"></code>
+            <code>--build_metadata=igroup=NAME</code>
+          {/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 942 /}{param y: 362 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>SQLite</strong><span>Invocations and events</span><code>--bes_backend_sqlite</code>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 942 /}{param y: 453 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Invocation groups</strong><span>Compare runs, metrics,<br>and test results by name</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 421 /}{param y: 544 /}{param kind: 'edge' /}
+          {param content kind="html"}
+            <strong>Run actions remotely · gRPC / REAPI</strong>
+            <code data-tool-endpoint="bazel-executor"></code><code>--remote_instance_name=NAME</code>
+          {/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 735 /}{param y: 544 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Execution scheduler</strong><span>REAPI instances and pools</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 942 /}{param y: 540 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Worker pools</strong><span>Route by platform</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 942 /}{param y: 632 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Browser pool</strong><span>Linux ARM64 slots</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 1149 /}{param y: 540 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Native workers</strong><span>Iroh gateway<br>or HTTP worker API</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 1149 /}{param y: 632 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Browser Tab<br>Worker</strong><span>HTTP worker API</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 1080 /}{param y: 710 /}{param kind: 'edge' /}
+          {param content kind="html"}<strong>Worker API or gateway</strong><code data-tool-endpoint="worker"></code>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 735 /}{param y: 636 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Execution cache</strong><span>Action results and CAS</span>{/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 421 /}{param y: 709 /}{param kind: 'edge' /}
+          {param content kind="html"}
+            <strong>Read and write cached results · gRPC / REAPI</strong>
+            <code data-tool-endpoint="bazel-cache"></code>
+          {/param}
+        {/call}
+        {call architectureLabel}
+          {param x: 735 /}{param y: 709 /}{param kind: 'node' /}
+          {param content kind="html"}<strong>Remote cache</strong><span>Cache-only listener</span>{/param}
+        {/call}
       </div>
     </div>
-    <figcaption class="color-fg-muted text-small mt-2">Bazel uses its configured RPC endpoints. The browser reads the APIs directly or through Iroh. Workers poll the scheduler for actions and exchange data with its cache.<span class="tool-architecture-scroll-note"> Scroll sideways to see all connections.</span></figcaption>
+    <figcaption class="color-fg-muted text-small mt-2">
+      For remote execution, point both <code>--remote_executor</code> and <code>--remote_cache</code> at the execution listener so Bazel and the workers share the execution cache.
+      The separate cache listener can serve builds that only need caching. Scroll sideways if needed.
+    </figcaption>
   </figure>
+{/template}
+
+/** Position a label in the 1240-by-788 architecture viewBox. */
+{template architectureLabel visibility="private"}
+  {@param x: int}
+  {@param y: int}
+  {@param kind: string}
+  {@param content: html}
+  <div class="tool-architecture-{$kind}" style="--x: {$x * 100 / 1240}%; --y: {$y * 100 / 788}%;">
+    {$content}
+  </div>
 {/template}
 
 {template settingsAppearanceComponent}

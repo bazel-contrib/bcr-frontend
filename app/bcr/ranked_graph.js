@@ -85,6 +85,70 @@ function placeRanks(ranks, compact = []) {
 	return { positions, width, height };
 }
 
+/**
+ * Condense dependency cycles into a DAG and give each cycle a common rank.
+ * @param {!Array<!Array<number>>} linksOut
+ * @param {!Array<!Array<number>>} linksIn
+ * @return {!Array<number>}
+ */
+function rankConnectedComponents(linksOut, linksIn) {
+	const visited = new Uint8Array(linksOut.length);
+	/** @type {!Array<number>} */
+	const finished = [];
+	for (let start = 0; start < linksOut.length; start++) {
+		/** @type {!Array<number>} */
+		const pending = [start];
+		while (pending.length) {
+			const node = /** @type {number} */ (pending.pop());
+			if (node < 0) {
+				finished.push(~node);
+			} else if (!visited[node]) {
+				visited[node] = 1;
+				pending.push(~node);
+				for (const consumer of linksOut[node]) pending.push(consumer);
+			}
+		}
+	}
+	const component = new Int32Array(linksOut.length).fill(-1);
+	let count = 0;
+	for (let i = finished.length - 1; i >= 0; i--) {
+		const start = finished[i];
+		if (component[start] >= 0) continue;
+		/** @type {!Array<number>} */
+		const pending = [start];
+		component[start] = count;
+		while (pending.length) {
+			const node = /** @type {number} */ (pending.pop());
+			for (const input of linksIn[node]) {
+				if (component[input] >= 0) continue;
+				component[input] = count;
+				pending.push(input);
+			}
+		}
+		count++;
+	}
+	/** @type {!Array<!Set<number>>} */
+	const links = Array.from({ length: count }, () => new Set());
+	/** @type {!Array<number>} */
+	const indegrees = Array.from({ length: count }, () => 0);
+	linksOut.forEach((outgoing, index) => {
+		const from = component[index];
+		for (const consumer of outgoing) {
+			const to = component[consumer];
+			if (from === to || links[from].has(to)) continue;
+			links[from].add(to);
+			indegrees[to]++;
+		}
+	});
+	const ranks = /** @type {!Array<number>} */ (
+		topologicalRanks(
+			indegrees,
+			links.map((link) => Array.from(link)),
+		)
+	);
+	return linksOut.map((_, index) => ranks[component[index]]);
+}
+
 exports = {
 	NODE_WIDTH,
 	NODE_HEIGHT,
@@ -92,5 +156,6 @@ exports = {
 	COLUMN_GAP,
 	PADDING,
 	topologicalRanks,
+	rankConnectedComponents,
 	placeRanks,
 };

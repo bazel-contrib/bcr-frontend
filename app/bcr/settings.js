@@ -25,6 +25,7 @@ const {
 } = goog.require("bcrfrontend.toolSettings");
 const { settingsAppearanceComponent, settingsSelect, settingsToolsComponent } =
 	goog.require("soy.bcrfrontend.settings");
+const { toolSetupPane } = goog.require("soy.bcrfrontend.settingsSetup");
 
 /**
  * @enum {string}
@@ -138,7 +139,9 @@ function validWorkerInputLimit(value) {
 	const limit = Number(value);
 	return (
 		value === "" ||
-		(limit >= 1 && Number.isInteger(limit) && Number.isSafeInteger(limit * 1024 * 1024))
+		(limit >= 1 &&
+			Number.isInteger(limit) &&
+			Number.isSafeInteger(limit * 1024 * 1024))
 	);
 }
 
@@ -245,10 +248,64 @@ async function testToolConnection(kind, signal) {
 		throw new Error("The endpoint did not return a cache status snapshot.");
 }
 
-class SettingsToolsComponent extends Component {
+/** @const {!Array<string>} */
+const SETUP_TABS = [
+	"frontend",
+	"backend",
+	"build-event-stream",
+	"remote-cache",
+	"remote-execution",
+	"iroh-companion",
+	"local-files",
+];
+
+class SettingsToolsComponent extends ContentSelect {
 	/** @override */
 	createDom() {
 		this.setElementInternal(soy.renderAsElement(settingsToolsComponent));
+	}
+
+	/**
+	 * @override
+	 * @param {!Route} route
+	 */
+	goHere(route) {
+		const name = SETUP_TABS[0];
+		this.select(name, route.add(name));
+	}
+
+	/**
+	 * @override
+	 * @param {string} name
+	 * @param {!Route} route
+	 */
+	select(name, route) {
+		super.select(name, route);
+		for (const link of this.getElementStrict().querySelectorAll(
+			"[data-tool-setup-tab]",
+		)) {
+			if (
+				link.getAttribute("data-tool-setup-tab") === this.getCurrentTabName()
+			) {
+				link.setAttribute("aria-current", "location");
+			} else {
+				link.removeAttribute("aria-current");
+			}
+		}
+	}
+
+	/**
+	 * @override
+	 * @param {string} name
+	 * @param {!Route} route
+	 */
+	selectFail(name, route) {
+		if (!SETUP_TABS.includes(name)) {
+			super.selectFail(name, route);
+			return;
+		}
+		this.addTab(name, new ToolSetupComponent(name, this.dom_));
+		this.select(name, route);
 	}
 
 	/** @override */
@@ -283,7 +340,8 @@ class SettingsToolsComponent extends Component {
 						(!field.validity.valid || !validWorkerInputLimit(value))
 					) {
 						status.hidden = false;
-						status.textContent = "Enter a positive whole number of MiB for the worker input limit.";
+						status.textContent =
+							"Enter a positive whole number of MiB for the worker input limit.";
 						return;
 					}
 					const saved = writeToolSetting(key, value);
@@ -329,7 +387,9 @@ class SettingsToolsComponent extends Component {
 	/** @private */
 	copySettingsLink_() {
 		const url = new URL(TOOL_SETTINGS_PATH, window.location.origin);
-		const params = new URLSearchParams({ "tools-settings": TOOL_SETTINGS_LINK_VERSION });
+		const params = new URLSearchParams({
+			"tools-settings": TOOL_SETTINGS_LINK_VERSION,
+		});
 		for (const name of SHAREABLE_TOOL_FIELDS) {
 			params.set(name, readToolSetting(TOOL_FIELDS[name]));
 		}
@@ -361,13 +421,17 @@ class SettingsToolsComponent extends Component {
 		// Import a complete configuration so a link cannot change endpoints while keeping the old tokens.
 		if (
 			params.get("tools-settings") !== TOOL_SETTINGS_LINK_VERSION ||
-			fields.some(name => params.getAll(name).length !== 1) ||
+			fields.some((name) => params.getAll(name).length !== 1) ||
 			!validWorkerInputLimit(params.get("worker-input-limit") || "")
 		) {
-			this.showShareStatus_("This settings link is invalid or uses an unsupported version.", true);
+			this.showShareStatus_(
+				"This settings link is invalid or uses an unsupported version.",
+				true,
+			);
 			return false;
 		}
-		const previous = /** @type {!Array<{key: !ToolSetting, value: string}>} */ ([]);
+		const previous =
+			/** @type {!Array<{key: !ToolSetting, value: string}>} */ ([]);
 		for (const name of fields) {
 			const key = TOOL_FIELDS[name];
 			const saved = readToolSetting(key);
@@ -375,7 +439,10 @@ class SettingsToolsComponent extends Component {
 				for (const entry of previous.reverse()) {
 					writeToolSetting(entry.key, entry.value);
 				}
-				this.showShareStatus_("Could not apply the settings link in this browser.", true);
+				this.showShareStatus_(
+					"Could not apply the settings link in this browser.",
+					true,
+				);
 				return false;
 			}
 			previous.push({ key, value: saved });
@@ -450,6 +517,24 @@ class SettingsToolsComponent extends Component {
 			clearTimeout(timer);
 			button.disabled = false;
 		}
+	}
+}
+
+class ToolSetupComponent extends Component {
+	/**
+	 * @param {string} name
+	 * @param {?dom.DomHelper=} helper
+	 */
+	constructor(name, helper) {
+		super(helper);
+		this.setupName_ = name;
+	}
+
+	/** @override */
+	createDom() {
+		this.setElementInternal(
+			soy.renderAsElement(toolSetupPane, { name: this.setupName_ }),
+		);
 	}
 }
 

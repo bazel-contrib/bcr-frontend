@@ -569,17 +569,18 @@ agent, route both `Exchange` and `ReportRun` on
 From the workspace you want to control on Linux or macOS:
 
 ```bash
-BCR_FRONTEND_BACKEND=grpc://localhost:1975 \
-BCR_FRONTEND_AGENT_TOKEN_FILE=/absolute/path/frontend-agent.token \
+BAZEL_FRONTEND_BACKEND=grpc://localhost:1975 \
+BAZEL_FRONTEND_AGENT_TOKEN_FILE=/absolute/path/frontend-agent.token \
 /absolute/path/to/bazelisk frontend
 ```
 
 The agent connects outbound and reuses a local identity per workspace. When
-connecting through a TLS proxy, set `BCR_FRONTEND_BACKEND=grpcs://host:443`.
+connecting through a TLS proxy, set `BAZEL_FRONTEND_BACKEND=grpcs://host:443`.
 In **Tools settings → Bazel Frontend**, set the
 HTTP origin (for example `http://localhost:1974`) and the **control** token.
-Open **Tools → Bazel Frontend**, then select the registered workspace. Use one
-argument per line. The controller starts one command at a time per workspace.
+Open **Tools → Bazel Frontend**, then select the registered workspace.
+Separate arguments with whitespace and quote values that contain spaces.
+The controller starts one command at a time per workspace.
 The agent assigns each command its Bazel invocation ID. It keeps stdout and
 stderr separate and reports numbered byte ranges in frames of up to 64 KiB.
 The backend stores the output on disk and shows the most recent 16 KiB of
@@ -587,6 +588,29 @@ console output in the viewer while the command runs. An invocation link opens Bu
 when the command publishes events to that backend.
 The viewer follows newly queued commands, including commands submitted by
 other controllers through the authenticated gRPC or HTTP API.
+
+### Forward terminal commands to a registered frontend
+
+The persistent `bazelisk frontend` process prints its `BAZEL_FRONTEND_ID` when
+it connects. On the client machine, put this launcher on your path as `bazel`
+and set the broker endpoint, frontend ID, and **control** credential:
+
+```sh
+export BAZEL_FRONTEND_BACKEND=grpc://localhost:1975
+export BAZEL_FRONTEND_ID="replace-with-id-printed-by-agent"
+export BAZEL_FRONTEND_CONTROL_TOKEN_FILE=/absolute/path/frontend-control.token
+bazel build //path:target
+```
+
+The gRPC endpoint can be an SSH-forwarded loopback listener or a `grpcs://`
+endpoint. A TLS proxy must route the
+`stack.bazel.frontend.v1.BazelFrontendService/Run` RPC for terminal clients.
+
+The build uses the persistent frontend's workspace, environment, and Bazel
+installation. Stdout and stderr stream separately and the client returns the
+Bazel exit code. Ctrl-C or a disconnected client cancels its command. This is
+an output stream, so commands run without client stdin or a shared TTY. Unset
+`BAZEL_FRONTEND_ID` to run locally again.
 Query defaults to `--output=proto` unless the command supplies `--output`.
 The backend assembles the binary stdout frames into the Query protobuf. Output
 files use local disk space and expire with the retained command history.

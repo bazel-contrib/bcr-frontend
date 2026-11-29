@@ -12,7 +12,7 @@ service BazelFrontendService {
   // Agents report bounded output frames independently of registration.
   rpc ReportRun(ReportRunRequest) returns (ReportRunResponse);
   // Starts a command and streams its output to an authenticated controller.
-  // The command continues if this observer disconnects.
+  // Terminal commands are cancelled when their caller disconnects.
   rpc Run(RunRequest) returns (stream RunResponse);
   rpc ListFrontends(ListFrontendsRequest) returns (ListFrontendsResponse);
   rpc GetFrontend(GetFrontendRequest) returns (Frontend);
@@ -25,6 +25,8 @@ message Command {
   string command = 2;
   repeated string args = 3;
   bool invoke = 4;
+  // Preserve command-line defaults instead of adding browser viewer options.
+  bool terminal = 5;
 }
 
 enum OperationState {

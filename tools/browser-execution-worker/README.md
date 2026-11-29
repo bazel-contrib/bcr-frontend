@@ -1,4 +1,4 @@
-# Browser execution workers
+# Browser Tab Worker
 
 A browser tab joins a Bazel remote execution pool as a single-slot Linux
 ARM64 worker. The TypeScript client uses the scheduler's worker and CAS
@@ -30,7 +30,7 @@ Loopback HTTP works in a browser on the same device. Use a browser with
 JavaScript Promise Integration support, such as a recent Chromium release.
 The join tab runs a guest self-check before requesting work.
 
-The **Remote Worker** tool also accepts a pasted pool invite link. Its status
+The **Browser Tab Worker** tool also accepts a pasted pool invite link. Its status
 shows the current action, staged inputs, guest RAM, and local cache usage and
 hits. Guest usage is sampled from Linux and measures the guest only.
 
@@ -52,7 +52,7 @@ bazel build //:browser_test \
 
 The worker supports regular-file outputs and defaults to 64 MiB of staged
 inputs per action. To allow larger inputs on a device with enough memory,
-open **Worker settings** on the join page and enter a higher input limit before
+open **Browser Tab Worker settings** on the join page and enter a higher input limit before
 joining. The setting applies to that tab while it is connected. The upload
 limit is 32 MiB per action.
 

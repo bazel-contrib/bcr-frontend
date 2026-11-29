@@ -1,12 +1,18 @@
-/** @fileoverview A force-directed view of Bazel's resolved module graph. */
+/** @fileoverview A ranked view of Bazel's resolved module graph. */
 goog.module("bcrfrontend.moduleGraph");
 
 const { createDom } = goog.require("goog.dom");
-const { forcePositions } = goog.require("bcrfrontend.forceGraph");
+const {
+	NODE_WIDTH,
+	NODE_HEIGHT,
+	placeRanks,
+	topologicalRanks,
+	rankConnectedComponents,
+} = goog.require("bcrfrontend.rankedGraph");
 
 /** @typedef {!Object<string, *>} */
 let Record;
-/** @typedef {{label: string, root: boolean, inputs: !Set<number>, consumers: !Array<number>}} */
+/** @typedef {{label: string, href: string, root: boolean, inputs: !Set<number>, consumers: !Array<number>}} */
 let ModuleNode;
 
 /**
@@ -39,6 +45,13 @@ function readModuleGraph(json) {
 			const version = String(entry["version"] || "");
 			nodes.push({
 				label: name ? name + (version ? "@" + version : "") : key,
+				href:
+					name && version
+						? "/modules/" +
+							encodeURIComponent(name) +
+							"/" +
+							encodeURIComponent(version)
+						: "",
 				root: item.parent < 0,
 				inputs: new Set(),
 				consumers: [],
@@ -88,8 +101,8 @@ function svgNode(tag, attrs) {
  */
 function moduleGraph(json) {
 	const { nodes, edges } = readModuleGraph(json);
-	const host = createDom("div", "bf-module-graph", "Laying out module graph…");
-	void renderModuleGraph(host, nodes, edges);
+	const host = createDom("div", "bf-module-graph");
+	renderModuleGraph(host, nodes, edges);
 	return host;
 }
 
@@ -98,38 +111,25 @@ function moduleGraph(json) {
  * @param {!Array<!ModuleNode>} nodes
  * @param {number} edges
  */
-async function renderModuleGraph(host, nodes, edges) {
-	const positions = await forcePositions(
-		nodes.map((node) => node.inputs),
-		nodes.map((node) => node.consumers),
-		edges,
-		140,
-		100,
-		() => host.isConnected,
-	);
-	if (!positions || !host.isConnected) return;
-	const x = positions.x.map((value) => value * 140);
-	const y = positions.y.map((value) => value * 100);
-	let left = Infinity,
-		top = Infinity,
-		right = -Infinity,
-		bottom = -Infinity;
-	for (let i = 0; i < nodes.length; i++) {
-		left = Math.min(left, x[i]);
-		right = Math.max(right, x[i] + 12 + nodes[i].label.length * 8);
-		top = Math.min(top, y[i]);
-		bottom = Math.max(bottom, y[i]);
-	}
-	const fitted = {
-		x: left - 48,
-		y: top - 40,
-		width: right - left + 64,
-		height: bottom - top + 80,
-	};
+function renderModuleGraph(host, nodes, edges) {
+	const dependencies = nodes.map((node) => Array.from(node.inputs));
+	/** @type {!Array<!Array<number>>} */
+	const dependents = nodes.map((node) => node.consumers);
+	const ranks =
+		topologicalRanks(
+			dependents.map((/** !Array<number> */ links) => links.length),
+			dependencies,
+		) || rankConnectedComponents(dependencies, dependents);
+	const { positions, width, height } = placeRanks(ranks);
+	/** @type {!Array<number>} */
+	const x = positions.map((position) => position.x);
+	/** @type {!Array<number>} */
+	const y = positions.map((position) => position.y);
+	const fitted = { x: 0, y: 0, width: width + 48, height };
 	const surface = svgNode("svg", {
 		"class": "bf-module-surface",
-		"role": "img",
-		"aria-label": "Force-directed module dependency graph",
+		"role": "group",
+		"aria-label": "Ranked module dependency graph",
 	});
 	const arrow = svgNode("marker", {
 		"id": "bf-module-arrow",
@@ -151,44 +151,48 @@ async function renderModuleGraph(host, nodes, edges) {
 	for (let i = 0; i < nodes.length; i++) {
 		const node = nodes[i];
 		for (const j of node.inputs) {
-			if (i === j) {
-				links.append(
-					svgNode("path", {
-						"d": `M${x[i] + 6},${y[i] - 3} c24,-20 24,26 0,6`,
-						"marker-end": "url(#bf-module-arrow)",
-					}),
-				);
-				continue;
-			}
 			const dx = x[j] - x[i];
 			const dy = y[j] - y[i];
-			const scale = Math.min(0.35, 9 / (Math.hypot(dx, dy) || 1));
+			const fromX = x[i] + (dx < 0 ? -NODE_WIDTH / 2 : NODE_WIDTH / 2);
+			const toX = x[j] + (dx > 0 ? -NODE_WIDTH / 2 : NODE_WIDTH / 2);
+			const fromY = y[i] - (i === j ? 10 : 0);
+			const toY = y[j] + (i === j ? 10 : 0);
+			const bend =
+				dx === 0
+					? fromX + Math.min(40, 22 + Math.abs(dy) / 8)
+					: (fromX + toX) / 2;
 			links.append(
-				svgNode("line", {
-					"x1": String(x[i] + dx * scale),
-					"y1": String(y[i] + dy * scale),
-					"x2": String(x[j] - dx * scale),
-					"y2": String(y[j] - dy * scale),
+				svgNode("path", {
+					"d": `M${fromX},${fromY} C${bend},${fromY} ${bend},${toY} ${toX},${toY}`,
 					"marker-end": "url(#bf-module-arrow)",
 				}),
 			);
 		}
-		const vertex = svgNode("g", {
+		const vertex = svgNode(node.href ? "a" : "g", {
 			"class": node.root ? "bf-module-node bf-module-root" : "bf-module-node",
 		});
+		if (node.href) {
+			vertex.setAttribute("href", node.href);
+			vertex.setAttribute("aria-label", node.label);
+		}
 		const title = svgNode("title", {});
 		title.textContent = node.label;
 		const label = svgNode("text", {
-			"x": String(x[i] + 12),
-			"y": String(y[i] + 4),
+			"x": String(x[i]),
+			"y": String(y[i]),
+			"text-anchor": "middle",
+			"dominant-baseline": "central",
 		});
-		label.textContent = node.label;
+		label.textContent =
+			node.label.length > 24 ? node.label.slice(0, 23) + "…" : node.label;
 		vertex.append(
 			title,
-			svgNode("circle", {
-				"cx": String(x[i]),
-				"cy": String(y[i]),
-				"r": node.root ? "8" : "5",
+			svgNode("rect", {
+				"x": String(x[i] - NODE_WIDTH / 2),
+				"y": String(y[i] - NODE_HEIGHT / 2),
+				"width": String(NODE_WIDTH),
+				"height": String(NODE_HEIGHT),
+				"rx": "6",
 			}),
 			label,
 		);
@@ -260,24 +264,54 @@ async function renderModuleGraph(host, nodes, edges) {
 	let lastX = 0;
 	/** @type {number} */
 	let lastY = 0;
+	/** @type {number} */
+	let activePointer = -1;
+	let dragged = false;
 	surface.addEventListener("pointerdown", (/** !Event */ event) => {
 		const pointer = /** @type {!PointerEvent} */ (event);
-		if (pointer.button !== 0) return;
+		if (pointer.button !== 0 || !pointer.isPrimary) return;
+		activePointer = pointer.pointerId;
 		lastX = pointer.clientX;
 		lastY = pointer.clientY;
-		surface.setPointerCapture(pointer.pointerId);
+		dragged = false;
 	});
 	surface.addEventListener("pointermove", (/** !Event */ event) => {
 		const pointer = /** @type {!PointerEvent} */ (event);
-		if (!surface.hasPointerCapture(pointer.pointerId)) return;
+		if (pointer.pointerId !== activePointer || (pointer.buttons & 1) === 0)
+			return;
+		const dx = pointer.clientX - lastX;
+		const dy = pointer.clientY - lastY;
+		if (!dragged) {
+			if (Math.hypot(dx, dy) < 4) return;
+			dragged = true;
+			surface.setPointerCapture(pointer.pointerId);
+		}
 		const size = surface.getBoundingClientRect();
 		const scale = Math.max(view.width / size.width, view.height / size.height);
-		view.x -= (pointer.clientX - lastX) * scale;
-		view.y -= (pointer.clientY - lastY) * scale;
+		view.x -= dx * scale;
+		view.y -= dy * scale;
 		lastX = pointer.clientX;
 		lastY = pointer.clientY;
 		paint();
 	});
+	const endDrag = () => {
+		activePointer = -1;
+	};
+	surface.addEventListener("pointerup", endDrag);
+	surface.addEventListener("pointercancel", endDrag);
+	surface.addEventListener("dragstart", (/** !Event */ event) =>
+		event.preventDefault(),
+	);
+	surface.addEventListener(
+		"click",
+		(/** !Event */ event) => {
+			if (!dragged || !(/** @type {!MouseEvent} */ (event).detail)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			dragged = false;
+		},
+		true,
+	);
 	host.replaceChildren(controls, surface);
 }
 

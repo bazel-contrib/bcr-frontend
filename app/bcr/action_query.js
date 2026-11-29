@@ -25,6 +25,7 @@ const {
 	COLUMN_GAP,
 	PADDING,
 	topologicalRanks,
+	rankConnectedComponents,
 	placeRanks,
 } = goog.require("bcrfrontend.rankedGraph");
 const TITLE_SCALE = 0.35;
@@ -196,7 +197,13 @@ function positionActionNodes(nodes, artifactPath, packageView = false) {
 		topologicalRanks(
 			indegrees,
 			nodes.map((node) => node.consumers),
-		) || (packageView ? rankPackageComponents(nodes) : null);
+		) ||
+		(packageView
+			? rankConnectedComponents(
+					nodes.map((node) => node.consumers),
+					nodes.map((node) => Array.from(node.inputs)),
+				)
+			: null);
 	if (!ranks) return null;
 	const { positions, width, height } = placeRanks(
 		ranks,
@@ -341,70 +348,6 @@ async function forceLayout(graph, current) {
 		height: bottom - top + 2 * PADDING,
 		forceDirected: true,
 	};
-}
-
-/**
- * A package can both produce for and consume from another package, even when
- * the action graph is acyclic. Rank strongly connected components together.
- * @param {!Array<!ActionNode>} nodes
- * @return {!Array<number>}
- */
-function rankPackageComponents(nodes) {
-	const visited = new Uint8Array(nodes.length);
-	/** @type {!Array<number>} */
-	const finished = [];
-	for (let start = 0; start < nodes.length; start++) {
-		/** @type {!Array<number>} */
-		const pending = [start];
-		while (pending.length) {
-			const node = /** @type {number} */ (pending.pop());
-			if (node < 0) {
-				finished.push(~node);
-			} else if (!visited[node]) {
-				visited[node] = 1;
-				pending.push(~node);
-				for (const consumer of nodes[node].consumers) pending.push(consumer);
-			}
-		}
-	}
-	const component = new Int32Array(nodes.length).fill(-1);
-	let count = 0;
-	for (let i = finished.length - 1; i >= 0; i--) {
-		const start = finished[i];
-		if (component[start] >= 0) continue;
-		/** @type {!Array<number>} */
-		const pending = [start];
-		component[start] = count;
-		while (pending.length) {
-			const node = /** @type {number} */ (pending.pop());
-			for (const input of nodes[node].inputs) {
-				if (component[input] >= 0) continue;
-				component[input] = count;
-				pending.push(input);
-			}
-		}
-		count++;
-	}
-	/** @type {!Array<!Set<number>>} */
-	const links = Array.from({ length: count }, () => new Set());
-	/** @type {!Array<number>} */
-	const indegrees = Array.from({ length: count }, () => 0);
-	nodes.forEach((node, index) => {
-		const from = component[index];
-		for (const consumer of node.consumers) {
-			const to = component[consumer];
-			if (from === to || links[from].has(to)) continue;
-			links[from].add(to);
-			indegrees[to]++;
-		}
-	});
-	const ranks = /** @type {!Array<number>} */ (
-		topologicalRanks(
-			indegrees,
-			links.map((link) => Array.from(link)),
-		)
-	);
-	return nodes.map((_, index) => ranks[component[index]]);
 }
 
 /**

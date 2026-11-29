@@ -31,16 +31,9 @@ const (
 // BazelFrontendServiceClient is the client API for BazelFrontendService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-//
-// Modeled on Bazel's command_server.proto. Agents still launch Bazelisk with
-// startup options and connect outbound to the broker.
 type BazelFrontendServiceClient interface {
-	// Registration, liveness, assignment, and cancellation delivery.
 	Exchange(ctx context.Context, in *ExchangeRequest, opts ...grpc.CallOption) (*ExchangeResponse, error)
-	// Agents report bounded output frames independently of registration.
 	ReportRun(ctx context.Context, in *ReportRunRequest, opts ...grpc.CallOption) (*ReportRunResponse, error)
-	// Starts a command and streams its output to an authenticated controller.
-	// The command continues if this observer disconnects.
 	Run(ctx context.Context, in *RunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunResponse], error)
 	ListFrontends(ctx context.Context, in *ListFrontendsRequest, opts ...grpc.CallOption) (*ListFrontendsResponse, error)
 	GetFrontend(ctx context.Context, in *GetFrontendRequest, opts ...grpc.CallOption) (*Frontend, error)
@@ -138,16 +131,9 @@ func (c *bazelFrontendServiceClient) CancelCommand(ctx context.Context, in *Canc
 // BazelFrontendServiceServer is the server API for BazelFrontendService service.
 // All implementations must embed UnimplementedBazelFrontendServiceServer
 // for forward compatibility.
-//
-// Modeled on Bazel's command_server.proto. Agents still launch Bazelisk with
-// startup options and connect outbound to the broker.
 type BazelFrontendServiceServer interface {
-	// Registration, liveness, assignment, and cancellation delivery.
 	Exchange(context.Context, *ExchangeRequest) (*ExchangeResponse, error)
-	// Agents report bounded output frames independently of registration.
 	ReportRun(context.Context, *ReportRunRequest) (*ReportRunResponse, error)
-	// Starts a command and streams its output to an authenticated controller.
-	// The command continues if this observer disconnects.
 	Run(*RunRequest, grpc.ServerStreamingServer[RunResponse]) error
 	ListFrontends(context.Context, *ListFrontendsRequest) (*ListFrontendsResponse, error)
 	GetFrontend(context.Context, *GetFrontendRequest) (*Frontend, error)

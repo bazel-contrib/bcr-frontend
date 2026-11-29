@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "bazelisk.go",
         "frontend.go",
+        "frontend_client.go",
         "frontend_darwin.go",
         "frontend_linux.go",
         "frontend_run.go",

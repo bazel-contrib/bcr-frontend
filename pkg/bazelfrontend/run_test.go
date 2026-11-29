@@ -3,6 +3,7 @@ package bazelfrontend
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,56 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
+
+type disconnectedRunStream struct {
+	pb.BazelFrontendService_RunServer
+	ctx context.Context
+}
+
+func (s disconnectedRunStream) Context() context.Context { return s.ctx }
+func (disconnectedRunStream) Send(*pb.RunResponse) error { return io.ErrClosedPipe }
+
+func TestRunDisconnectBeforeAcknowledgment(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		terminal bool
+		want     pb.OperationState
+	}{
+		{"terminal cancels", true, cancelled},
+		{"observer detaches", false, queued},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Open(filepath.Join(t.TempDir(), "commands.json"), agentKey, controlKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+agentKey))
+			controller := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+controlKey))
+			if _, err := s.Exchange(agent, &pb.ExchangeRequest{
+				IdentityKey: make([]byte, 32), SessionId: strings.Repeat("b", 32),
+				Frontend: &pb.Frontend{Hostname: "worker"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			list, err := s.ListFrontends(controller, nil)
+			if err != nil || len(list.GetFrontends()) != 1 {
+				t.Fatalf("expected registered frontend: %v (%v)", list, err)
+			}
+			id := list.Frontends[0].Id
+			err = s.Run(&pb.RunRequest{
+				FrontendId: id,
+				Command:    &pb.Command{Command: "build", Terminal: tc.terminal},
+			}, disconnectedRunStream{ctx: controller})
+			if err != io.ErrClosedPipe {
+				t.Fatalf("expected stream to close: %v", err)
+			}
+			f, err := s.GetFrontend(controller, &pb.GetFrontendRequest{FrontendId: id})
+			if err != nil || len(f.GetOperations()) != 1 || f.Operations[0].State != tc.want {
+				t.Fatalf("expected operation state %v: %v (%v)", tc.want, f, err)
+			}
+		})
+	}
+}
 
 func TestReportRunLargeQuery(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "commands.json"), agentKey, controlKey)

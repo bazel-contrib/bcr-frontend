@@ -153,6 +153,7 @@ closure_js_template_library(
         "query.soy",
         "registry.soy",
         "settings.soy",
+        "settings_setup.soy",
         "targets.soy",
         "tools.soy",
         "treeview.soy",
