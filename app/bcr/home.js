@@ -41,6 +41,8 @@ const RecentTabName = {
 	ADDED: "added",
 };
 
+const RECENT_ACTIVITY_LIMIT = 25;
+
 class HomeSelect extends ContentSelect {
 	/**
 	 * @param {!Registry} registry
@@ -224,7 +226,7 @@ class HomeRecentlyAddedComponent extends Component {
 }
 
 /**
- * Top 15 module versions by commit date (most recent first).
+ * Latest module versions by commit date (most recent first).
  * @param {!Registry} registry
  * @returns {!Array<!{moduleVersion: !ModuleVersion, commitDate: string, isNew: boolean, linkUrl: string, pullRequestUrl: string, displayName: string}>}
  */
@@ -248,7 +250,7 @@ function computeRecentlyUpdated(registry) {
 		);
 	});
 
-	return allVersions.slice(0, 15).map((item) => {
+	return allVersions.slice(0, RECENT_ACTIVITY_LIMIT).map((item) => {
 		const pr = item.v.getCommit().getPullRequest();
 		return {
 			moduleVersion: item.v,
@@ -264,7 +266,7 @@ function computeRecentlyUpdated(registry) {
 }
 
 /**
- * Top 15 modules by their first version's commit date (most recent first).
+ * Latest modules by their first version's commit date (most recent first).
  * Versions are stored newest-first, so the first version is the last entry.
  * @param {!Registry} registry
  * @returns {!Array<!{moduleVersion: !ModuleVersion, commitDate: string, isNew: boolean, linkUrl: string, pullRequestUrl: string, displayName: string}>}
@@ -289,7 +291,7 @@ function computeRecentlyAdded(registry) {
 		);
 	});
 
-	return firsts.slice(0, 15).map((item) => {
+	return firsts.slice(0, RECENT_ACTIVITY_LIMIT).map((item) => {
 		const pr = item.v.getCommit().getPullRequest();
 		return {
 			moduleVersion: item.v,

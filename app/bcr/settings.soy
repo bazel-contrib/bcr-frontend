@@ -112,6 +112,11 @@ import {toolSetupNav} from 'app/bcr/settings_setup.soy';
       {sectionHeader(title: 'Usage')}
       {toolArchitecture()}
     </section>
+    <aside class="flash flash-warn mt-3" aria-label="Remote execution guidance">
+      <strong>Remote execution</strong>
+      <p class="mb-2">This remote execution system is designed to help you observe and better understand your builds. For production workloads, consider a battle-tested open source implementation or a commercial provider.</p>
+      <p class="mb-0">You can also use this backend to proxy existing remote execution and remote cache providers. See <a href="/settings/tools/remote-execution">Remote Execution setup</a> and <a href="/settings/tools/remote-cache">Remote Cache setup</a>.</p>
+    </aside>
     <section class="bes-events-side-section" aria-label="Setup">
       {sectionHeader(title: 'Setup')}
       {toolSetupNav()}

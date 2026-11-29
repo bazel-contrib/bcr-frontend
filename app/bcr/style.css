@@ -1233,6 +1233,38 @@ html:has(.action-query-fullscreen[open]) {
 	width: 100%;
 }
 
+.tools-net-mini {
+	margin-top: 4px;
+}
+
+.tools-net-mini .tools-net-window {
+	position: relative;
+}
+
+.tools-net-mini-background {
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	outline-offset: -2px;
+}
+
+.tools-net-mini .tools-net-links {
+	/* The same panel grid in the cropped viewBox (124 72 668 448). */
+	inset: 6.25% 4.1916%;
+	pointer-events: none;
+}
+
+.tools-net-mini .tools-net-face {
+	margin: 1px;
+	padding: 0;
+	pointer-events: auto;
+}
+
+.tools-net-mini .tools-net-art path {
+	vector-effect: non-scaling-stroke;
+	stroke-width: 1;
+}
+
 .tools-net-paper {
 	fill: var(--bgColor-default, var(--color-canvas-default));
 	stroke: var(--tools-net-line);

@@ -20,8 +20,7 @@ import {
   octiconXCircleFill16
 } from 'app/bcr/octicons.soy';
 
-import {logo} from 'app/bcr/app.soy';
-import {sectionHeader} from 'app/bcr/registry.soy';
+import {logo, sectionHeader} from 'app/bcr/registry.soy';
 
 {template toolsSelect}
   <div class="mt-3">
@@ -62,37 +61,46 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 {/template}
 
 {template toolsSidebar}
-  {@param current: string}
-  <section class="bes-events-side-section">
+  {@param? current: string}
+  {@param? illustrated: bool}
+  <section class="{if $illustrated}mt-4 pt-3 border-top{else}bes-events-side-section{/if}">
     {sectionHeader(title: 'Tools')}
-    <nav class="tools-sidebar-links" aria-label="Tools">
-      {toolLink(id: 'catalog', label: 'All tools', href: '/tools')}
-      {toolLinks(current: $current)}
-      {toolLink(id: 'settings', label: 'Tools settings', href: '/settings/tools')}
-    </nav>
+    {if $illustrated}
+      <div class="tools-net tools-net-mini">
+        <div class="tools-net-window">
+          {toolsNetArt(compact: true)}
+          <a class="tools-net-mini-background" href="/tools" aria-label="Open Tools catalog"></a>
+          <nav class="tools-net-links" aria-label="Tools fold-out">
+            {toolLinks(mini: true)}
+          </nav>
+        </div>
+      </div>
+    {else}
+      <nav class="tools-sidebar-links" aria-label="Tools">
+        {toolLink(id: 'catalog', label: 'All tools', href: '/tools')}
+        {toolLinks(current: $current)}
+      </nav>
+    {/if}
   </section>
 {/template}
 
 {template toolLinks visibility="private"}
   {@param? current: string}
   {@param? diagram: bool}
-  {let $tools: map(
-    'invocations': record(label: 'Build Events', preview: 'Watch live builds or open a build events file. Use invocation groups to compare build times, cache rates, and test results.'),
-    'remote-execution': record(label: 'Remote Execution', preview: 'Inspect worker pools, queues, and individual operations. Watch the scheduler assign actions to workers.'),
-    'remote-worker': record(label: 'Browser Tab Worker', preview: 'Join a worker pool and contribute a Linux ARM64 execution slot while your browser tab stays open.'),
-    'bazel-frontend': record(label: 'Bazel Frontend', preview: 'Run Bazel commands in a connected workspace, follow their output, rerun commands, and explore the module graph.'),
-    'action-query': record(label: 'Action Query', preview: 'Explore actions and artifacts from an aquery file. Filter by mnemonic or group actions by Bazel package.'),
-    'execution-log': record(label: 'Execution Log', preview: 'Inspect spawns and timing in a compact execution log, or compare the actions from two builds.'),
-    'remote-cache': record(label: 'Remote Cache', preview: 'Watch cache uploads and downloads, transfer speeds, active connections, and disk usage.'),
-    'command-profile': record(label: 'Command Profile', preview: 'Open a Bazel command profile to explore its trace and see where the build spent time.'),
-    'query': record(label: 'Query', preview: 'Open a Bazel query protobuf to explore target dependencies. Hide source files to simplify the graph.')
-  ) /}
-  {let $order: $diagram
-    ? ['bazel-frontend', 'query', 'action-query', 'invocations', 'remote-execution', 'remote-worker', 'remote-cache', 'execution-log', 'command-profile']
-    : ['invocations', 'remote-execution', 'remote-worker', 'bazel-frontend', 'action-query', 'execution-log', 'remote-cache', 'command-profile', 'query'] /}
-  {for $id in $order}
-    {let $tool: $tools.get($id)! /}
-    {toolLink(id: $id, label: $tool.label, preview: $tool.preview, current: $current, diagram: $diagram)}
+  {@param? mini: bool}
+  {for $tool in [
+    record(id: 'bazel-frontend', label: 'Bazel Frontend', preview: 'Run Bazel commands in a connected workspace, follow their output, rerun commands, and explore the module graph.'),
+    record(id: 'query', label: 'Query', preview: 'Open a Bazel query protobuf to explore target dependencies. Hide source files to simplify the graph.'),
+    record(id: 'action-query', label: 'Action Query', preview: 'Explore actions and artifacts from an aquery file. Filter by mnemonic or group actions by Bazel package.'),
+    record(id: 'invocations', label: 'Build Events', preview: 'Watch live builds or open a build events file. Use invocation groups to compare build times, cache rates, and test results.'),
+    record(id: 'remote-execution', label: 'Remote Execution', preview: 'Inspect worker pools, queues, and individual operations. Watch the scheduler assign actions to workers.'),
+    record(id: 'remote-worker', label: 'Browser Tab Worker', preview: 'Join a worker pool and contribute a Linux ARM64 execution slot while your browser tab stays open.'),
+    record(id: 'remote-cache', label: 'Remote Cache', preview: 'Watch cache uploads and downloads, transfer speeds, active connections, and disk usage.'),
+    record(id: 'execution-log', label: 'Execution Log', preview: 'Inspect spawns and timing in a compact execution log, or compare the actions from two builds.'),
+    record(id: 'command-profile', label: 'Command Profile', preview: 'Open a Bazel command profile to explore its trace and see where the build spent time.'),
+    record(id: 'settings', label: 'Tools Settings', preview: 'Set and test backend URLs, Iroh tickets, and tokens in Settings → Tools. See Setup below the diagram for build and run commands.')
+  ]}
+    {toolLink(id: $tool.id, label: $tool.label, preview: $tool.preview, current: $current, diagram: $diagram, mini: $mini)}
   {/for}
 {/template}
 
@@ -102,9 +110,11 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {@param? href: string}
   {@param? current: string}
   {@param? diagram: bool}
+  {@param? mini: bool}
   {@param? preview: string}
-  <a href="{if $href}{$href}{else}/tools/{$id}{/if}" class="{if $diagram}tools-net-face tools-net-face-{$id}{else}tools-sidebar-link{/if}"
+  <a href="{if $href}{$href}{elseif $id == 'settings'}/settings/tools{else}/tools/{$id}{/if}" class="{if $diagram || $mini}tools-net-face tools-net-face-{$id}{else}tools-sidebar-link{/if}"
     {if $diagram}data-tool-label="{$label}" data-tool-preview="{$preview ?? ''}"{/if}
+    {if $mini}aria-label="{$label}" title="{$label}"{/if}
     {if $id == $current}aria-current="page"{/if}>
     <span class="tools-link-icon" aria-hidden="true">
       {switch $id}
@@ -119,7 +129,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         {case 'command-profile'}{octiconStopwatch16()}
       {/switch}
     </span>
-    <span>{$label}</span>
+    {if !$mini}<span>{$label}</span>{/if}
   </a>
 {/template}
 
@@ -130,22 +140,9 @@ import {sectionHeader} from 'app/bcr/registry.soy';
     <figure class="tools-net">
       <div class="tools-net-window">
         <div class="tools-net-sheet">
-          <svg class="tools-net-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 556"
-            aria-hidden="true" focusable="false">
-            <path class="tools-net-paper" d="M458 100H475L485 82H651L661 100H678V186H764V201L782 211V273L764 283V312L782 322V381L764 391V406H678V296H568V406H678V492H552L542 510H484L474 492H458V406H360L350 424H284L274 406H262V296H152V283L134 273V211L152 201V186H163L173 168H240L250 186H274L284 168H350L360 186H458Z"/>
-            <path class="tools-net-face-shade" d="M458 100H678V186H458Z M458 186H764V296H568V406H458Z M678 296H764V406H678Z M458 406H568V492H458Z"/>
-            <path class="tools-net-back" d="M152 186H372V406H262V296H152Z"/>
-            <path class="tools-net-score" d="M458 186H678V296H764 M458 186V406H568V492 M372 186V406 M475 100H661 M764 201V283 M764 312V391 M474 492H552 M274 406H360 M152 201V283 M163 186H250 M274 186H360"/>
-            <path class="tools-net-face-seam" d="M568 100V296H458 M678 186V296 M372 296H262V186"/>
-          </svg>
+          {toolsNetArt()}
           <nav class="tools-net-links" aria-label="Bazel tools">
             {toolLinks(diagram: true)}
-            {toolLink(
-              id: 'settings',
-              label: 'Tools Settings',
-              href: '/settings/tools',
-              diagram: true,
-              preview: 'Set and test backend URLs, Iroh tickets, and tokens in Settings → Tools. See Setup below the diagram for build and run commands.')}
           </nav>
           {toolsNetTileNumbers()}
           <div class="tools-net-preview-panel" role="status" aria-atomic="true">
@@ -167,6 +164,18 @@ import {sectionHeader} from 'app/bcr/registry.soy';
       </figcaption>
     </figure>
   </div>
+{/template}
+
+{template toolsNetArt visibility="private"}
+  {@param? compact: bool}
+  <svg class="tools-net-art" xmlns="http://www.w3.org/2000/svg" viewBox="{if $compact}124 72 668 448{else}0 0 820 556{/if}"
+    aria-hidden="true" focusable="false">
+    <path class="tools-net-paper" d="M458 100H475L485 82H651L661 100H678V186H764V201L782 211V273L764 283V312L782 322V381L764 391V406H678V296H568V406H678V492H552L542 510H484L474 492H458V406H360L350 424H284L274 406H262V296H152V283L134 273V211L152 201V186H163L173 168H240L250 186H274L284 168H350L360 186H458Z"/>
+    <path class="tools-net-face-shade" d="M458 100H678V186H458Z M458 186H764V296H568V406H458Z M678 296H764V406H678Z M458 406H568V492H458Z"/>
+    <path class="tools-net-back" d="M152 186H372V406H262V296H152Z"/>
+    <path class="tools-net-score" d="M458 186H678V296H764 M458 186V406H568V492 M372 186V406 M475 100H661 M764 201V283 M764 312V391 M474 492H552 M274 406H360 M152 201V283 M163 186H250 M274 186H360"/>
+    <path class="tools-net-face-seam" d="M568 100V296H458 M678 186V296 M372 296H262V186"/>
+  </svg>
 {/template}
 
 /** Label the top-left panel corners in the 820-by-556 fold-out viewBox. */

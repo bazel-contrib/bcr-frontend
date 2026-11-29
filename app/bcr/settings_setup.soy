@@ -228,6 +228,15 @@ import {copyToClipboardButton} from 'app/bcr/registry.soy';
       {/param}
     {/call}
     <p>Add <code>--remote_accept_cached=false</code> to exercise workers without remote cache hits. Set the viewer token above to inspect the scheduler and pools.</p>
+    <h3 class="h4">Proxy an existing provider</h3>
+    <p>Add these flags to the <a href="/settings/tools/backend">Backend</a> run command in place of the local scheduler configuration. The proxy forwards execution and CAS requests to the upstream provider.</p>
+    {call setupCode}
+      {param command kind="text"}
+        --remote_execution_grpc_listen=127.0.0.1:1971 \{\n}
+        {'  '}--remote_execution_backend=grpcs://execution.example.com:443
+      {/param}
+    {/call}
+    <p>Point Bazel at the proxy listener and use the upstream provider’s credentials and instance name. If the upstream exposes a compatible scheduler HTTP API, add <code>--remote_execution_http_backend=https://scheduler.example.com</code> for the viewer and worker APIs.</p>
   </section>
 {/template}
 
