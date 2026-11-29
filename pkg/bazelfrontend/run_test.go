@@ -109,3 +109,79 @@ func TestReportRunLargeQuery(t *testing.T) {
 		t.Fatalf("unexpected response stream: stdout=%d stderr=%q final=%v", stdout.Len(), stderr.String(), final)
 	}
 }
+
+func TestFailedModuleGraphRetainsStdoutAndStderr(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "commands.json"), agentKey, controlKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+agentKey))
+	controller := metadata.NewIncomingContext(context.Background(), metadata.Pairs("authorization", "Bearer "+controlKey))
+	registration := &pb.ExchangeRequest{
+		IdentityKey: make([]byte, 32), SessionId: strings.Repeat("c", 32),
+		Frontend: &pb.Frontend{Hostname: "workspace"},
+	}
+	if _, err := s.Exchange(agent, registration); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListFrontends(controller, nil)
+	if err != nil || len(list.GetFrontends()) != 1 {
+		t.Fatalf("expected registered frontend: %v (%v)", list, err)
+	}
+	frontendID := list.Frontends[0].Id
+	op, err := s.StartCommand(controller, &pb.StartCommandRequest{
+		FrontendId: frontendID, Command: &pb.Command{Command: "module-graph"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Exchange(agent, registration); err != nil {
+		t.Fatal(err)
+	}
+	const graph = `{"key":"<root>","name":"workspace","dependencies":[]}`
+	const warning = "Results may be incomplete as 1 extension failed\n"
+	exitCode := int32(2)
+	for _, frame := range []*pb.RunResponse{
+		{StandardOutput: []byte(graph)},
+		{StandardError: []byte(warning)},
+		{Finished: true, State: failed, ExitCode: &exitCode},
+	} {
+		frame.CommandId = op.Id
+		frame.InvocationId = "23034c0f-2683-487a-ba6d-eafd3c835db2"
+		frame.StdoutFormat = moduleGraphJSON
+		if _, err := s.ReportRun(agent, &pb.ReportRunRequest{
+			IdentityKey: registration.IdentityKey, SessionId: registration.SessionId, Response: frame,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	frontend, err := s.GetFrontend(controller, &pb.GetFrontendRequest{FrontendId: frontendID})
+	result := findRun(frontend, op.Id)
+	if err != nil || result.GetState() != failed || result.GetExitCode() != 2 ||
+		!result.GetModuleGraphAvailable() || result.GetOutputTail() != warning {
+		t.Fatalf("expected failed command with graph and diagnostics: %v (%v)", result, err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, HTTPPrefix+"frontends/"+frontendID+"/commands/"+op.Id+"/module-graph", nil)
+	req.RemoteAddr = "127.0.0.1:8081"
+	req.Header.Set("Authorization", "Bearer "+controlKey)
+	response := httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, req)
+	if response.Code != http.StatusOK || response.Body.String() != graph {
+		t.Fatalf("expected retained graph: HTTP %d, %q", response.Code, response.Body.String())
+	}
+
+	// Older backends retained stdout but omitted the availability flag on exit 2.
+	result.ModuleGraphAvailable = false
+	if err := s.save(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(s.path, agentKey, controlKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frontend, err = reopened.GetFrontend(controller, &pb.GetFrontendRequest{FrontendId: frontendID})
+	if err != nil || !findRun(frontend, op.Id).GetModuleGraphAvailable() {
+		t.Fatalf("expected earlier failed graph to be recovered: %v (%v)", frontend, err)
+	}
+}

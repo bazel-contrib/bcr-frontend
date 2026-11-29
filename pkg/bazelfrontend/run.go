@@ -41,6 +41,11 @@ func (s *Service) removeRunOutput(id string) {
 	_ = os.Remove(s.runOutputPath(id, rawOutput, true))
 }
 
+func (s *Service) hasModuleGraphOutput(id string) bool {
+	info, err := os.Stat(s.runOutputPath(id, moduleGraphJSON, false))
+	return err == nil && info.Size() > 0
+}
+
 func findRun(frontend *pb.Frontend, id string) *pb.Operation {
 	for _, op := range frontend.GetOperations() {
 		if op.Id == id {
@@ -118,10 +123,9 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 				op.QueryResultAvailable = true
 			}
 		}
-		if op.StdoutFormat == moduleGraphJSON && outcome == succeeded {
-			if _, err := os.Stat(s.runOutputPath(op.Id, moduleGraphJSON, false)); err == nil {
-				op.ModuleGraphAvailable = true
-			}
+		// Bazel can emit a usable dependency graph alongside an extension error.
+		if op.StdoutFormat == moduleGraphJSON && outcome != cancelled {
+			op.ModuleGraphAvailable = s.hasModuleGraphOutput(op.Id)
 		}
 		finish(op, outcome, now)
 	} else if !started {

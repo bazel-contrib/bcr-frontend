@@ -1135,20 +1135,38 @@ class BazelFrontendComponent extends Component {
 		this.renderStructuredResult_(op);
 		if (!op) return;
 		const output = this.field_("output");
+		const diagnostics = outputText(op);
+		const isModuleGraph = this.command_ === "module-graph";
+		const stderrLabel = this.field_("stderr-label");
+		stderrLabel.hidden = !isModuleGraph || !diagnostics;
+		if (isModuleGraph) {
+			const result = this.field_("query-result");
+			if (output.nextElementSibling !== result)
+				result.before(stderrLabel, output);
+		}
 		const state = stateName(op["state"]);
 		const status = this.field_("output-status");
 		const command = this.field_("output-command");
 		const label = commandLine(op);
 		command.textContent = label;
 		command.title = label;
-		status.textContent = state === "running" ? "Live" : state;
-		status.className = state === "running" ? "Label Label--success" : "Label";
+		const exit =
+			isModuleGraph && state === "failed" && typeof op["exitCode"] === "number"
+				? " · Exit " + String(op["exitCode"])
+				: "";
+		status.textContent = state === "running" ? "Live" : state + exit;
+		status.className =
+			state === "running"
+				? "Label Label--success"
+				: state === "failed"
+					? "Label Label--danger"
+					: "Label";
 		const text =
-			outputText(op) ||
+			diagnostics ||
 			(activeState(state) ? "Waiting for command output…" : "No output.");
 		output.hidden =
 			Boolean(op["queryResultAvailable"] || op["moduleGraphAvailable"]) &&
-			!outputText(op);
+			!diagnostics;
 		if (output.textContent !== text || this.shownOutputID_ !== selected) {
 			const follow =
 				this.shownOutputID_ !== selected ||
@@ -1202,7 +1220,9 @@ class BazelFrontendComponent extends Component {
 				connection.signal,
 			);
 			const output = isModuleGraph
-				? await response.json()
+				? await response.json().catch(() => {
+						throw new Error("Could not parse Module Graph stdout as JSON.");
+					})
 				: new Uint8Array(await response.arrayBuffer());
 			if (!connection.signal.aborted && this.queryResultKey_ === id)
 				result.replaceChildren(

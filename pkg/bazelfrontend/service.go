@@ -86,6 +86,13 @@ func Open(path, agentToken, controlToken string) (*Service, error) {
 			finish(op, interrupted, now)
 			dirty = true
 		}
+		for _, op := range frontend.Operations {
+			if op.State == failed && op.StdoutFormat == moduleGraphJSON &&
+				!op.ModuleGraphAvailable && s.hasModuleGraphOutput(op.Id) {
+				op.ModuleGraphAvailable = true
+				dirty = true
+			}
+		}
 	}
 	if dirty {
 		return s, s.save()
