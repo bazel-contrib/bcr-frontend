@@ -1,4 +1,4 @@
-// Command bazelisk wraps github.com/bazelbuild/bazelisk's resolution + download
+// Command bazel_frontend wraps github.com/bazelbuild/bazelisk's resolution + download
 // logic so the bazel_version rule can invoke a hermetic, project-controlled
 // bazel binary instead of relying on a host-installed bazelisk.
 //
@@ -33,14 +33,14 @@ func main() {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "frontend" {
 		if err := runFrontend(args[1:]); err != nil {
-			log.Fatalf("bazelisk frontend: %v", err)
+			log.Fatalf("bazel_frontend: %v", err)
 		}
 		return
 	}
 	if id := os.Getenv("BAZEL_FRONTEND_ID"); id != "" {
 		code, err := runViaFrontend(id, args)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "bazelisk frontend:", err)
+			fmt.Fprintln(os.Stderr, "bazel_frontend:", err)
 		}
 		os.Exit(code)
 	}
@@ -68,7 +68,7 @@ func main() {
 	if os.Getenv("BAZELISK_HOME") == "" && os.Getenv("HOME") == "" {
 		fallback := filepath.Join(os.TempDir(), fmt.Sprintf("bazelisk-cache-%d", os.Getuid()))
 		if err := os.MkdirAll(fallback, 0o755); err != nil {
-			log.Fatalf("bazelisk: could not create fallback cache %s: %v", fallback, err)
+			log.Fatalf("bazel_frontend: could not create fallback cache %s: %v", fallback, err)
 		}
 		os.Setenv("BAZELISK_HOME", fallback)
 	}
@@ -78,7 +78,7 @@ func main() {
 	// server avoids the output-base lock contention that hits when many
 	// `bazel help` invocations run in parallel against the same version.
 	//
-	// Usage: bazelisk [--allow-unknown-command] --multi-help cmd1=path1 cmd2=path2 ...
+	// Usage: bazel_frontend [--allow-unknown-command] --multi-help cmd1=path1 cmd2=path2 ...
 	if len(args) >= 1 && args[0] == "--multi-help" {
 		// Each inner bazel needs its own output_user_root, otherwise
 		// parallel actions for different versions all fight for the same
@@ -93,7 +93,7 @@ func main() {
 			fmt.Sprintf("bcr-bazel-help-%s-%d", version, os.Getuid()),
 		)
 		if err := os.MkdirAll(outputUserRoot, 0o755); err != nil {
-			log.Fatalf("bazelisk: could not create output_user_root %s: %v", outputUserRoot, err)
+			log.Fatalf("bazel_frontend: could not create output_user_root %s: %v", outputUserRoot, err)
 		}
 		os.Exit(runMultiHelp(args[1:], allowUnknownCommand, outputUserRoot))
 	}
@@ -104,7 +104,7 @@ func main() {
 	if len(args) >= 2 && args[0] == "--output" {
 		f, err := os.Create(args[1])
 		if err != nil {
-			log.Fatalf("bazelisk: --output: %v", err)
+			log.Fatalf("bazel_frontend: --output: %v", err)
 		}
 		outputFile = f
 		defer f.Close()
@@ -114,7 +114,7 @@ func main() {
 
 	code, err := core.RunBazelisk(args, bazelRepositories())
 	if err != nil {
-		log.Fatalf("bazelisk: %v", err)
+		log.Fatalf("bazel_frontend: %v", err)
 	}
 
 	if code != 0 && allowUnknownCommand {
@@ -136,20 +136,20 @@ func main() {
 // swallowed the failures).
 func runMultiHelp(pairs []string, allowUnknownCommand bool, outputUserRoot string) int {
 	if len(pairs) == 0 {
-		log.Fatalf("bazelisk: --multi-help requires at least one cmd=path argument")
+		log.Fatalf("bazel_frontend: --multi-help requires at least one cmd=path argument")
 	}
 
 	for _, pair := range pairs {
 		idx := strings.Index(pair, "=")
 		if idx <= 0 {
-			log.Fatalf("bazelisk: invalid --multi-help arg %q (expected cmd=path)", pair)
+			log.Fatalf("bazel_frontend: invalid --multi-help arg %q (expected cmd=path)", pair)
 		}
 		cmd := pair[:idx]
 		outPath := pair[idx+1:]
 
 		out, err := os.Create(outPath)
 		if err != nil {
-			log.Fatalf("bazelisk: create %s: %v", outPath, err)
+			log.Fatalf("bazel_frontend: create %s: %v", outPath, err)
 		}
 
 		// Each command needs its own captured stdout; swap os.Stdout
@@ -169,13 +169,13 @@ func runMultiHelp(pairs []string, allowUnknownCommand bool, outputUserRoot strin
 		_ = out.Close()
 
 		if runErr != nil {
-			log.Fatalf("bazelisk: %v", runErr)
+			log.Fatalf("bazel_frontend: %v", runErr)
 		}
 		if code != 0 {
 			if allowUnknownCommand && strings.Contains(stderr, unknownCommandPattern) {
 				// Truncate the partial output and continue.
 				if err := os.Truncate(outPath, 0); err != nil {
-					log.Fatalf("bazelisk: truncate %s: %v", outPath, err)
+					log.Fatalf("bazel_frontend: truncate %s: %v", outPath, err)
 				}
 				continue
 			}

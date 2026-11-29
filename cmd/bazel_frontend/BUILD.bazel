@@ -1,7 +1,7 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
 
 go_library(
-    name = "bazelisk_lib",
+    name = "bazel_frontend_lib",
     srcs = [
         "bazelisk.go",
         "frontend.go",
@@ -12,7 +12,7 @@ go_library(
         "frontend_unsupported.go",
         "invoke.go",
     ],
-    importpath = "github.com/bazel-contrib/bcr-frontend/cmd/bazelisk",
+    importpath = "github.com/bazel-contrib/bcr-frontend/cmd/bazel_frontend",
     visibility = ["//visibility:private"],
     deps = [
         "//build/stack/bazel/frontend/v1:frontend",
@@ -29,7 +29,7 @@ go_library(
 )
 
 go_binary(
-    name = "bazelisk",
-    embed = [":bazelisk_lib"],
+    name = "bazel_frontend",
+    embed = [":bazel_frontend_lib"],
     visibility = ["//visibility:public"],
 )

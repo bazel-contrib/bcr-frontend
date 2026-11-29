@@ -1372,6 +1372,10 @@ html:has(.action-query-fullscreen[open]) {
 	grid-area: 3 / 6;
 }
 
+.tools-net-face-settings {
+	grid-area: 4 / 5;
+}
+
 .tools-net-caption {
 	display: flex;
 	align-items: center;

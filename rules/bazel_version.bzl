@@ -40,7 +40,7 @@ def _bazel_command_help_action(ctx):
     args.extend(["%s=%s" % (c.name, c.output.path) for c in commands])
 
     ctx.actions.run(
-        executable = ctx.executable._bazelisk,
+        executable = ctx.executable._bazel_frontend,
         arguments = args,
         env = {"USE_BAZEL_VERSION": ctx.attr.version},
         inputs = [],
@@ -115,8 +115,8 @@ bazel_version = rule(
             executable = True,
             cfg = "exec",
         ),
-        "_bazelisk": attr.label(
-            default = "//cmd/bazelisk",
+        "_bazel_frontend": attr.label(
+            default = "//cmd/bazel_frontend",
             executable = True,
             cfg = "exec",
         ),

@@ -44,6 +44,6 @@ This project uses Closure Templates (Soy) v3. A few common pitfalls:
 
 ## Bazel rules
 
-- `ctx.actions.run` does not capture stdout. To redirect, either have the tool itself write to a `--output <path>` flag, or use `ctx.actions.run_shell` (less hermetic). The `cmd/bazelisk` wrapper takes the former approach.
-- Sandboxed actions don't inherit `$HOME`. Tools that derive a cache directory from `os.UserCacheDir()` must fall back explicitly (see `cmd/bazelisk/bazelisk.go`).
+- `ctx.actions.run` does not capture stdout. To redirect, either have the tool itself write to a `--output <path>` flag, or use `ctx.actions.run_shell` (less hermetic). The `cmd/bazel_frontend` wrapper takes the former approach.
+- Sandboxed actions don't inherit `$HOME`. Tools that derive a cache directory from `os.UserCacheDir()` must fall back explicitly (see `cmd/bazel_frontend/bazelisk.go`).
 - Parallel `bazel` invocations against the same `$OUTPUT_BASE` serialize on the output-base lock. Pass `--output_user_root=<unique>` per invocation when you need true parallelism, or use `--batch` to skip the server entirely.

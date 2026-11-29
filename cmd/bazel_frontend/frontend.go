@@ -122,7 +122,7 @@ func dialFrontend(address string) (*grpc.ClientConn, error) {
 
 func runFrontend(args []string) error {
 	if len(args) != 0 {
-		return errors.New("usage: bazelisk frontend")
+		return errors.New("usage: bazel_frontend frontend")
 	}
 	token, err := bazelfrontend.ReadToken(os.Getenv("BAZEL_FRONTEND_AGENT_TOKEN_FILE"))
 	if err != nil {

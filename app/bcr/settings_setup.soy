@@ -45,8 +45,8 @@ import {copyToClipboardButton} from 'app/bcr/registry.soy';
     <p>From the source checkout, build the Bazelisk-based launcher. Save its absolute path before switching to the workspace you want to control.</p>
     {call setupCode}
       {param command kind="text"}
-        {'bazel build //cmd/bazelisk'}{\n}
-        {'launcher="$(bazel info bazel-bin)/cmd/bazelisk/bazelisk_/bazelisk"'}
+        {'bazel build //cmd/bazel_frontend'}{\n}
+        {'launcher="$(bazel info bazel-bin)/cmd/bazel_frontend/bazel_frontend_/bazel_frontend"'}
       {/param}
     {/call}
     <h3 class="h4">Configure remote control</h3>

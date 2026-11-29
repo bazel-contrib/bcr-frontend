@@ -460,10 +460,10 @@ Build the Bazelisk-based launcher and put it on your path as `bazel`, or call
 the built executable directly.
 
 ```sh
-bazel build //cmd/bazelisk
+bazel build //cmd/bazel_frontend
 export BCR_INVOKE_BES=grpc://localhost:1973
 export BCR_INVOKE_URL=http://localhost:1974
-bazel-bin/cmd/bazelisk/bazelisk_/bazelisk invoke build //:gazelle
+bazel-bin/cmd/bazel_frontend/bazel_frontend_/bazel_frontend invoke build //:gazelle
 ```
 
 The launcher respects the workspace's Bazel version. An existing
@@ -541,7 +541,7 @@ command per frontend. Keep credentials out of command arguments and build output
 Build the backend and launcher, then generate independent tokens:
 
 ```bash
-bazel build //cmd/bazel_backend //cmd/bazelisk
+bazel build //cmd/bazel_backend //cmd/bazel_frontend
 umask 077
 openssl rand -hex 32 > frontend-agent.token
 openssl rand -hex 32 > frontend-control.token
@@ -571,7 +571,7 @@ From the workspace you want to control on Linux or macOS:
 ```bash
 BAZEL_FRONTEND_BACKEND=grpc://localhost:1975 \
 BAZEL_FRONTEND_AGENT_TOKEN_FILE=/absolute/path/frontend-agent.token \
-/absolute/path/to/bazelisk frontend
+/absolute/path/to/bazel_frontend frontend
 ```
 
 The agent connects outbound and reuses a local identity per workspace. When
@@ -591,7 +591,7 @@ other controllers through the authenticated gRPC or HTTP API.
 
 ### Forward terminal commands to a registered frontend
 
-The persistent `bazelisk frontend` process prints its `BAZEL_FRONTEND_ID` when
+The persistent `bazel_frontend frontend` process prints its `BAZEL_FRONTEND_ID` when
 it connects. On the client machine, put this launcher on your path as `bazel`
 and set the broker endpoint, frontend ID, and **control** credential:
 
@@ -619,4 +619,4 @@ The controller gRPC `Run` method starts a command and streams its ID, stdout,
 stderr, and final status. A controller can call `CancelCommand` with the
 command ID. Disconnecting the observer leaves the command running.
 The **Capture build artifacts with invoke** checkbox applies to **Build** and
-uses the same invocation capture settings as `bazelisk invoke build`.
+uses the same invocation capture settings as `bazel_frontend invoke build`.

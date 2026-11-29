@@ -125,10 +125,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 
 {template toolsCatalog}
   <div class="tools-catalog">
-    <div class="d-flex flex-items-center flex-justify-between mb-2">
-      <h1 class="h2 mb-0">Tools</h1>
-      {toolSettingsLink()}
-    </div>
+    <h1 class="h2 mb-2">Tools</h1>
     <p class="color-fg-muted">Explore Bazel builds, action graphs, remote execution, and cache activity.</p>
     <figure class="tools-net">
       <div class="tools-net-window">
@@ -143,6 +140,12 @@ import {sectionHeader} from 'app/bcr/registry.soy';
           </svg>
           <nav class="tools-net-links" aria-label="Bazel tools">
             {toolLinks(diagram: true)}
+            {toolLink(
+              id: 'settings',
+              label: 'Tools Settings',
+              href: '/settings/tools',
+              diagram: true,
+              preview: 'Set and test backend URLs, Iroh tickets, and tokens in Settings → Tools. See Setup below the diagram for build and run commands.')}
           </nav>
           {toolsNetTileNumbers()}
           <div class="tools-net-preview-panel" role="status" aria-atomic="true">
