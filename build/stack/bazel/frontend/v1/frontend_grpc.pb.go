@@ -20,6 +20,8 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	BazelFrontendService_Exchange_FullMethodName      = "/stack.bazel.frontend.v1.BazelFrontendService/Exchange"
+	BazelFrontendService_ReportRun_FullMethodName     = "/stack.bazel.frontend.v1.BazelFrontendService/ReportRun"
+	BazelFrontendService_Run_FullMethodName           = "/stack.bazel.frontend.v1.BazelFrontendService/Run"
 	BazelFrontendService_ListFrontends_FullMethodName = "/stack.bazel.frontend.v1.BazelFrontendService/ListFrontends"
 	BazelFrontendService_GetFrontend_FullMethodName   = "/stack.bazel.frontend.v1.BazelFrontendService/GetFrontend"
 	BazelFrontendService_StartCommand_FullMethodName  = "/stack.bazel.frontend.v1.BazelFrontendService/StartCommand"
@@ -30,10 +32,16 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// The agent polls through an outbound connection. The controller never dials
-// a process on the registered host.
+// Modeled on Bazel's command_server.proto. Agents still launch Bazelisk with
+// startup options and connect outbound to the broker.
 type BazelFrontendServiceClient interface {
+	// Registration, liveness, assignment, and cancellation delivery.
 	Exchange(ctx context.Context, in *ExchangeRequest, opts ...grpc.CallOption) (*ExchangeResponse, error)
+	// Agents report bounded output frames independently of registration.
+	ReportRun(ctx context.Context, in *ReportRunRequest, opts ...grpc.CallOption) (*ReportRunResponse, error)
+	// Starts a command and streams its output to an authenticated controller.
+	// The command continues if this observer disconnects.
+	Run(ctx context.Context, in *RunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunResponse], error)
 	ListFrontends(ctx context.Context, in *ListFrontendsRequest, opts ...grpc.CallOption) (*ListFrontendsResponse, error)
 	GetFrontend(ctx context.Context, in *GetFrontendRequest, opts ...grpc.CallOption) (*Frontend, error)
 	StartCommand(ctx context.Context, in *StartCommandRequest, opts ...grpc.CallOption) (*Operation, error)
@@ -57,6 +65,35 @@ func (c *bazelFrontendServiceClient) Exchange(ctx context.Context, in *ExchangeR
 	}
 	return out, nil
 }
+
+func (c *bazelFrontendServiceClient) ReportRun(ctx context.Context, in *ReportRunRequest, opts ...grpc.CallOption) (*ReportRunResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportRunResponse)
+	err := c.cc.Invoke(ctx, BazelFrontendService_ReportRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *bazelFrontendServiceClient) Run(ctx context.Context, in *RunRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BazelFrontendService_ServiceDesc.Streams[0], BazelFrontendService_Run_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[RunRequest, RunResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BazelFrontendService_RunClient = grpc.ServerStreamingClient[RunResponse]
 
 func (c *bazelFrontendServiceClient) ListFrontends(ctx context.Context, in *ListFrontendsRequest, opts ...grpc.CallOption) (*ListFrontendsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -102,10 +139,16 @@ func (c *bazelFrontendServiceClient) CancelCommand(ctx context.Context, in *Canc
 // All implementations must embed UnimplementedBazelFrontendServiceServer
 // for forward compatibility.
 //
-// The agent polls through an outbound connection. The controller never dials
-// a process on the registered host.
+// Modeled on Bazel's command_server.proto. Agents still launch Bazelisk with
+// startup options and connect outbound to the broker.
 type BazelFrontendServiceServer interface {
+	// Registration, liveness, assignment, and cancellation delivery.
 	Exchange(context.Context, *ExchangeRequest) (*ExchangeResponse, error)
+	// Agents report bounded output frames independently of registration.
+	ReportRun(context.Context, *ReportRunRequest) (*ReportRunResponse, error)
+	// Starts a command and streams its output to an authenticated controller.
+	// The command continues if this observer disconnects.
+	Run(*RunRequest, grpc.ServerStreamingServer[RunResponse]) error
 	ListFrontends(context.Context, *ListFrontendsRequest) (*ListFrontendsResponse, error)
 	GetFrontend(context.Context, *GetFrontendRequest) (*Frontend, error)
 	StartCommand(context.Context, *StartCommandRequest) (*Operation, error)
@@ -122,6 +165,12 @@ type UnimplementedBazelFrontendServiceServer struct{}
 
 func (UnimplementedBazelFrontendServiceServer) Exchange(context.Context, *ExchangeRequest) (*ExchangeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Exchange not implemented")
+}
+func (UnimplementedBazelFrontendServiceServer) ReportRun(context.Context, *ReportRunRequest) (*ReportRunResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReportRun not implemented")
+}
+func (UnimplementedBazelFrontendServiceServer) Run(*RunRequest, grpc.ServerStreamingServer[RunResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method Run not implemented")
 }
 func (UnimplementedBazelFrontendServiceServer) ListFrontends(context.Context, *ListFrontendsRequest) (*ListFrontendsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListFrontends not implemented")
@@ -173,6 +222,35 @@ func _BazelFrontendService_Exchange_Handler(srv interface{}, ctx context.Context
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _BazelFrontendService_ReportRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BazelFrontendServiceServer).ReportRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BazelFrontendService_ReportRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BazelFrontendServiceServer).ReportRun(ctx, req.(*ReportRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BazelFrontendService_Run_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(RunRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(BazelFrontendServiceServer).Run(m, &grpc.GenericServerStream[RunRequest, RunResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BazelFrontendService_RunServer = grpc.ServerStreamingServer[RunResponse]
 
 func _BazelFrontendService_ListFrontends_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListFrontendsRequest)
@@ -258,6 +336,10 @@ var BazelFrontendService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _BazelFrontendService_Exchange_Handler,
 		},
 		{
+			MethodName: "ReportRun",
+			Handler:    _BazelFrontendService_ReportRun_Handler,
+		},
+		{
 			MethodName: "ListFrontends",
 			Handler:    _BazelFrontendService_ListFrontends_Handler,
 		},
@@ -274,6 +356,12 @@ var BazelFrontendService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _BazelFrontendService_CancelCommand_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Run",
+			Handler:       _BazelFrontendService_Run_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "build/stack/bazel/frontend/v1/frontend.proto",
 }

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,7 +17,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -167,7 +165,6 @@ func runFrontend(args []string) error {
 	req := &pb.ExchangeRequest{IdentityKey: key, SessionId: fmt.Sprintf("%x", session), Frontend: info}
 	var cancelRun context.CancelFunc
 	var done <-chan *pb.Operation
-	var output *tailBuffer
 	defer func() {
 		if cancelRun != nil {
 			cancelRun()
@@ -186,12 +183,8 @@ func runFrontend(args []string) error {
 			cancelRun()
 			cancelRun, done = nil, nil
 			req.ActiveOperationId = ""
-			req.ActiveInvocationId, req.ActiveOutputTail = "", ""
-			output = nil
+			req.ActiveInvocationId = ""
 		default:
-		}
-		if output != nil {
-			req.ActiveOutputTail = output.snapshot()
 		}
 		select {
 		case info.Resources = <-resources:
@@ -222,12 +215,12 @@ func runFrontend(args []string) error {
 				runCtx, cancelRun = context.WithCancel(ctx)
 				req.ActiveOperationId = op.Id
 				req.ActiveInvocationId = makeInvocationID()
-				output = &tailBuffer{limit: bazelfrontend.OutputLimit}
 				finished := make(chan *pb.Operation, 1)
 				done = finished
-				go func(id string, tail *tailBuffer) {
-					finished <- runFrontendOperation(runCtx, exe, workspace, op, id, tail)
-				}(req.ActiveInvocationId, output)
+				go func(id string, stopRun context.CancelFunc) {
+					defer stopRun()
+					finished <- executeFrontendCommand(ctx, runCtx, stopRun, client, key, req.SessionId, exe, workspace, op, id)
+				}(req.ActiveInvocationId, cancelRun)
 			}
 		}
 		select {
@@ -283,22 +276,6 @@ func cleanFrontendText(s string, limit int) string {
 	return strings.ToValidUTF8(s[max(0, len(s)-limit):], "")
 }
 
-type queryOutput struct {
-	data     bytes.Buffer
-	overflow bool
-}
-
-func (q *queryOutput) Write(data []byte) (int, error) {
-	if !q.overflow {
-		if len(data) <= bazelfrontend.QueryResultLimit-q.data.Len() {
-			_, _ = q.data.Write(data)
-		} else {
-			q.overflow = true
-		}
-	}
-	return len(data), nil
-}
-
 // frontendQueryFormat returns the last explicit output format. Arguments after
 // the flag terminator belong to the command, not its option parser.
 func frontendQueryFormat(args []string) (string, bool) {
@@ -317,67 +294,6 @@ func frontendQueryFormat(args []string) (string, bool) {
 		format = value
 	}
 	return format, specified
-}
-
-func runFrontendOperation(ctx context.Context, exe, workspace string, op *pb.Operation, id string, output *tailBuffer) *pb.Operation {
-	result := &pb.Operation{Id: op.Id, InvocationId: id}
-	cmd := op.GetCommand()
-	if err := bazelfrontend.ValidateCommand(cmd); err != nil {
-		result.State = pb.OperationState_OPERATION_STATE_FAILED
-		result.OutputTail = err.Error()
-		return result
-	}
-	args := append([]string(nil), cmd.StartupArgs...)
-	if cmd.Invoke {
-		args = append(args, "invoke")
-	}
-	args = append(append(args, cmd.Command), cmd.Args...)
-	at := slices.Index(args, "--")
-	if at < 0 {
-		at = len(args)
-	}
-	flags := []string{"--invocation_id=" + id}
-	var query *queryOutput
-	var stdout io.Writer = output
-	if cmd.Command == "query" {
-		format, specified := frontendQueryFormat(cmd.Args)
-		if !specified {
-			format = "proto"
-			flags = append(flags, "--output=proto")
-		}
-		if format == "proto" {
-			query = new(queryOutput)
-			stdout = query
-		}
-	}
-	args = slices.Insert(args, at, flags...)
-	err := runFrontendProcess(ctx, exe, workspace, args, stdout, output)
-	switch {
-	case ctx.Err() != nil:
-		result.State = pb.OperationState_OPERATION_STATE_CANCELLED
-	case err == nil:
-		result.State = pb.OperationState_OPERATION_STATE_SUCCEEDED
-		result.ExitCode = new(int32)
-	default:
-		result.State = pb.OperationState_OPERATION_STATE_FAILED
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			code := int32(exit.ExitCode())
-			result.ExitCode = &code
-		} else {
-			fmt.Fprintln(output, err)
-		}
-	}
-	result.OutputTail = output.snapshot()
-	if query != nil {
-		if query.overflow {
-			result.QueryResultError = "The query protobuf exceeded 1 MiB. Try a narrower query or a text output format."
-		} else if err == nil || query.data.Len() != 0 {
-			result.QueryResultAvailable = true
-			result.QueryResult = query.data.Bytes()
-		}
-	}
-	return result
 }
 
 func runFrontendProcess(ctx context.Context, exe, workspace string, args []string, stdout, stderr io.Writer) error {

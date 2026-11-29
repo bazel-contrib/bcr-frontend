@@ -85,6 +85,55 @@ func (OperationState) EnumDescriptor() ([]byte, []int) {
 	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{0}
 }
 
+type OutputFormat int32
+
+const (
+	OutputFormat_OUTPUT_FORMAT_UNSPECIFIED OutputFormat = 0
+	OutputFormat_OUTPUT_FORMAT_RAW         OutputFormat = 1
+	OutputFormat_OUTPUT_FORMAT_QUERY_PROTO OutputFormat = 2
+)
+
+// Enum value maps for OutputFormat.
+var (
+	OutputFormat_name = map[int32]string{
+		0: "OUTPUT_FORMAT_UNSPECIFIED",
+		1: "OUTPUT_FORMAT_RAW",
+		2: "OUTPUT_FORMAT_QUERY_PROTO",
+	}
+	OutputFormat_value = map[string]int32{
+		"OUTPUT_FORMAT_UNSPECIFIED": 0,
+		"OUTPUT_FORMAT_RAW":         1,
+		"OUTPUT_FORMAT_QUERY_PROTO": 2,
+	}
+)
+
+func (x OutputFormat) Enum() *OutputFormat {
+	p := new(OutputFormat)
+	*p = x
+	return p
+}
+
+func (x OutputFormat) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OutputFormat) Descriptor() protoreflect.EnumDescriptor {
+	return file_build_stack_bazel_frontend_v1_frontend_proto_enumTypes[1].Descriptor()
+}
+
+func (OutputFormat) Type() protoreflect.EnumType {
+	return &file_build_stack_bazel_frontend_v1_frontend_proto_enumTypes[1]
+}
+
+func (x OutputFormat) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OutputFormat.Descriptor instead.
+func (OutputFormat) EnumDescriptor() ([]byte, []int) {
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{1}
+}
+
 type Command struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	StartupArgs   []string               `protobuf:"bytes,1,rep,name=startup_args,json=startupArgs,proto3" json:"startup_args,omitempty"`
@@ -164,10 +213,13 @@ type Operation struct {
 	ExitCode     *int32                 `protobuf:"varint,7,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	OutputTail   string                 `protobuf:"bytes,8,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
 	InvocationId string                 `protobuf:"bytes,9,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
-	// Binary output is sent only in an agent's completion report.
-	QueryResult          []byte `protobuf:"bytes,10,opt,name=query_result,json=queryResult,proto3" json:"query_result,omitempty"`
-	QueryResultAvailable bool   `protobuf:"varint,11,opt,name=query_result_available,json=queryResultAvailable,proto3" json:"query_result_available,omitempty"`
-	QueryResultError     string `protobuf:"bytes,12,opt,name=query_result_error,json=queryResultError,proto3" json:"query_result_error,omitempty"`
+	// Legacy completion payload from pre-streaming agents.
+	//
+	// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
+	QueryResult          []byte       `protobuf:"bytes,10,opt,name=query_result,json=queryResult,proto3" json:"query_result,omitempty"`
+	QueryResultAvailable bool         `protobuf:"varint,11,opt,name=query_result_available,json=queryResultAvailable,proto3" json:"query_result_available,omitempty"`
+	QueryResultError     string       `protobuf:"bytes,12,opt,name=query_result_error,json=queryResultError,proto3" json:"query_result_error,omitempty"`
+	StdoutFormat         OutputFormat `protobuf:"varint,13,opt,name=stdout_format,json=stdoutFormat,proto3,enum=stack.bazel.frontend.v1.OutputFormat" json:"stdout_format,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -265,6 +317,7 @@ func (x *Operation) GetInvocationId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
 func (x *Operation) GetQueryResult() []byte {
 	if x != nil {
 		return x.QueryResult
@@ -286,6 +339,271 @@ func (x *Operation) GetQueryResultError() string {
 	return ""
 }
 
+func (x *Operation) GetStdoutFormat() OutputFormat {
+	if x != nil {
+		return x.StdoutFormat
+	}
+	return OutputFormat_OUTPUT_FORMAT_UNSPECIFIED
+}
+
+type RunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FrontendId    string                 `protobuf:"bytes,1,opt,name=frontend_id,json=frontendId,proto3" json:"frontend_id,omitempty"`
+	Command       *Command               `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunRequest) Reset() {
+	*x = RunRequest{}
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunRequest) ProtoMessage() {}
+
+func (x *RunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunRequest.ProtoReflect.Descriptor instead.
+func (*RunRequest) Descriptor() ([]byte, []int) {
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *RunRequest) GetFrontendId() string {
+	if x != nil {
+		return x.FrontendId
+	}
+	return ""
+}
+
+func (x *RunRequest) GetCommand() *Command {
+	if x != nil {
+		return x.Command
+	}
+	return nil
+}
+
+type RunResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CommandId      string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	InvocationId   string                 `protobuf:"bytes,2,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
+	StandardOutput []byte                 `protobuf:"bytes,3,opt,name=standard_output,json=standardOutput,proto3" json:"standard_output,omitempty"`
+	StandardError  []byte                 `protobuf:"bytes,4,opt,name=standard_error,json=standardError,proto3" json:"standard_error,omitempty"`
+	Finished       bool                   `protobuf:"varint,5,opt,name=finished,proto3" json:"finished,omitempty"`
+	ExitCode       *int32                 `protobuf:"varint,6,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	State          OperationState         `protobuf:"varint,7,opt,name=state,proto3,enum=stack.bazel.frontend.v1.OperationState" json:"state,omitempty"`
+	StdoutFormat   OutputFormat           `protobuf:"varint,8,opt,name=stdout_format,json=stdoutFormat,proto3,enum=stack.bazel.frontend.v1.OutputFormat" json:"stdout_format,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RunResponse) Reset() {
+	*x = RunResponse{}
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunResponse) ProtoMessage() {}
+
+func (x *RunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunResponse.ProtoReflect.Descriptor instead.
+func (*RunResponse) Descriptor() ([]byte, []int) {
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RunResponse) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *RunResponse) GetInvocationId() string {
+	if x != nil {
+		return x.InvocationId
+	}
+	return ""
+}
+
+func (x *RunResponse) GetStandardOutput() []byte {
+	if x != nil {
+		return x.StandardOutput
+	}
+	return nil
+}
+
+func (x *RunResponse) GetStandardError() []byte {
+	if x != nil {
+		return x.StandardError
+	}
+	return nil
+}
+
+func (x *RunResponse) GetFinished() bool {
+	if x != nil {
+		return x.Finished
+	}
+	return false
+}
+
+func (x *RunResponse) GetExitCode() int32 {
+	if x != nil && x.ExitCode != nil {
+		return *x.ExitCode
+	}
+	return 0
+}
+
+func (x *RunResponse) GetState() OperationState {
+	if x != nil {
+		return x.State
+	}
+	return OperationState_OPERATION_STATE_UNSPECIFIED
+}
+
+func (x *RunResponse) GetStdoutFormat() OutputFormat {
+	if x != nil {
+		return x.StdoutFormat
+	}
+	return OutputFormat_OUTPUT_FORMAT_UNSPECIFIED
+}
+
+type ReportRunRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	IdentityKey []byte                 `protobuf:"bytes,1,opt,name=identity_key,json=identityKey,proto3" json:"identity_key,omitempty"`
+	SessionId   string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Response    *RunResponse           `protobuf:"bytes,3,opt,name=response,proto3" json:"response,omitempty"`
+	// The byte offset in the channel carried by this frame. Acknowledged frames
+	// may be replayed after a connection failure.
+	Offset        uint64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRunRequest) Reset() {
+	*x = ReportRunRequest{}
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRunRequest) ProtoMessage() {}
+
+func (x *ReportRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRunRequest.ProtoReflect.Descriptor instead.
+func (*ReportRunRequest) Descriptor() ([]byte, []int) {
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ReportRunRequest) GetIdentityKey() []byte {
+	if x != nil {
+		return x.IdentityKey
+	}
+	return nil
+}
+
+func (x *ReportRunRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ReportRunRequest) GetResponse() *RunResponse {
+	if x != nil {
+		return x.Response
+	}
+	return nil
+}
+
+func (x *ReportRunRequest) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type ReportRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRunResponse) Reset() {
+	*x = ReportRunResponse{}
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRunResponse) ProtoMessage() {}
+
+func (x *ReportRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRunResponse.ProtoReflect.Descriptor instead.
+func (*ReportRunResponse) Descriptor() ([]byte, []int) {
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{5}
+}
+
 type Resources struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	LogicalCpus          uint32                 `protobuf:"varint,1,opt,name=logical_cpus,json=logicalCpus,proto3" json:"logical_cpus,omitempty"`
@@ -300,7 +618,7 @@ type Resources struct {
 
 func (x *Resources) Reset() {
 	*x = Resources{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[2]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -312,7 +630,7 @@ func (x *Resources) String() string {
 func (*Resources) ProtoMessage() {}
 
 func (x *Resources) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[2]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -325,7 +643,7 @@ func (x *Resources) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resources.ProtoReflect.Descriptor instead.
 func (*Resources) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{2}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Resources) GetLogicalCpus() uint32 {
@@ -388,7 +706,7 @@ type Frontend struct {
 
 func (x *Frontend) Reset() {
 	*x = Frontend{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[3]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -400,7 +718,7 @@ func (x *Frontend) String() string {
 func (*Frontend) ProtoMessage() {}
 
 func (x *Frontend) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[3]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -413,7 +731,7 @@ func (x *Frontend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frontend.ProtoReflect.Descriptor instead.
 func (*Frontend) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{3}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Frontend) GetId() string {
@@ -494,16 +812,19 @@ type ExchangeRequest struct {
 	// The operation still running locally, if any.
 	ActiveOperationId string `protobuf:"bytes,4,opt,name=active_operation_id,json=activeOperationId,proto3" json:"active_operation_id,omitempty"`
 	// Repeated until the server acknowledges receipt with a successful response.
+	//
+	// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
 	Completed          *Operation `protobuf:"bytes,5,opt,name=completed,proto3" json:"completed,omitempty"`
 	ActiveInvocationId string     `protobuf:"bytes,6,opt,name=active_invocation_id,json=activeInvocationId,proto3" json:"active_invocation_id,omitempty"`
-	ActiveOutputTail   string     `protobuf:"bytes,7,opt,name=active_output_tail,json=activeOutputTail,proto3" json:"active_output_tail,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
+	ActiveOutputTail string `protobuf:"bytes,7,opt,name=active_output_tail,json=activeOutputTail,proto3" json:"active_output_tail,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ExchangeRequest) Reset() {
 	*x = ExchangeRequest{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[4]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +836,7 @@ func (x *ExchangeRequest) String() string {
 func (*ExchangeRequest) ProtoMessage() {}
 
 func (x *ExchangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[4]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +849,7 @@ func (x *ExchangeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeRequest.ProtoReflect.Descriptor instead.
 func (*ExchangeRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{4}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ExchangeRequest) GetIdentityKey() []byte {
@@ -559,6 +880,7 @@ func (x *ExchangeRequest) GetActiveOperationId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
 func (x *ExchangeRequest) GetCompleted() *Operation {
 	if x != nil {
 		return x.Completed
@@ -573,6 +895,7 @@ func (x *ExchangeRequest) GetActiveInvocationId() string {
 	return ""
 }
 
+// Deprecated: Marked as deprecated in build/stack/bazel/frontend/v1/frontend.proto.
 func (x *ExchangeRequest) GetActiveOutputTail() string {
 	if x != nil {
 		return x.ActiveOutputTail
@@ -590,7 +913,7 @@ type ExchangeResponse struct {
 
 func (x *ExchangeResponse) Reset() {
 	*x = ExchangeResponse{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[5]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +925,7 @@ func (x *ExchangeResponse) String() string {
 func (*ExchangeResponse) ProtoMessage() {}
 
 func (x *ExchangeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[5]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +938,7 @@ func (x *ExchangeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeResponse.ProtoReflect.Descriptor instead.
 func (*ExchangeResponse) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{5}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ExchangeResponse) GetOperation() *Operation {
@@ -640,7 +963,7 @@ type ListFrontendsRequest struct {
 
 func (x *ListFrontendsRequest) Reset() {
 	*x = ListFrontendsRequest{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[6]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -652,7 +975,7 @@ func (x *ListFrontendsRequest) String() string {
 func (*ListFrontendsRequest) ProtoMessage() {}
 
 func (x *ListFrontendsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[6]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -665,7 +988,7 @@ func (x *ListFrontendsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFrontendsRequest.ProtoReflect.Descriptor instead.
 func (*ListFrontendsRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{6}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{10}
 }
 
 type ListFrontendsResponse struct {
@@ -677,7 +1000,7 @@ type ListFrontendsResponse struct {
 
 func (x *ListFrontendsResponse) Reset() {
 	*x = ListFrontendsResponse{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[7]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +1012,7 @@ func (x *ListFrontendsResponse) String() string {
 func (*ListFrontendsResponse) ProtoMessage() {}
 
 func (x *ListFrontendsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[7]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -702,7 +1025,7 @@ func (x *ListFrontendsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFrontendsResponse.ProtoReflect.Descriptor instead.
 func (*ListFrontendsResponse) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{7}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListFrontendsResponse) GetFrontends() []*Frontend {
@@ -721,7 +1044,7 @@ type GetFrontendRequest struct {
 
 func (x *GetFrontendRequest) Reset() {
 	*x = GetFrontendRequest{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[8]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -733,7 +1056,7 @@ func (x *GetFrontendRequest) String() string {
 func (*GetFrontendRequest) ProtoMessage() {}
 
 func (x *GetFrontendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[8]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,7 +1069,7 @@ func (x *GetFrontendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFrontendRequest.ProtoReflect.Descriptor instead.
 func (*GetFrontendRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{8}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetFrontendRequest) GetFrontendId() string {
@@ -766,7 +1089,7 @@ type StartCommandRequest struct {
 
 func (x *StartCommandRequest) Reset() {
 	*x = StartCommandRequest{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[9]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -778,7 +1101,7 @@ func (x *StartCommandRequest) String() string {
 func (*StartCommandRequest) ProtoMessage() {}
 
 func (x *StartCommandRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[9]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -791,7 +1114,7 @@ func (x *StartCommandRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartCommandRequest.ProtoReflect.Descriptor instead.
 func (*StartCommandRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{9}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StartCommandRequest) GetFrontendId() string {
@@ -818,7 +1141,7 @@ type CancelCommandRequest struct {
 
 func (x *CancelCommandRequest) Reset() {
 	*x = CancelCommandRequest{}
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[10]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +1153,7 @@ func (x *CancelCommandRequest) String() string {
 func (*CancelCommandRequest) ProtoMessage() {}
 
 func (x *CancelCommandRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[10]
+	mi := &file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -843,7 +1166,7 @@ func (x *CancelCommandRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelCommandRequest.ProtoReflect.Descriptor instead.
 func (*CancelCommandRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{10}
+	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CancelCommandRequest) GetFrontendId() string {
@@ -869,7 +1192,7 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\fstartup_args\x18\x01 \x03(\tR\vstartupArgs\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x03 \x03(\tR\x04args\x12\x16\n" +
-	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\xff\x03\n" +
+	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\xcf\x04\n" +
 	"\tOperation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12:\n" +
 	"\acommand\x18\x02 \x01(\v2 .stack.bazel.frontend.v1.CommandR\acommand\x12=\n" +
@@ -881,13 +1204,38 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\texit_code\x18\a \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x1f\n" +
 	"\voutput_tail\x18\b \x01(\tR\n" +
 	"outputTail\x12#\n" +
-	"\rinvocation_id\x18\t \x01(\tR\finvocationId\x12!\n" +
+	"\rinvocation_id\x18\t \x01(\tR\finvocationId\x12%\n" +
 	"\fquery_result\x18\n" +
-	" \x01(\fR\vqueryResult\x124\n" +
+	" \x01(\fB\x02\x18\x01R\vqueryResult\x124\n" +
 	"\x16query_result_available\x18\v \x01(\bR\x14queryResultAvailable\x12,\n" +
-	"\x12query_result_error\x18\f \x01(\tR\x10queryResultErrorB\f\n" +
+	"\x12query_result_error\x18\f \x01(\tR\x10queryResultError\x12J\n" +
+	"\rstdout_format\x18\r \x01(\x0e2%.stack.bazel.frontend.v1.OutputFormatR\fstdoutFormatB\f\n" +
 	"\n" +
-	"_exit_code\"\xb2\x02\n" +
+	"_exit_code\"i\n" +
+	"\n" +
+	"RunRequest\x12\x1f\n" +
+	"\vfrontend_id\x18\x01 \x01(\tR\n" +
+	"frontendId\x12:\n" +
+	"\acommand\x18\x02 \x01(\v2 .stack.bazel.frontend.v1.CommandR\acommand\"\xf8\x02\n" +
+	"\vRunResponse\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12#\n" +
+	"\rinvocation_id\x18\x02 \x01(\tR\finvocationId\x12'\n" +
+	"\x0fstandard_output\x18\x03 \x01(\fR\x0estandardOutput\x12%\n" +
+	"\x0estandard_error\x18\x04 \x01(\fR\rstandardError\x12\x1a\n" +
+	"\bfinished\x18\x05 \x01(\bR\bfinished\x12 \n" +
+	"\texit_code\x18\x06 \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12=\n" +
+	"\x05state\x18\a \x01(\x0e2'.stack.bazel.frontend.v1.OperationStateR\x05state\x12J\n" +
+	"\rstdout_format\x18\b \x01(\x0e2%.stack.bazel.frontend.v1.OutputFormatR\fstdoutFormatB\f\n" +
+	"\n" +
+	"_exit_code\"\xae\x01\n" +
+	"\x10ReportRunRequest\x12!\n" +
+	"\fidentity_key\x18\x01 \x01(\fR\videntityKey\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12@\n" +
+	"\bresponse\x18\x03 \x01(\v2$.stack.bazel.frontend.v1.RunResponseR\bresponse\x12\x16\n" +
+	"\x06offset\x18\x04 \x01(\x04R\x06offset\"\x13\n" +
+	"\x11ReportRunResponse\"\xb2\x02\n" +
 	"\tResources\x12!\n" +
 	"\flogical_cpus\x18\x01 \x01(\rR\vlogicalCpus\x12,\n" +
 	"\x12memory_total_bytes\x18\x02 \x01(\x04R\x10memoryTotalBytes\x124\n" +
@@ -915,16 +1263,16 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	" \x01(\tR\tinfoError\x1a<\n" +
 	"\x0eBazelInfoEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe4\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xec\x02\n" +
 	"\x0fExchangeRequest\x12!\n" +
 	"\fidentity_key\x18\x01 \x01(\fR\videntityKey\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12=\n" +
 	"\bfrontend\x18\x03 \x01(\v2!.stack.bazel.frontend.v1.FrontendR\bfrontend\x12.\n" +
-	"\x13active_operation_id\x18\x04 \x01(\tR\x11activeOperationId\x12@\n" +
-	"\tcompleted\x18\x05 \x01(\v2\".stack.bazel.frontend.v1.OperationR\tcompleted\x120\n" +
-	"\x14active_invocation_id\x18\x06 \x01(\tR\x12activeInvocationId\x12,\n" +
-	"\x12active_output_tail\x18\a \x01(\tR\x10activeOutputTail\"\x84\x01\n" +
+	"\x13active_operation_id\x18\x04 \x01(\tR\x11activeOperationId\x12D\n" +
+	"\tcompleted\x18\x05 \x01(\v2\".stack.bazel.frontend.v1.OperationB\x02\x18\x01R\tcompleted\x120\n" +
+	"\x14active_invocation_id\x18\x06 \x01(\tR\x12activeInvocationId\x120\n" +
+	"\x12active_output_tail\x18\a \x01(\tB\x02\x18\x01R\x10activeOutputTail\"\x84\x01\n" +
 	"\x10ExchangeResponse\x12@\n" +
 	"\toperation\x18\x01 \x01(\v2\".stack.bazel.frontend.v1.OperationR\toperation\x12.\n" +
 	"\x13cancel_operation_id\x18\x02 \x01(\tR\x11cancelOperationId\"\x16\n" +
@@ -950,9 +1298,15 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\x19OPERATION_STATE_SUCCEEDED\x10\x04\x12\x1a\n" +
 	"\x16OPERATION_STATE_FAILED\x10\x05\x12\x1d\n" +
 	"\x19OPERATION_STATE_CANCELLED\x10\x06\x12\x1f\n" +
-	"\x1bOPERATION_STATE_INTERRUPTED\x10\a2\x8c\x04\n" +
+	"\x1bOPERATION_STATE_INTERRUPTED\x10\a*c\n" +
+	"\fOutputFormat\x12\x1d\n" +
+	"\x19OUTPUT_FORMAT_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11OUTPUT_FORMAT_RAW\x10\x01\x12\x1d\n" +
+	"\x19OUTPUT_FORMAT_QUERY_PROTO\x10\x022\xc4\x05\n" +
 	"\x14BazelFrontendService\x12_\n" +
-	"\bExchange\x12(.stack.bazel.frontend.v1.ExchangeRequest\x1a).stack.bazel.frontend.v1.ExchangeResponse\x12n\n" +
+	"\bExchange\x12(.stack.bazel.frontend.v1.ExchangeRequest\x1a).stack.bazel.frontend.v1.ExchangeResponse\x12b\n" +
+	"\tReportRun\x12).stack.bazel.frontend.v1.ReportRunRequest\x1a*.stack.bazel.frontend.v1.ReportRunResponse\x12R\n" +
+	"\x03Run\x12#.stack.bazel.frontend.v1.RunRequest\x1a$.stack.bazel.frontend.v1.RunResponse0\x01\x12n\n" +
 	"\rListFrontends\x12-.stack.bazel.frontend.v1.ListFrontendsRequest\x1a..stack.bazel.frontend.v1.ListFrontendsResponse\x12]\n" +
 	"\vGetFrontend\x12+.stack.bazel.frontend.v1.GetFrontendRequest\x1a!.stack.bazel.frontend.v1.Frontend\x12`\n" +
 	"\fStartCommand\x12,.stack.bazel.frontend.v1.StartCommandRequest\x1a\".stack.bazel.frontend.v1.Operation\x12b\n" +
@@ -970,49 +1324,63 @@ func file_build_stack_bazel_frontend_v1_frontend_proto_rawDescGZIP() []byte {
 	return file_build_stack_bazel_frontend_v1_frontend_proto_rawDescData
 }
 
-var file_build_stack_bazel_frontend_v1_frontend_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_build_stack_bazel_frontend_v1_frontend_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_build_stack_bazel_frontend_v1_frontend_proto_goTypes = []any{
 	(OperationState)(0),           // 0: stack.bazel.frontend.v1.OperationState
-	(*Command)(nil),               // 1: stack.bazel.frontend.v1.Command
-	(*Operation)(nil),             // 2: stack.bazel.frontend.v1.Operation
-	(*Resources)(nil),             // 3: stack.bazel.frontend.v1.Resources
-	(*Frontend)(nil),              // 4: stack.bazel.frontend.v1.Frontend
-	(*ExchangeRequest)(nil),       // 5: stack.bazel.frontend.v1.ExchangeRequest
-	(*ExchangeResponse)(nil),      // 6: stack.bazel.frontend.v1.ExchangeResponse
-	(*ListFrontendsRequest)(nil),  // 7: stack.bazel.frontend.v1.ListFrontendsRequest
-	(*ListFrontendsResponse)(nil), // 8: stack.bazel.frontend.v1.ListFrontendsResponse
-	(*GetFrontendRequest)(nil),    // 9: stack.bazel.frontend.v1.GetFrontendRequest
-	(*StartCommandRequest)(nil),   // 10: stack.bazel.frontend.v1.StartCommandRequest
-	(*CancelCommandRequest)(nil),  // 11: stack.bazel.frontend.v1.CancelCommandRequest
-	nil,                           // 12: stack.bazel.frontend.v1.Frontend.BazelInfoEntry
+	(OutputFormat)(0),             // 1: stack.bazel.frontend.v1.OutputFormat
+	(*Command)(nil),               // 2: stack.bazel.frontend.v1.Command
+	(*Operation)(nil),             // 3: stack.bazel.frontend.v1.Operation
+	(*RunRequest)(nil),            // 4: stack.bazel.frontend.v1.RunRequest
+	(*RunResponse)(nil),           // 5: stack.bazel.frontend.v1.RunResponse
+	(*ReportRunRequest)(nil),      // 6: stack.bazel.frontend.v1.ReportRunRequest
+	(*ReportRunResponse)(nil),     // 7: stack.bazel.frontend.v1.ReportRunResponse
+	(*Resources)(nil),             // 8: stack.bazel.frontend.v1.Resources
+	(*Frontend)(nil),              // 9: stack.bazel.frontend.v1.Frontend
+	(*ExchangeRequest)(nil),       // 10: stack.bazel.frontend.v1.ExchangeRequest
+	(*ExchangeResponse)(nil),      // 11: stack.bazel.frontend.v1.ExchangeResponse
+	(*ListFrontendsRequest)(nil),  // 12: stack.bazel.frontend.v1.ListFrontendsRequest
+	(*ListFrontendsResponse)(nil), // 13: stack.bazel.frontend.v1.ListFrontendsResponse
+	(*GetFrontendRequest)(nil),    // 14: stack.bazel.frontend.v1.GetFrontendRequest
+	(*StartCommandRequest)(nil),   // 15: stack.bazel.frontend.v1.StartCommandRequest
+	(*CancelCommandRequest)(nil),  // 16: stack.bazel.frontend.v1.CancelCommandRequest
+	nil,                           // 17: stack.bazel.frontend.v1.Frontend.BazelInfoEntry
 }
 var file_build_stack_bazel_frontend_v1_frontend_proto_depIdxs = []int32{
-	1,  // 0: stack.bazel.frontend.v1.Operation.command:type_name -> stack.bazel.frontend.v1.Command
+	2,  // 0: stack.bazel.frontend.v1.Operation.command:type_name -> stack.bazel.frontend.v1.Command
 	0,  // 1: stack.bazel.frontend.v1.Operation.state:type_name -> stack.bazel.frontend.v1.OperationState
-	12, // 2: stack.bazel.frontend.v1.Frontend.bazel_info:type_name -> stack.bazel.frontend.v1.Frontend.BazelInfoEntry
-	3,  // 3: stack.bazel.frontend.v1.Frontend.resources:type_name -> stack.bazel.frontend.v1.Resources
-	2,  // 4: stack.bazel.frontend.v1.Frontend.operations:type_name -> stack.bazel.frontend.v1.Operation
-	4,  // 5: stack.bazel.frontend.v1.ExchangeRequest.frontend:type_name -> stack.bazel.frontend.v1.Frontend
-	2,  // 6: stack.bazel.frontend.v1.ExchangeRequest.completed:type_name -> stack.bazel.frontend.v1.Operation
-	2,  // 7: stack.bazel.frontend.v1.ExchangeResponse.operation:type_name -> stack.bazel.frontend.v1.Operation
-	4,  // 8: stack.bazel.frontend.v1.ListFrontendsResponse.frontends:type_name -> stack.bazel.frontend.v1.Frontend
-	1,  // 9: stack.bazel.frontend.v1.StartCommandRequest.command:type_name -> stack.bazel.frontend.v1.Command
-	5,  // 10: stack.bazel.frontend.v1.BazelFrontendService.Exchange:input_type -> stack.bazel.frontend.v1.ExchangeRequest
-	7,  // 11: stack.bazel.frontend.v1.BazelFrontendService.ListFrontends:input_type -> stack.bazel.frontend.v1.ListFrontendsRequest
-	9,  // 12: stack.bazel.frontend.v1.BazelFrontendService.GetFrontend:input_type -> stack.bazel.frontend.v1.GetFrontendRequest
-	10, // 13: stack.bazel.frontend.v1.BazelFrontendService.StartCommand:input_type -> stack.bazel.frontend.v1.StartCommandRequest
-	11, // 14: stack.bazel.frontend.v1.BazelFrontendService.CancelCommand:input_type -> stack.bazel.frontend.v1.CancelCommandRequest
-	6,  // 15: stack.bazel.frontend.v1.BazelFrontendService.Exchange:output_type -> stack.bazel.frontend.v1.ExchangeResponse
-	8,  // 16: stack.bazel.frontend.v1.BazelFrontendService.ListFrontends:output_type -> stack.bazel.frontend.v1.ListFrontendsResponse
-	4,  // 17: stack.bazel.frontend.v1.BazelFrontendService.GetFrontend:output_type -> stack.bazel.frontend.v1.Frontend
-	2,  // 18: stack.bazel.frontend.v1.BazelFrontendService.StartCommand:output_type -> stack.bazel.frontend.v1.Operation
-	2,  // 19: stack.bazel.frontend.v1.BazelFrontendService.CancelCommand:output_type -> stack.bazel.frontend.v1.Operation
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 2: stack.bazel.frontend.v1.Operation.stdout_format:type_name -> stack.bazel.frontend.v1.OutputFormat
+	2,  // 3: stack.bazel.frontend.v1.RunRequest.command:type_name -> stack.bazel.frontend.v1.Command
+	0,  // 4: stack.bazel.frontend.v1.RunResponse.state:type_name -> stack.bazel.frontend.v1.OperationState
+	1,  // 5: stack.bazel.frontend.v1.RunResponse.stdout_format:type_name -> stack.bazel.frontend.v1.OutputFormat
+	5,  // 6: stack.bazel.frontend.v1.ReportRunRequest.response:type_name -> stack.bazel.frontend.v1.RunResponse
+	17, // 7: stack.bazel.frontend.v1.Frontend.bazel_info:type_name -> stack.bazel.frontend.v1.Frontend.BazelInfoEntry
+	8,  // 8: stack.bazel.frontend.v1.Frontend.resources:type_name -> stack.bazel.frontend.v1.Resources
+	3,  // 9: stack.bazel.frontend.v1.Frontend.operations:type_name -> stack.bazel.frontend.v1.Operation
+	9,  // 10: stack.bazel.frontend.v1.ExchangeRequest.frontend:type_name -> stack.bazel.frontend.v1.Frontend
+	3,  // 11: stack.bazel.frontend.v1.ExchangeRequest.completed:type_name -> stack.bazel.frontend.v1.Operation
+	3,  // 12: stack.bazel.frontend.v1.ExchangeResponse.operation:type_name -> stack.bazel.frontend.v1.Operation
+	9,  // 13: stack.bazel.frontend.v1.ListFrontendsResponse.frontends:type_name -> stack.bazel.frontend.v1.Frontend
+	2,  // 14: stack.bazel.frontend.v1.StartCommandRequest.command:type_name -> stack.bazel.frontend.v1.Command
+	10, // 15: stack.bazel.frontend.v1.BazelFrontendService.Exchange:input_type -> stack.bazel.frontend.v1.ExchangeRequest
+	6,  // 16: stack.bazel.frontend.v1.BazelFrontendService.ReportRun:input_type -> stack.bazel.frontend.v1.ReportRunRequest
+	4,  // 17: stack.bazel.frontend.v1.BazelFrontendService.Run:input_type -> stack.bazel.frontend.v1.RunRequest
+	12, // 18: stack.bazel.frontend.v1.BazelFrontendService.ListFrontends:input_type -> stack.bazel.frontend.v1.ListFrontendsRequest
+	14, // 19: stack.bazel.frontend.v1.BazelFrontendService.GetFrontend:input_type -> stack.bazel.frontend.v1.GetFrontendRequest
+	15, // 20: stack.bazel.frontend.v1.BazelFrontendService.StartCommand:input_type -> stack.bazel.frontend.v1.StartCommandRequest
+	16, // 21: stack.bazel.frontend.v1.BazelFrontendService.CancelCommand:input_type -> stack.bazel.frontend.v1.CancelCommandRequest
+	11, // 22: stack.bazel.frontend.v1.BazelFrontendService.Exchange:output_type -> stack.bazel.frontend.v1.ExchangeResponse
+	7,  // 23: stack.bazel.frontend.v1.BazelFrontendService.ReportRun:output_type -> stack.bazel.frontend.v1.ReportRunResponse
+	5,  // 24: stack.bazel.frontend.v1.BazelFrontendService.Run:output_type -> stack.bazel.frontend.v1.RunResponse
+	13, // 25: stack.bazel.frontend.v1.BazelFrontendService.ListFrontends:output_type -> stack.bazel.frontend.v1.ListFrontendsResponse
+	9,  // 26: stack.bazel.frontend.v1.BazelFrontendService.GetFrontend:output_type -> stack.bazel.frontend.v1.Frontend
+	3,  // 27: stack.bazel.frontend.v1.BazelFrontendService.StartCommand:output_type -> stack.bazel.frontend.v1.Operation
+	3,  // 28: stack.bazel.frontend.v1.BazelFrontendService.CancelCommand:output_type -> stack.bazel.frontend.v1.Operation
+	22, // [22:29] is the sub-list for method output_type
+	15, // [15:22] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_build_stack_bazel_frontend_v1_frontend_proto_init() }
@@ -1021,14 +1389,15 @@ func file_build_stack_bazel_frontend_v1_frontend_proto_init() {
 		return
 	}
 	file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[1].OneofWrappers = []any{}
-	file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[2].OneofWrappers = []any{}
+	file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[3].OneofWrappers = []any{}
+	file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc), len(file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   12,
+			NumEnums:      2,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

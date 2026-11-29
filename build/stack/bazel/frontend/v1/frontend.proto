@@ -4,10 +4,16 @@ package stack.bazel.frontend.v1;
 
 option go_package = "github.com/bazel-contrib/bcr-frontend/build/stack/bazel/frontend/v1;frontendpb";
 
-// The agent polls through an outbound connection. The controller never dials
-// a process on the registered host.
+// Modeled on Bazel's command_server.proto. Agents still launch Bazelisk with
+// startup options and connect outbound to the broker.
 service BazelFrontendService {
+  // Registration, liveness, assignment, and cancellation delivery.
   rpc Exchange(ExchangeRequest) returns (ExchangeResponse);
+  // Agents report bounded output frames independently of registration.
+  rpc ReportRun(ReportRunRequest) returns (ReportRunResponse);
+  // Starts a command and streams its output to an authenticated controller.
+  // The command continues if this observer disconnects.
+  rpc Run(RunRequest) returns (stream RunResponse);
   rpc ListFrontends(ListFrontendsRequest) returns (ListFrontendsResponse);
   rpc GetFrontend(GetFrontendRequest) returns (Frontend);
   rpc StartCommand(StartCommandRequest) returns (Operation);
@@ -42,11 +48,45 @@ message Operation {
   optional int32 exit_code = 7;
   string output_tail = 8;
   string invocation_id = 9;
-  // Binary output is sent only in an agent's completion report.
-  bytes query_result = 10;
+  // Legacy completion payload from pre-streaming agents.
+  bytes query_result = 10 [deprecated = true];
   bool query_result_available = 11;
   string query_result_error = 12;
+  OutputFormat stdout_format = 13;
 }
+
+enum OutputFormat {
+  OUTPUT_FORMAT_UNSPECIFIED = 0;
+  OUTPUT_FORMAT_RAW = 1;
+  OUTPUT_FORMAT_QUERY_PROTO = 2;
+}
+
+message RunRequest {
+  string frontend_id = 1;
+  Command command = 2;
+}
+
+message RunResponse {
+  string command_id = 1;
+  string invocation_id = 2;
+  bytes standard_output = 3;
+  bytes standard_error = 4;
+  bool finished = 5;
+  optional int32 exit_code = 6;
+  OperationState state = 7;
+  OutputFormat stdout_format = 8;
+}
+
+message ReportRunRequest {
+  bytes identity_key = 1;
+  string session_id = 2;
+  RunResponse response = 3;
+  // The byte offset in the channel carried by this frame. Acknowledged frames
+  // may be replayed after a connection failure.
+  uint64 offset = 4;
+}
+
+message ReportRunResponse {}
 
 message Resources {
   uint32 logical_cpus = 1;
@@ -77,9 +117,9 @@ message ExchangeRequest {
   // The operation still running locally, if any.
   string active_operation_id = 4;
   // Repeated until the server acknowledges receipt with a successful response.
-  Operation completed = 5;
+  Operation completed = 5 [deprecated = true];
   string active_invocation_id = 6;
-  string active_output_tail = 7;
+  string active_output_tail = 7 [deprecated = true];
 }
 
 message ExchangeResponse {

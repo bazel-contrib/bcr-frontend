@@ -23,7 +23,7 @@ func (s *Service) recordQueryResult(op, result *pb.Operation) {
 	if !result.QueryResultAvailable {
 		return
 	}
-	if len(result.QueryResult) > QueryResultLimit {
+	if len(result.QueryResult) > legacyQueryResultLimit {
 		op.QueryResultError = "The query protobuf exceeded the result size limit."
 		return
 	}

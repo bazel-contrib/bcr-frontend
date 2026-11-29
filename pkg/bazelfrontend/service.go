@@ -30,18 +30,19 @@ import (
 var invocationID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 const (
-	agentTimeout     = 20 * time.Second
-	maxFrontends     = 128
-	historyLimit     = 25
-	OutputLimit      = 16 << 10
-	QueryResultLimit = 1 << 20
-	queued           = pb.OperationState_OPERATION_STATE_QUEUED
-	running          = pb.OperationState_OPERATION_STATE_RUNNING
-	cancelling       = pb.OperationState_OPERATION_STATE_CANCELLING
-	succeeded        = pb.OperationState_OPERATION_STATE_SUCCEEDED
-	failed           = pb.OperationState_OPERATION_STATE_FAILED
-	cancelled        = pb.OperationState_OPERATION_STATE_CANCELLED
-	interrupted      = pb.OperationState_OPERATION_STATE_INTERRUPTED
+	agentTimeout           = 20 * time.Second
+	maxFrontends           = 128
+	historyLimit           = 25
+	OutputLimit            = 16 << 10
+	legacyQueryResultLimit = 1 << 20
+	RunChunkSize           = 64 << 10
+	queued                 = pb.OperationState_OPERATION_STATE_QUEUED
+	running                = pb.OperationState_OPERATION_STATE_RUNNING
+	cancelling             = pb.OperationState_OPERATION_STATE_CANCELLING
+	succeeded              = pb.OperationState_OPERATION_STATE_SUCCEEDED
+	failed                 = pb.OperationState_OPERATION_STATE_FAILED
+	cancelled              = pb.OperationState_OPERATION_STATE_CANCELLED
+	interrupted            = pb.OperationState_OPERATION_STATE_INTERRUPTED
 )
 
 type Service struct {
@@ -49,6 +50,7 @@ type Service struct {
 	mu           sync.Mutex
 	frontends    map[string]*pb.Frontend
 	sessions     map[string]string
+	runTails     map[string][]byte
 	path         string
 	agentToken   string
 	controlToken string
@@ -61,6 +63,7 @@ func Open(path, agentToken, controlToken string) (*Service, error) {
 	s := &Service{
 		path: path, agentToken: agentToken, controlToken: controlToken,
 		frontends: make(map[string]*pb.Frontend), sessions: make(map[string]string),
+		runTails: make(map[string][]byte),
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -165,6 +168,7 @@ func (s *Service) expire(now time.Time) error {
 			if err := s.commit(next); err != nil {
 				return err
 			}
+			delete(s.runTails, op.Id)
 		} else {
 			s.frontends[id] = next
 		}
@@ -269,6 +273,9 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 	if dirty {
 		if err := s.commit(next); err != nil {
 			return nil, err
+		}
+		if previous != nil && pending(next) == nil {
+			delete(s.runTails, pending(previous).GetId())
 		}
 	} else {
 		s.frontends[id] = next
@@ -421,9 +428,7 @@ func (s *Service) StartCommand(ctx context.Context, req *pb.StartCommandRequest)
 		return nil, err
 	}
 	for _, old := range expired {
-		if old.QueryResultAvailable {
-			_ = os.Remove(s.queryResultPath(old.Id))
-		}
+		s.removeRunOutput(old.Id)
 	}
 	return op, nil
 }

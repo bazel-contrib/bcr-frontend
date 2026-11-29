@@ -562,8 +562,9 @@ listener, the frontend gRPC service runs on that address and BES keeps its
 existing listener. Omitting the flag shares the BES listener.
 For a remote agent or browser, forward ports 1975 and 1974 respectively over
 SSH, or terminate TLS in a trusted proxy with loopback upstreams. For the
-agent, route the `/stack.bazel.frontend.v1.BazelFrontendService/Exchange`
-RPC over HTTP/2 and preserve the `Authorization` header.
+agent, route both `Exchange` and `ReportRun` on
+`stack.bazel.frontend.v1.BazelFrontendService` over HTTP/2 and preserve the
+`Authorization` header. The controller gRPC API can stay on loopback.
 
 From the workspace you want to control on Linux or macOS:
 
@@ -579,12 +580,19 @@ In **Tools settings → Bazel Frontend**, set the
 HTTP origin (for example `http://localhost:1974`) and the **control** token.
 Open **Tools → Bazel Frontend**, then select the registered workspace. Use one
 argument per line. The controller starts one command at a time per workspace.
-The agent assigns each command its Bazel invocation ID and reports the most
-recent 16 KiB of output while it runs. An invocation link opens Build Events
+The agent assigns each command its Bazel invocation ID. It keeps stdout and
+stderr separate and reports numbered byte ranges in frames of up to 64 KiB.
+The backend stores the output on disk and shows the most recent 16 KiB of
+console output in the viewer while the command runs. An invocation link opens Build Events
 when the command publishes events to that backend.
 The viewer follows newly queued commands, including commands submitted by
 other controllers through the authenticated gRPC or HTTP API.
 Query defaults to `--output=proto` unless the command supplies `--output`.
-The viewer renders protobuf results up to 1 MiB as target labels and rule kinds.
+The backend assembles the binary stdout frames into the Query protobuf. Output
+files use local disk space and expire with the retained command history.
+
+The controller gRPC `Run` method starts a command and streams its ID, stdout,
+stderr, and final status. A controller can call `CancelCommand` with the
+command ID. Disconnecting the observer leaves the command running.
 The **Capture build artifacts with invoke** checkbox applies to **Build** and
 uses the same invocation capture settings as `bazelisk invoke build`.
