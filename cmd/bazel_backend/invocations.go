@@ -163,6 +163,7 @@ func run() error {
 	incompleteAfter := flag.Duration("bes_backend_incomplete_after", 5*time.Minute, "grace period before an abandoned invocation is marked incomplete")
 	cache := registerCacheFlags()
 	execution := registerExecutionFlags()
+	frontendListen := flag.String("bazel_frontend_grpc_listen", "", "loopback address for Bazel Frontend gRPC (defaults to the BES listener)")
 	frontendAgentToken := flag.String("bazel_frontend_agent_token_file", "", "token file for Bazel Frontend agent registration")
 	frontendControlToken := flag.String("bazel_frontend_control_token_file", "", "token file for controlling Bazel Frontends")
 	frontendState := flag.String("bazel_frontend_state", "bazel-frontends.json", "path for Bazel Frontend registration and command history")
@@ -234,12 +235,25 @@ func run() error {
 	}
 	defer httpListener.Close()
 	var frontends *bazelfrontend.Service
-	if *frontendAgentToken != "" || *frontendControlToken != "" {
+	var frontendListener net.Listener
+	if *frontendAgentToken != "" || *frontendControlToken != "" || *frontendListen != "" {
 		if *frontendAgentToken == "" || *frontendControlToken == "" {
 			return errors.New("Bazel Frontend requires both an agent token file and a control token file")
 		}
-		if !listener.Addr().(*net.TCPAddr).IP.IsLoopback() || !httpListener.Addr().(*net.TCPAddr).IP.IsLoopback() {
-			return errors.New("Bazel Frontend requires loopback gRPC and HTTP listeners")
+		if !httpListener.Addr().(*net.TCPAddr).IP.IsLoopback() {
+			return errors.New("Bazel Frontend requires a loopback HTTP listener")
+		}
+		agentListener := listener
+		if *frontendListen != "" {
+			frontendListener, err = net.Listen("tcp", *frontendListen)
+			if err != nil {
+				return fmt.Errorf("--bazel_frontend_grpc_listen: %w", err)
+			}
+			defer frontendListener.Close()
+			agentListener = frontendListener
+		}
+		if !agentListener.Addr().(*net.TCPAddr).IP.IsLoopback() {
+			return errors.New("Bazel Frontend requires a loopback gRPC listener")
 		}
 		agent, err := bazelfrontend.ReadToken(*frontendAgentToken)
 		if err != nil {
@@ -270,10 +284,10 @@ func run() error {
 	}
 	buildpb.RegisterPublishBuildEventServer(server, publisher)
 	invocationpb.RegisterInvocationServiceServer(server, store)
-	if frontends != nil {
+	if frontends != nil && frontendListener == nil {
 		frontendpb.RegisterBazelFrontendServiceServer(server, frontends)
 	}
-	serveErrors := make(chan error, 5)
+	serveErrors := make(chan error, 6)
 	dedicatedCache, err := execution.dedicatedCache(cache)
 	if err != nil {
 		return err
@@ -288,6 +302,12 @@ func run() error {
 	}
 	defer closeCache()
 	grpcServers := []*grpc.Server{server}
+	var frontendServer *grpc.Server
+	if frontendListener != nil {
+		frontendServer = grpc.NewServer()
+		frontendpb.RegisterBazelFrontendServiceServer(frontendServer, frontends)
+		grpcServers = append(grpcServers, frontendServer)
+	}
 	if cacheServer != nil {
 		grpcServers = append(grpcServers, cacheServer)
 	}
@@ -354,6 +374,10 @@ func run() error {
 	}
 	go func() { serveErrors <- server.Serve(listener) }()
 	go func() { serveErrors <- httpServer.Serve(httpListener) }()
+	if frontendServer != nil {
+		logger.Printf("Bazel Frontend gRPC listening on %s", frontendListener.Addr())
+		go func() { serveErrors <- frontendServer.Serve(frontendListener) }()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if cache.archiveAfter > 0 {

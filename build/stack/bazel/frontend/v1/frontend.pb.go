@@ -154,17 +154,22 @@ func (x *Command) GetInvoke() bool {
 }
 
 type Operation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Command       *Command               `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
-	State         OperationState         `protobuf:"varint,3,opt,name=state,proto3,enum=stack.bazel.frontend.v1.OperationState" json:"state,omitempty"`
-	QueuedAtMs    int64                  `protobuf:"varint,4,opt,name=queued_at_ms,json=queuedAtMs,proto3" json:"queued_at_ms,omitempty"`
-	StartedAtMs   int64                  `protobuf:"varint,5,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
-	FinishedAtMs  int64                  `protobuf:"varint,6,opt,name=finished_at_ms,json=finishedAtMs,proto3" json:"finished_at_ms,omitempty"`
-	ExitCode      *int32                 `protobuf:"varint,7,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
-	OutputTail    string                 `protobuf:"bytes,8,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Command      *Command               `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
+	State        OperationState         `protobuf:"varint,3,opt,name=state,proto3,enum=stack.bazel.frontend.v1.OperationState" json:"state,omitempty"`
+	QueuedAtMs   int64                  `protobuf:"varint,4,opt,name=queued_at_ms,json=queuedAtMs,proto3" json:"queued_at_ms,omitempty"`
+	StartedAtMs  int64                  `protobuf:"varint,5,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
+	FinishedAtMs int64                  `protobuf:"varint,6,opt,name=finished_at_ms,json=finishedAtMs,proto3" json:"finished_at_ms,omitempty"`
+	ExitCode     *int32                 `protobuf:"varint,7,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	OutputTail   string                 `protobuf:"bytes,8,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
+	InvocationId string                 `protobuf:"bytes,9,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
+	// Binary output is sent only in an agent's completion report.
+	QueryResult          []byte `protobuf:"bytes,10,opt,name=query_result,json=queryResult,proto3" json:"query_result,omitempty"`
+	QueryResultAvailable bool   `protobuf:"varint,11,opt,name=query_result_available,json=queryResultAvailable,proto3" json:"query_result_available,omitempty"`
+	QueryResultError     string `protobuf:"bytes,12,opt,name=query_result_error,json=queryResultError,proto3" json:"query_result_error,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Operation) Reset() {
@@ -253,6 +258,34 @@ func (x *Operation) GetOutputTail() string {
 	return ""
 }
 
+func (x *Operation) GetInvocationId() string {
+	if x != nil {
+		return x.InvocationId
+	}
+	return ""
+}
+
+func (x *Operation) GetQueryResult() []byte {
+	if x != nil {
+		return x.QueryResult
+	}
+	return nil
+}
+
+func (x *Operation) GetQueryResultAvailable() bool {
+	if x != nil {
+		return x.QueryResultAvailable
+	}
+	return false
+}
+
+func (x *Operation) GetQueryResultError() string {
+	if x != nil {
+		return x.QueryResultError
+	}
+	return ""
+}
+
 type Resources struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	LogicalCpus          uint32                 `protobuf:"varint,1,opt,name=logical_cpus,json=logicalCpus,proto3" json:"logical_cpus,omitempty"`
@@ -260,6 +293,7 @@ type Resources struct {
 	MemoryAvailableBytes uint64                 `protobuf:"varint,3,opt,name=memory_available_bytes,json=memoryAvailableBytes,proto3" json:"memory_available_bytes,omitempty"`
 	DiskTotalBytes       uint64                 `protobuf:"varint,4,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
 	DiskAvailableBytes   uint64                 `protobuf:"varint,5,opt,name=disk_available_bytes,json=diskAvailableBytes,proto3" json:"disk_available_bytes,omitempty"`
+	CpuIdlePercent       *uint32                `protobuf:"varint,6,opt,name=cpu_idle_percent,json=cpuIdlePercent,proto3,oneof" json:"cpu_idle_percent,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -325,6 +359,13 @@ func (x *Resources) GetDiskTotalBytes() uint64 {
 func (x *Resources) GetDiskAvailableBytes() uint64 {
 	if x != nil {
 		return x.DiskAvailableBytes
+	}
+	return 0
+}
+
+func (x *Resources) GetCpuIdlePercent() uint32 {
+	if x != nil && x.CpuIdlePercent != nil {
+		return *x.CpuIdlePercent
 	}
 	return 0
 }
@@ -453,9 +494,11 @@ type ExchangeRequest struct {
 	// The operation still running locally, if any.
 	ActiveOperationId string `protobuf:"bytes,4,opt,name=active_operation_id,json=activeOperationId,proto3" json:"active_operation_id,omitempty"`
 	// Repeated until the server acknowledges receipt with a successful response.
-	Completed     *Operation `protobuf:"bytes,5,opt,name=completed,proto3" json:"completed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Completed          *Operation `protobuf:"bytes,5,opt,name=completed,proto3" json:"completed,omitempty"`
+	ActiveInvocationId string     `protobuf:"bytes,6,opt,name=active_invocation_id,json=activeInvocationId,proto3" json:"active_invocation_id,omitempty"`
+	ActiveOutputTail   string     `protobuf:"bytes,7,opt,name=active_output_tail,json=activeOutputTail,proto3" json:"active_output_tail,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ExchangeRequest) Reset() {
@@ -521,6 +564,20 @@ func (x *ExchangeRequest) GetCompleted() *Operation {
 		return x.Completed
 	}
 	return nil
+}
+
+func (x *ExchangeRequest) GetActiveInvocationId() string {
+	if x != nil {
+		return x.ActiveInvocationId
+	}
+	return ""
+}
+
+func (x *ExchangeRequest) GetActiveOutputTail() string {
+	if x != nil {
+		return x.ActiveOutputTail
+	}
+	return ""
 }
 
 type ExchangeResponse struct {
@@ -812,7 +869,7 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\fstartup_args\x18\x01 \x03(\tR\vstartupArgs\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x03 \x03(\tR\x04args\x12\x16\n" +
-	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\xd3\x02\n" +
+	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\xff\x03\n" +
 	"\tOperation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12:\n" +
 	"\acommand\x18\x02 \x01(\v2 .stack.bazel.frontend.v1.CommandR\acommand\x12=\n" +
@@ -823,15 +880,22 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\x0efinished_at_ms\x18\x06 \x01(\x03R\ffinishedAtMs\x12 \n" +
 	"\texit_code\x18\a \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x1f\n" +
 	"\voutput_tail\x18\b \x01(\tR\n" +
-	"outputTailB\f\n" +
+	"outputTail\x12#\n" +
+	"\rinvocation_id\x18\t \x01(\tR\finvocationId\x12!\n" +
+	"\fquery_result\x18\n" +
+	" \x01(\fR\vqueryResult\x124\n" +
+	"\x16query_result_available\x18\v \x01(\bR\x14queryResultAvailable\x12,\n" +
+	"\x12query_result_error\x18\f \x01(\tR\x10queryResultErrorB\f\n" +
 	"\n" +
-	"_exit_code\"\xee\x01\n" +
+	"_exit_code\"\xb2\x02\n" +
 	"\tResources\x12!\n" +
 	"\flogical_cpus\x18\x01 \x01(\rR\vlogicalCpus\x12,\n" +
 	"\x12memory_total_bytes\x18\x02 \x01(\x04R\x10memoryTotalBytes\x124\n" +
 	"\x16memory_available_bytes\x18\x03 \x01(\x04R\x14memoryAvailableBytes\x12(\n" +
 	"\x10disk_total_bytes\x18\x04 \x01(\x04R\x0ediskTotalBytes\x120\n" +
-	"\x14disk_available_bytes\x18\x05 \x01(\x04R\x12diskAvailableBytes\"\xde\x03\n" +
+	"\x14disk_available_bytes\x18\x05 \x01(\x04R\x12diskAvailableBytes\x12-\n" +
+	"\x10cpu_idle_percent\x18\x06 \x01(\rH\x00R\x0ecpuIdlePercent\x88\x01\x01B\x13\n" +
+	"\x11_cpu_idle_percent\"\xde\x03\n" +
 	"\bFrontend\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x1c\n" +
@@ -851,14 +915,16 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	" \x01(\tR\tinfoError\x1a<\n" +
 	"\x0eBazelInfoEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x84\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe4\x02\n" +
 	"\x0fExchangeRequest\x12!\n" +
 	"\fidentity_key\x18\x01 \x01(\fR\videntityKey\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12=\n" +
 	"\bfrontend\x18\x03 \x01(\v2!.stack.bazel.frontend.v1.FrontendR\bfrontend\x12.\n" +
 	"\x13active_operation_id\x18\x04 \x01(\tR\x11activeOperationId\x12@\n" +
-	"\tcompleted\x18\x05 \x01(\v2\".stack.bazel.frontend.v1.OperationR\tcompleted\"\x84\x01\n" +
+	"\tcompleted\x18\x05 \x01(\v2\".stack.bazel.frontend.v1.OperationR\tcompleted\x120\n" +
+	"\x14active_invocation_id\x18\x06 \x01(\tR\x12activeInvocationId\x12,\n" +
+	"\x12active_output_tail\x18\a \x01(\tR\x10activeOutputTail\"\x84\x01\n" +
 	"\x10ExchangeResponse\x12@\n" +
 	"\toperation\x18\x01 \x01(\v2\".stack.bazel.frontend.v1.OperationR\toperation\x12.\n" +
 	"\x13cancel_operation_id\x18\x02 \x01(\tR\x11cancelOperationId\"\x16\n" +
@@ -955,6 +1021,7 @@ func file_build_stack_bazel_frontend_v1_frontend_proto_init() {
 		return
 	}
 	file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[1].OneofWrappers = []any{}
+	file_build_stack_bazel_frontend_v1_frontend_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -652,37 +652,71 @@ import {sectionHeader} from 'app/bcr/registry.soy';
             <a class="UnderlineNav-item" data-bf="frontend-tab" href="/tools/bazel-frontend/frontend">Frontend</a>
           </div>
         </nav>
-        <section class="pt-3" data-bf="frontends" aria-label="Frontends"></section>
-        <section class="pt-3" data-bf="frontend" aria-label="Frontend" hidden>
+        <section class="pt-2" data-bf="frontends" aria-label="Frontends"></section>
+        <section class="pt-2" data-bf="frontend" aria-label="Frontend" hidden>
           <div data-bf="summary"></div>
-          <section class="mt-4 pt-3 border-top" data-bf="commands" aria-label="Run a command" hidden>
-            <h2 class="h3 mb-3">Run a command</h2>
-            <div class="bes-backend-form">
-              <label>Arguments (one per line)
-                <textarea class="form-control input-block text-mono" data-bf="args" rows="3" placeholder="//path:target"></textarea>
-              </label>
-              <details class="mb-1">
-                <summary>Startup arguments</summary>
-                <label class="d-block mt-2">Startup arguments (one --flag or --flag=value per line)
-                  <textarea class="form-control input-block text-mono" data-bf="startup-args" rows="2" placeholder="--ignore_all_rc_files"></textarea>
-                </label>
-              </details>
-              <label class="bes-group-option" title="Run bazel invoke build to capture the action graph, execution log, and command profile.">
-                <input type="checkbox" data-bf="invoke"> Capture build artifacts with invoke
-              </label>
-              <div class="bes-backend-actions">
-                <button class="btn btn-primary" type="button" data-bf-command="build">Build</button>
-                <button class="btn" type="button" data-bf-command="test">Test</button>
-                <button class="btn" type="button" data-bf-command="run">Run</button>
-                <button class="btn" type="button" data-bf-command="query">Query</button>
-              </div>
-              <p class="text-small mb-0" data-bf="command-status" role="status"></p>
-            </div>
-          </section>
-          <section class="mt-4 pt-3 border-top" data-bf="history" aria-label="Command history" hidden></section>
+          <div data-bf="command-mount" hidden></div>
         </section>
       </div>
     </div>
+  </div>
+{/template}
+
+{template frontendCommandSelect}
+  {@param path: string}
+  <section class="mt-3 pt-3 border-top" data-bf="commands" aria-label="Run a command">
+    <nav class="UnderlineNav bes-events-nav" aria-label="Bazel commands">
+      <div class="UnderlineNav-body">
+        {for $command in [record(id: 'build', label: 'Build'), record(id: 'test', label: 'Test'), record(id: 'run', label: 'Run'), record(id: 'query', label: 'Query')]}
+          <a class="UnderlineNav-item" href="{$path}/{$command.id}" data-bf-tab="{$command.id}">{$command.label}</a>
+        {/for}
+      </div>
+    </nav>
+    <div class="{css('content')}"></div>
+  </section>
+{/template}
+
+{template frontendCommandPane}
+  {@param shortcutModifier: string}
+  {@param shortcut: string}
+  <div>
+    {frontendCommandForm(shortcutModifier: $shortcutModifier, shortcut: $shortcut)}
+    <section class="mt-3 pt-3 border-top" data-bf="output-section" aria-label="Command output" hidden>
+      <div class="bf-output-header">
+        <h2 class="h3 mb-0">Command output</h2>
+        <span class="Label" data-bf="output-status"></span>
+      </div>
+      <code class="bes-group-run-command mt-1" data-bf="output-command"></code>
+      <div class="mt-2" data-bf="query-result" hidden></div>
+      <pre class="bf-output mt-2" data-bf="output" tabindex="0"></pre>
+    </section>
+    <section class="mt-4 pt-3 border-top" data-bf="history" aria-label="Command history"></section>
+  </div>
+{/template}
+
+{template frontendCommandForm visibility="private"}
+  {@param shortcutModifier: string}
+  {@param shortcut: string}
+  <div class="bes-backend-form mt-3">
+    <details>
+      <summary>Startup arguments</summary>
+      <label class="d-block mt-2">Startup arguments (one --flag or --flag=value per line)
+        <textarea class="form-control input-block text-mono" data-bf="startup-args" rows="2" placeholder="--ignore_all_rc_files"></textarea>
+      </label>
+    </details>
+    <label>Arguments (one per line)
+      <textarea class="form-control input-block text-mono" data-bf="args" rows="3" placeholder="//path:target"></textarea>
+    </label>
+    <div class="bes-backend-actions">
+      <button class="btn btn-primary bf-execute" type="button" data-bf="execute" aria-keyshortcuts="{$shortcut}">
+        <span data-bf="execute-label">Build</span>
+        <span aria-hidden="true"><kbd>{$shortcutModifier}</kbd> <kbd>Enter</kbd></span>
+      </button>
+      <label class="bes-group-option" data-bf="invoke-option" title="Run bazel invoke build to capture the action graph, execution log, and command profile.">
+        <input type="checkbox" data-bf="invoke"> Capture with invoke
+      </label>
+    </div>
+    <p class="text-small mb-0" data-bf="command-status" role="status"></p>
   </div>
 {/template}
 

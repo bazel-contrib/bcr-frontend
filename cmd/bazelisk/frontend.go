@@ -3,12 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -16,8 +18,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -100,7 +104,7 @@ func dialFrontend(address string) (*grpc.ClientConn, error) {
 	u, err := url.Parse(address)
 	if err != nil || u.Hostname() == "" || u.Port() == "" || u.User != nil ||
 		u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("set BCR_FRONTEND_BACKEND to grpc://localhost:1973 or a grpcs://host:port endpoint")
+		return nil, errors.New("set BCR_FRONTEND_BACKEND to grpc://localhost:1975 or a grpcs://host:port endpoint")
 	}
 	var transport credentials.TransportCredentials
 	switch u.Scheme {
@@ -159,9 +163,11 @@ func runFrontend(args []string) error {
 	infoCtx, cancelInfo := context.WithTimeout(ctx, 30*time.Second)
 	info.BazelInfo, info.InfoError = loadFrontendBazelInfo(infoCtx, exe, workspace)
 	cancelInfo()
+	info.Resources = frontendResources(workspace)
 	req := &pb.ExchangeRequest{IdentityKey: key, SessionId: fmt.Sprintf("%x", session), Frontend: info}
 	var cancelRun context.CancelFunc
 	var done <-chan *pb.Operation
+	var output *tailBuffer
 	defer func() {
 		if cancelRun != nil {
 			cancelRun()
@@ -170,7 +176,9 @@ func runFrontend(args []string) error {
 	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	var lastContact, lastResources time.Time
+	resources := make(chan *pb.Resources, 1)
+	go sampleFrontendResources(ctx, workspace, resources)
+	var lastContact time.Time
 	var lastError string
 	for ctx.Err() == nil {
 		select {
@@ -178,11 +186,16 @@ func runFrontend(args []string) error {
 			cancelRun()
 			cancelRun, done = nil, nil
 			req.ActiveOperationId = ""
+			req.ActiveInvocationId, req.ActiveOutputTail = "", ""
+			output = nil
 		default:
 		}
-		if time.Since(lastResources) >= 10*time.Second {
-			info.Resources = frontendResources(workspace)
-			lastResources = time.Now()
+		if output != nil {
+			req.ActiveOutputTail = output.snapshot()
+		}
+		select {
+		case info.Resources = <-resources:
+		default:
 		}
 		rpcCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		reply, err := client.Exchange(rpcCtx, req)
@@ -208,9 +221,13 @@ func runFrontend(args []string) error {
 				var runCtx context.Context
 				runCtx, cancelRun = context.WithCancel(ctx)
 				req.ActiveOperationId = op.Id
+				req.ActiveInvocationId = makeInvocationID()
+				output = &tailBuffer{limit: bazelfrontend.OutputLimit}
 				finished := make(chan *pb.Operation, 1)
 				done = finished
-				go func() { finished <- runFrontendOperation(runCtx, exe, workspace, op) }()
+				go func(id string, tail *tailBuffer) {
+					finished <- runFrontendOperation(runCtx, exe, workspace, op, id, tail)
+				}(req.ActiveInvocationId, output)
 			}
 		}
 		select {
@@ -223,12 +240,12 @@ func runFrontend(args []string) error {
 
 func loadFrontendBazelInfo(ctx context.Context, exe, workspace string) (map[string]string, string) {
 	output := tailBuffer{limit: 64 << 10}
-	ok := runFrontendProcess(ctx, exe, workspace, []string{"info"}, &output)
+	ok := runFrontendProcess(ctx, exe, workspace, []string{"info"}, &output, &output)
 	if ok != nil {
 		return nil, "Could not collect bazel info: " + ok.Error()
 	}
 	info := make(map[string]string)
-	for _, line := range strings.Split(string(output.data), "\n") {
+	for _, line := range strings.Split(output.snapshot(), "\n") {
 		key, value, found := strings.Cut(line, ": ")
 		if found && len(key) <= 128 && len(info) < 128 && !strings.ContainsAny(key, " \r\t") {
 			info[key] = cleanFrontendText(value, 4096)
@@ -238,11 +255,14 @@ func loadFrontendBazelInfo(ctx context.Context, exe, workspace string) (map[stri
 }
 
 type tailBuffer struct {
+	mu    sync.Mutex
 	data  []byte
 	limit int
 }
 
 func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	n := len(p)
 	if n >= b.limit {
 		b.data = append(b.data[:0], p[n-b.limit:]...)
@@ -253,12 +273,54 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+func (b *tailBuffer) snapshot() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return cleanFrontendText(string(b.data), b.limit)
+}
+
 func cleanFrontendText(s string, limit int) string {
 	return strings.ToValidUTF8(s[max(0, len(s)-limit):], "")
 }
 
-func runFrontendOperation(ctx context.Context, exe, workspace string, op *pb.Operation) *pb.Operation {
-	result := &pb.Operation{Id: op.Id}
+type queryOutput struct {
+	data     bytes.Buffer
+	overflow bool
+}
+
+func (q *queryOutput) Write(data []byte) (int, error) {
+	if !q.overflow {
+		if len(data) <= bazelfrontend.QueryResultLimit-q.data.Len() {
+			_, _ = q.data.Write(data)
+		} else {
+			q.overflow = true
+		}
+	}
+	return len(data), nil
+}
+
+// frontendQueryFormat returns the last explicit output format. Arguments after
+// the flag terminator belong to the command, not its option parser.
+func frontendQueryFormat(args []string) (string, bool) {
+	var format string
+	specified := false
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		flag, value, equals := strings.Cut(args[i], "=")
+		if flag != "--output" {
+			continue
+		}
+		specified = true
+		if !equals && i+1 < len(args) && args[i+1] != "--" {
+			i++
+			value = args[i]
+		}
+		format = value
+	}
+	return format, specified
+}
+
+func runFrontendOperation(ctx context.Context, exe, workspace string, op *pb.Operation, id string, output *tailBuffer) *pb.Operation {
+	result := &pb.Operation{Id: op.Id, InvocationId: id}
 	cmd := op.GetCommand()
 	if err := bazelfrontend.ValidateCommand(cmd); err != nil {
 		result.State = pb.OperationState_OPERATION_STATE_FAILED
@@ -270,8 +332,26 @@ func runFrontendOperation(ctx context.Context, exe, workspace string, op *pb.Ope
 		args = append(args, "invoke")
 	}
 	args = append(append(args, cmd.Command), cmd.Args...)
-	output := tailBuffer{limit: bazelfrontend.OutputLimit}
-	err := runFrontendProcess(ctx, exe, workspace, args, &output)
+	at := slices.Index(args, "--")
+	if at < 0 {
+		at = len(args)
+	}
+	flags := []string{"--invocation_id=" + id}
+	var query *queryOutput
+	var stdout io.Writer = output
+	if cmd.Command == "query" {
+		format, specified := frontendQueryFormat(cmd.Args)
+		if !specified {
+			format = "proto"
+			flags = append(flags, "--output=proto")
+		}
+		if format == "proto" {
+			query = new(queryOutput)
+			stdout = query
+		}
+	}
+	args = slices.Insert(args, at, flags...)
+	err := runFrontendProcess(ctx, exe, workspace, args, stdout, output)
 	switch {
 	case ctx.Err() != nil:
 		result.State = pb.OperationState_OPERATION_STATE_CANCELLED
@@ -285,19 +365,27 @@ func runFrontendOperation(ctx context.Context, exe, workspace string, op *pb.Ope
 			code := int32(exit.ExitCode())
 			result.ExitCode = &code
 		} else {
-			fmt.Fprintln(&output, err)
+			fmt.Fprintln(output, err)
 		}
 	}
-	result.OutputTail = cleanFrontendText(string(output.data), bazelfrontend.OutputLimit)
+	result.OutputTail = output.snapshot()
+	if query != nil {
+		if query.overflow {
+			result.QueryResultError = "The query protobuf exceeded 1 MiB. Try a narrower query or a text output format."
+		} else if err == nil || query.data.Len() != 0 {
+			result.QueryResultAvailable = true
+			result.QueryResult = query.data.Bytes()
+		}
+	}
 	return result
 }
 
-func runFrontendProcess(ctx context.Context, exe, workspace string, args []string, output *tailBuffer) error {
+func runFrontendProcess(ctx context.Context, exe, workspace string, args []string, stdout, stderr io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	cmd := exec.Command(exe, args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = workspace, output, output
+	cmd.Dir, cmd.Stdout, cmd.Stderr = workspace, stdout, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 3 * time.Second
 	env := cmd.Environ()
@@ -328,6 +416,26 @@ func runFrontendProcess(ctx context.Context, exe, workspace string, args []strin
 			<-done
 		}
 		return ctx.Err()
+	}
+}
+
+func sampleFrontendResources(ctx context.Context, workspace string, out chan<- *pb.Resources) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	var cpu cpuSample
+	for {
+		resources := frontendResources(workspace)
+		resources.CpuIdlePercent = cpu.read(ctx)
+		select {
+		case out <- resources:
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
 	}
 }
 

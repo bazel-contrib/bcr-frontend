@@ -41,6 +41,11 @@ message Operation {
   int64 finished_at_ms = 6;
   optional int32 exit_code = 7;
   string output_tail = 8;
+  string invocation_id = 9;
+  // Binary output is sent only in an agent's completion report.
+  bytes query_result = 10;
+  bool query_result_available = 11;
+  string query_result_error = 12;
 }
 
 message Resources {
@@ -49,6 +54,7 @@ message Resources {
   uint64 memory_available_bytes = 3;
   uint64 disk_total_bytes = 4;
   uint64 disk_available_bytes = 5;
+  optional uint32 cpu_idle_percent = 6;
 }
 
 message Frontend {
@@ -72,6 +78,8 @@ message ExchangeRequest {
   string active_operation_id = 4;
   // Repeated until the server acknowledges receipt with a successful response.
   Operation completed = 5;
+  string active_invocation_id = 6;
+  string active_output_tail = 7;
 }
 
 message ExchangeResponse {

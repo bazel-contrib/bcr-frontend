@@ -308,6 +308,8 @@ closure_js_library(
         "presubmit.js",
         "refresh.js",
         "query.js",
+        "query_target_list.js",
+        "query_targets.js",
         "ranked_graph.js",
         "remote_cache.js",
         "remote_execution.js",

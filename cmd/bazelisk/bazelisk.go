@@ -105,7 +105,7 @@ func main() {
 		args = args[2:]
 	}
 
-	code, _, err := runBazelisk(args)
+	code, err := core.RunBazelisk(args, bazelRepositories())
 	if err != nil {
 		log.Fatalf("bazelisk: %v", err)
 	}

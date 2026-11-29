@@ -536,7 +536,7 @@ Bazel Frontend lets an authorized controller run Bazel in a workspace where
 you have explicitly started a Bazelisk agent. The agent runs as your local
 user, so give the control token only to people you trust to execute code in
 that workspace. The backend saves up to 25 command lines and output tails per
-frontend. Keep credentials out of command arguments and build output.
+command per frontend. Keep credentials out of command arguments and build output.
 
 Build the backend and launcher, then generate independent tokens:
 
@@ -553,26 +553,38 @@ Add these options to your existing `bazel_backend` command:
 --bazel_frontend_agent_token_file=/absolute/path/frontend-agent.token
 --bazel_frontend_control_token_file=/absolute/path/frontend-control.token
 --bazel_frontend_state=/absolute/path/bazel-frontends.json
+--bazel_frontend_grpc_listen=127.0.0.1:1975
 ```
 
 Give the HTTP API the viewer's web origin through `--http_allow_origin`.
-The gRPC and HTTP listeners bind to loopback when this feature is enabled.
-For a remote agent or browser, forward ports 1973 and 1974 respectively over
-SSH, or terminate TLS in a trusted proxy with loopback upstreams. The agent
-accepts `grpcs://host:port` for TLS.
+Keep the frontend gRPC and HTTP listeners on loopback. With a dedicated
+listener, the frontend gRPC service runs on that address and BES keeps its
+existing listener. Omitting the flag shares the BES listener.
+For a remote agent or browser, forward ports 1975 and 1974 respectively over
+SSH, or terminate TLS in a trusted proxy with loopback upstreams. For the
+agent, route the `/stack.bazel.frontend.v1.BazelFrontendService/Exchange`
+RPC over HTTP/2 and preserve the `Authorization` header.
 
 From the workspace you want to control on Linux or macOS:
 
 ```bash
-BCR_FRONTEND_BACKEND=grpc://localhost:1973 \
+BCR_FRONTEND_BACKEND=grpc://localhost:1975 \
 BCR_FRONTEND_AGENT_TOKEN_FILE=/absolute/path/frontend-agent.token \
 /absolute/path/to/bazelisk frontend
 ```
 
-The agent connects outbound through the build event gRPC listener and reuses a
-local identity per workspace. In **Tools settings → Bazel Frontend**, set the
+The agent connects outbound and reuses a local identity per workspace. When
+connecting through a TLS proxy, set `BCR_FRONTEND_BACKEND=grpcs://host:443`.
+In **Tools settings → Bazel Frontend**, set the
 HTTP origin (for example `http://localhost:1974`) and the **control** token.
 Open **Tools → Bazel Frontend**, then select the registered workspace. Use one
 argument per line. The controller starts one command at a time per workspace.
+The agent assigns each command its Bazel invocation ID and reports the most
+recent 16 KiB of output while it runs. An invocation link opens Build Events
+when the command publishes events to that backend.
+The viewer follows newly queued commands, including commands submitted by
+other controllers through the authenticated gRPC or HTTP API.
+Query defaults to `--output=proto` unless the command supplies `--output`.
+The viewer renders protobuf results up to 1 MiB as target labels and rule kinds.
 The **Capture build artifacts with invoke** checkbox applies to **Build** and
 uses the same invocation capture settings as `bazelisk invoke build`.

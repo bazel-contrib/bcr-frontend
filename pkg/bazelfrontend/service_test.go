@@ -64,6 +64,20 @@ func TestFrontendLifecycle(t *testing.T) {
 		}
 	}
 	registration.ActiveOperationId = op.Id
+	const invocation = "c3c39de1-6ab7-443b-a475-ad293e2a254a"
+	registration.ActiveInvocationId = invocation
+	registration.ActiveOutputTail = "first output"
+	if _, err := s.Exchange(agent, registration); err != nil {
+		t.Fatal(err)
+	}
+	lookup := &pb.GetFrontendRequest{FrontendId: id}
+	f, err := s.GetFrontend(controller, lookup)
+	if err != nil || len(f.GetOperations()) != 1 {
+		t.Fatalf("expected an active command: %v (%v)", f, err)
+	}
+	if live := f.Operations[0]; live.State != running || live.InvocationId != invocation || live.OutputTail != "first output" {
+		t.Fatalf("expected active invocation and output: %v", live)
+	}
 	stop := &pb.CancelCommandRequest{FrontendId: id, OperationId: op.Id}
 	if result, err := s.CancelCommand(controller, stop); err != nil || result.GetState() != cancelling {
 		t.Fatalf("expected cancelling command: %v (%v)", result, err)
@@ -72,7 +86,11 @@ func TestFrontendLifecycle(t *testing.T) {
 		t.Fatalf("expected agent to receive cancellation: %v (%v)", reply, err)
 	}
 	registration.ActiveOperationId = ""
-	registration.Completed = &pb.Operation{Id: op.Id, State: succeeded, OutputTail: "partial output"}
+	protobuf := []byte{0x0a, 0x00}
+	registration.Completed = &pb.Operation{
+		Id: op.Id, State: succeeded, InvocationId: invocation, OutputTail: "partial output",
+		QueryResult: protobuf, QueryResultAvailable: true,
+	}
 	if _, err := s.Exchange(agent, registration); err != nil {
 		t.Fatal(err)
 	}
@@ -84,13 +102,26 @@ func TestFrontendLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := reopened.GetFrontend(controller, &pb.GetFrontendRequest{FrontendId: id})
+	f, err = reopened.GetFrontend(controller, lookup)
 	if err != nil || f.GetOnline() || len(f.GetOperations()) != 2 {
 		t.Fatalf("expected offline frontend with persisted history: %v (%v)", f, err)
 	}
 	if latest, previous := f.Operations[0], f.Operations[1]; latest.Id != second.Id ||
-		latest.State != interrupted || previous.State != cancelled || previous.OutputTail != "partial output" {
+		latest.State != interrupted || previous.State != cancelled || previous.InvocationId != invocation ||
+		previous.OutputTail != "partial output" || !previous.QueryResultAvailable || len(previous.QueryResult) != 0 {
 		t.Fatalf("unexpected history: %v", f.Operations)
+	}
+	handler := reopened.Handler()
+	resultPath := HTTPPrefix + "frontends/" + id + "/commands/" + op.Id + "/query-result"
+	for key, want := range map[string]int{agentKey: http.StatusUnauthorized, controlKey: http.StatusOK} {
+		req := httptest.NewRequest(http.MethodGet, resultPath, nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Authorization", "Bearer "+key)
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		if resp.Code != want || want == http.StatusOK && resp.Body.String() != string(protobuf) {
+			t.Fatalf("unexpected query result response: %d %q", resp.Code, resp.Body.String())
+		}
 	}
 }
 

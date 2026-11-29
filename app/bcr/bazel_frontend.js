@@ -6,17 +6,35 @@ const { createDom } = dom;
 const events = goog.require("goog.events");
 const soy = goog.require("goog.soy");
 const { Component, Route } = goog.require("stack.ui");
+const { ContentSelect } = goog.require("bcrfrontend.ContentSelect");
+const { getApplication } = goog.require("bcrfrontend.common");
+const { formatRelativeShort } = goog.require("bcrfrontend.format");
+const { invocationStatus, renderInvocationStatusIcon } = goog.require(
+	"bcrfrontend.invocationStatus",
+);
+const { octiconCommandPalette24, octiconDeviceDesktop24, octiconTerminal24 } =
+	goog.require("octicons");
 const { formatBytes } = goog.require("bcrfrontend.invocationFormat");
+const { queryTargetList } = goog.require("bcrfrontend.queryTargetList");
 const { ToolSetting, toolSetting, schedulerOrigin } = goog.require(
 	"bcrfrontend.toolSettings",
 );
-const { bazelFrontend } = goog.require("soy.bcrfrontend.tools");
+const { bazelFrontend, frontendCommandSelect, frontendCommandPane } =
+	goog.require("soy.bcrfrontend.tools");
 
 /** @typedef {!Object<string, *>} */
 let Record;
+/** @typedef {{args: string, startup: string, invoke: boolean}} */
+let Draft;
 
 const PATH = "/tools/bazel-frontend";
 const API = "/api/bazel-frontend/frontends";
+const COMMANDS = ["build", "test", "run", "query"];
+
+/** @return {boolean} */
+function useCommandKey() {
+	return /^Mac/i.test(navigator.platform);
+}
 
 /**
  * @param {string} path
@@ -25,6 +43,18 @@ const API = "/api/bazel-frontend/frontends";
  * @return {!Promise<!Record>}
  */
 async function frontendRequest(path, signal, body) {
+	return /** @type {!Record} */ (
+		await (await frontendResponse(path, signal, body)).json()
+	);
+}
+
+/**
+ * @param {string} path
+ * @param {!AbortSignal} signal
+ * @param {!Record=} body
+ * @return {!Promise<!Response>}
+ */
+async function frontendResponse(path, signal, body) {
 	const token = toolSetting(ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN);
 	if (!token) throw new Error("Set a control token in Tools settings.");
 	const origin = schedulerOrigin(
@@ -49,7 +79,16 @@ async function frontendRequest(path, signal, body) {
 				: (await response.text()).trim();
 		throw new Error(message.slice(0, 250) || "HTTP " + response.status);
 	}
-	return /** @type {!Record} */ (await response.json());
+	return response;
+}
+
+/**
+ * @param {?Record|undefined} op
+ * @return {string}
+ */
+function operationCommand(op) {
+	const command = /** @type {?Record|undefined} */ (op?.["command"]);
+	return String(command?.["command"] || "");
 }
 
 /**
@@ -95,23 +134,44 @@ function timeLabel(millis) {
 }
 
 /**
- * @param {boolean} online
- * @return {!Element}
- */
-function presence(online) {
-	return createDom(
-		"span",
-		{ class: "Label " + (online ? "Label--success" : "") },
-		online ? "Online" : "Offline",
-	);
-}
-
-/**
  * @param {string} message
  * @return {!Element}
  */
 function blank(message) {
-	return createDom("p", { class: "color-fg-muted" }, message);
+	return createDom("p", { "class": "color-fg-muted" }, message);
+}
+
+/**
+ * @param {boolean} online
+ * @return {!Element}
+ */
+function presenceDot(online) {
+	return createDom("span", {
+		"class": online ? "bf-presence bf-presence-online" : "bf-presence",
+		"aria-hidden": "true",
+	});
+}
+
+/**
+ * @param {string} platform
+ * @return {!Element}
+ */
+function platformBadge(platform) {
+	const icon = platform.startsWith("linux/")
+		? octiconTerminal24
+		: platform.startsWith("darwin/")
+			? octiconCommandPalette24
+			: octiconDeviceDesktop24;
+	return createDom(
+		"div",
+		{ "class": "bf-platform color-fg-muted" },
+		createDom("span", { "aria-hidden": "true" }, soy.renderAsElement(icon)),
+		createDom(
+			"span",
+			{ "class": "text-small text-mono" },
+			platform || "Unknown",
+		),
+	);
 }
 
 /**
@@ -120,70 +180,175 @@ function blank(message) {
  */
 function frontendList(frontends) {
 	if (!frontends.length) return blank("No frontends have registered yet.");
-	const headings = ["Frontend", "Workspace", "Platform", "Status", "Last seen"];
+	return frontendTable(
+		"Registered frontends",
+		"bf-frontends-table",
+		["Host", "Workspace", "Platform", "Status", "Last seen"],
+		frontends.map(
+			/** @return {!Element} */ (/** !Record */ frontend) => {
+				const online = Boolean(frontend["online"]);
+				const host = String(frontend["hostname"] || frontend["id"]);
+				const workspace = String(frontend["workspace"] || "—");
+				const platform = String(frontend["platform"] || "—");
+				const lastSeen = Number(frontend["lastSeenMs"] || 0);
+				return createDom(
+					"tr",
+					{},
+					createDom(
+						"td",
+						{ "class": "rex-table-value" },
+						createDom(
+							"a",
+							{
+								"href": frontendPath(String(frontend["id"])),
+								"title": host,
+							},
+							host,
+						),
+					),
+					createDom(
+						"td",
+						{
+							"class": "rex-table-value text-mono text-small",
+							"title": workspace,
+						},
+						workspace,
+					),
+					createDom(
+						"td",
+						{
+							"class": "rex-table-value text-mono text-small",
+							"title": platform,
+						},
+						platform,
+					),
+					createDom(
+						"td",
+						{},
+						createDom(
+							"span",
+							{ "class": "bf-host" },
+							presenceDot(online),
+							online ? "Online" : "Offline",
+						),
+					),
+					createDom(
+						"td",
+						{
+							"class": "rex-table-value color-fg-muted",
+							"title": timeLabel(lastSeen),
+						},
+						online
+							? "Now"
+							: lastSeen
+								? formatRelativeShort(new Date(lastSeen).toISOString())
+								: "—",
+					),
+				);
+			},
+		),
+	);
+}
+
+/**
+ * @param {string} name
+ * @param {string} style
+ * @param {!Array<string>} headings
+ * @param {!Array<!Element>} rows
+ * @return {!Element}
+ */
+function frontendTable(name, style, headings, rows) {
 	return createDom(
 		"div",
-		{ class: "rex-table-scroll" },
+		{ "class": "rex-table-scroll bf-table-scroll" },
 		createDom(
 			"table",
-			{ class: "rex-table", "aria-label": "Registered frontends" },
+			{ "class": "rex-table " + style, "aria-label": name },
 			createDom(
 				"thead",
 				{},
 				createDom(
 					"tr",
 					{},
-					headings.map((/** string */ name) =>
-						createDom("th", { scope: "col" }, name),
+					headings.map((/** string */ label) =>
+						createDom("th", { "scope": "col" }, label),
 					),
 				),
 			),
-			createDom(
-				"tbody",
-				{},
-				frontends.map((/** !Record */ frontend) =>
-					createDom(
-						"tr",
-						{},
-						createDom(
-							"td",
-							{},
-							createDom(
-								"a",
-								{ href: frontendPath(String(frontend["id"])) },
-								String(frontend["hostname"] || frontend["id"]),
-							),
-						),
-						createDom(
-							"td",
-							{ class: "text-mono bf-break" },
-							String(frontend["workspace"] || "—"),
-						),
-						createDom("td", {}, String(frontend["platform"] || "—")),
-						createDom("td", {}, presence(Boolean(frontend["online"]))),
-						createDom(
-							"td",
-							{},
-							frontend["online"] ? "Now" : timeLabel(frontend["lastSeenMs"]),
-						),
-					),
-				),
-			),
+			createDom("tbody", {}, rows),
 		),
 	);
 }
 
 /**
+ * @param {string} label
+ * @param {string} detail
+ * @param {?number} available
+ * @param {?Element=} indicator
+ * @return {!Element}
+ */
+function resourceCard(label, detail, available, indicator = null) {
+	return createDom(
+		"dl",
+		{ "class": "bf-resource-card" },
+		createDom("dt", { "class": "text-small color-fg-muted" }, label),
+		createDom("dd", {}, detail),
+		indicator
+			? createDom("dd", {}, indicator)
+			: available === null
+				? createDom("dd", {
+						"class": "bf-resource-track",
+						"aria-hidden": "true",
+					})
+				: createDom(
+						"dd",
+						{},
+						createDom("progress", {
+							"max": 100,
+							"value": available,
+							"aria-label": label + " available",
+						}),
+					),
+	);
+}
+
+/**
+ * @param {number} cores
+ * @param {?number} available
+ * @return {?Element}
+ */
+function cpuSegments(cores, available) {
+	if (cores <= 0) return null;
+	const track = createDom("div", {
+		"class": "bf-cpu-track",
+		"role": "img",
+		"aria-label":
+			available === null
+				? cores + " logical CPUs"
+				: cores + " logical CPUs, " + available + "% idle",
+	});
+	track.style.setProperty("--bf-cpu-step", 100 / cores + "%");
+	track.style.setProperty("--bf-cpu-gap", 20 / cores + "%");
+	track.style.setProperty("--bf-cpu-available", (available ?? 0) + "%");
+	return track;
+}
+
+/**
+ * @param {string} label
  * @param {*} free
  * @param {*} total
- * @return {string}
+ * @return {!Element}
  */
-function capacity(free, total) {
-	return total
-		? formatBytes(Number(free) || 0) +
-				" available of " +
-				formatBytes(Number(total))
-		: "Unavailable";
+function capacityCard(label, free, total) {
+	const capacity = Number(total) || 0;
+	const available = Number(free) || 0;
+	return resourceCard(
+		label,
+		capacity
+			? formatBytes(available) + " of " + formatBytes(capacity) + " free"
+			: "Unavailable",
+		capacity ? Math.min(100, (available / capacity) * 100) : null,
+	);
 }
 
 /**
@@ -193,37 +358,23 @@ function capacity(free, total) {
 function frontendSummary(frontend) {
 	const resources = /** @type {!Record} */ (frontend["resources"] || {});
 	const info = /** @type {!Record} */ (frontend["bazelInfo"] || {});
-	const cards = [
-		[
-			"CPU",
-			resources["logicalCpus"]
-				? String(resources["logicalCpus"]) + " logical cores"
-				: "Unavailable",
-		],
-		[
-			"Memory",
-			capacity(
-				resources["memoryAvailableBytes"],
-				resources["memoryTotalBytes"],
-			),
-		],
-		[
-			"Workspace disk",
-			capacity(resources["diskAvailableBytes"], resources["diskTotalBytes"]),
-		],
-	];
+	const cpu =
+		typeof resources["cpuIdlePercent"] === "number"
+			? Number(resources["cpuIdlePercent"])
+			: null;
+	const cores = Number(resources["logicalCpus"]) || 0;
 	const details = createDom(
 		"details",
-		{ class: "mt-3" },
+		{ "class": "mt-2" },
 		createDom("summary", {}, "Bazel info"),
 	);
 	const keys = Object.keys(info).sort();
 	if (keys.length) {
-		const values = createDom("dl", { class: "bf-info mt-2" });
+		const values = createDom("dl", { "class": "bf-info mt-2" });
 		for (const key of keys) {
 			values.append(
 				createDom("dt", {}, key),
-				createDom("dd", { class: "text-mono bf-break" }, String(info[key])),
+				createDom("dd", { "class": "text-mono bf-break" }, String(info[key])),
 			);
 		}
 		details.append(values);
@@ -232,37 +383,56 @@ function frontendSummary(frontend) {
 			blank(String(frontend["infoError"] || "Bazel info is unavailable.")),
 		);
 	}
+	const online = Boolean(frontend["online"]);
 	return createDom(
 		"div",
 		{},
 		createDom(
 			"div",
-			{ class: "bes-backend-actions" },
+			{ "class": "bf-summary-header" },
 			createDom(
-				"h2",
-				{ class: "h3 mb-0" },
-				String(frontend["hostname"] || frontend["id"]),
+				"div",
+				{ "class": "bf-break" },
+				createDom(
+					"h2",
+					{ "class": "h3 mb-1 bf-host" },
+					presenceDot(online),
+					String(frontend["hostname"] || frontend["id"]),
+				),
+				createDom(
+					"div",
+					{ "class": "text-small color-fg-muted" },
+					createDom(
+						"span",
+						{ "title": online ? "" : timeLabel(frontend["lastSeenMs"]) },
+						online ? "Online" : "Offline",
+					),
+					" · ",
+					createDom("code", {}, String(frontend["workspace"] || "—")),
+				),
 			),
-			presence(Boolean(frontend["online"])),
+			platformBadge(String(frontend["platform"] || "")),
 		),
-		createDom("p", { class: "color-fg-muted mb-3 bf-break" }, [
-			createDom("code", {}, String(frontend["workspace"] || "—")),
-			" · " +
-				String(frontend["platform"] || "—") +
-				(frontend["online"]
-					? ""
-					: " · Last seen " + timeLabel(frontend["lastSeenMs"])),
-		]),
 		createDom(
 			"div",
-			{ class: "bf-resources" },
-			cards.map((/** !Array<string> */ [label, value]) =>
-				createDom(
-					"dl",
-					{ class: "cache-dashboard-card" },
-					createDom("dt", { class: "color-fg-muted text-small" }, label),
-					createDom("dd", {}, value),
-				),
+			{ "class": "bf-resources" },
+			resourceCard(
+				"CPU",
+				cores
+					? (cpu === null ? "" : cpu + "% idle · ") + cores + " logical cores"
+					: "Unavailable",
+				cpu,
+				cpuSegments(cores, cpu),
+			),
+			capacityCard(
+				"Memory",
+				resources["memoryAvailableBytes"],
+				resources["memoryTotalBytes"],
+			),
+			capacityCard(
+				"Workspace disk",
+				resources["diskAvailableBytes"],
+				resources["diskTotalBytes"],
 			),
 		),
 		details,
@@ -293,23 +463,32 @@ function commandLine(op) {
 /**
  * @param {!Record} op
  * @param {boolean} canRun
+ * @param {boolean} selected
  * @return {!Element}
  */
-function operationRow(op, canRun) {
+function operationRow(op, canRun, selected) {
 	const state = stateName(op["state"]);
-	const style =
+	const label = state.slice(0, 1).toUpperCase() + state.slice(1);
+	const kind =
 		state === "succeeded"
-			? " Label--success"
+			? "success"
 			: state === "failed"
-				? " Label--danger"
-				: activeState(state)
-					? " Label--attention"
-					: "";
+				? "failure"
+				: state === "running"
+					? "running"
+					: state === "cancelled" || state === "interrupted"
+						? "interrupted"
+						: state === "queued" || state === "cancelling"
+							? "warning"
+							: "unknown";
+	const started = Number(op["startedAtMs"] || op["queuedAtMs"] || 0);
+	const command = commandLine(op);
+	const invocation = String(op["invocationId"] || "");
 	const button = createDom(
 		"button",
 		{
-			class: "btn btn-sm " + (activeState(state) ? "btn-danger" : ""),
-			type: "button",
+			"class": "btn btn-sm" + (activeState(state) ? " btn-danger" : ""),
+			"type": "button",
 			"data-bf-operation": String(op["id"]),
 			"data-bf-operation-action": activeState(state) ? "cancel" : "rerun",
 		},
@@ -319,42 +498,141 @@ function operationRow(op, canRun) {
 		"disabled",
 		activeState(state) ? state === "cancelling" : !canRun,
 	);
-	const output = op["outputTail"]
-		? createDom(
-				"details",
-				{ class: "mt-1" },
-				createDom("summary", {}, "Output tail"),
-				createDom("pre", { class: "bf-output" }, String(op["outputTail"])),
-			)
-		: null;
-	let result = timeLabel(op["startedAtMs"] || op["queuedAtMs"]);
-	if (op["exitCode"] !== undefined)
-		result += " · Exit " + String(op["exitCode"]);
 	return createDom(
-		"li",
-		{ class: "py-2 border-top" },
+		"tr",
+		{ "class": "bes-group-run", "data-bf-selected": String(selected) },
 		createDom(
-			"div",
-			{ class: "bf-operation" },
-			createDom(
-				"div",
-				{ class: "bf-break" },
-				createDom("code", {}, commandLine(op)),
-				createDom(
-					"div",
-					{ class: "bes-backend-actions mt-1" },
-					createDom(
-						"span",
-						{ class: "Label" + style },
-						state.slice(0, 1).toUpperCase() + state.slice(1),
-					),
-					createDom("span", { class: "color-fg-muted text-small" }, result),
+			"td",
+			{},
+			renderInvocationStatusIcon(
+				invocationStatus(
+					label,
+					kind,
+					typeof op["exitCode"] === "number" ? Number(op["exitCode"]) : null,
 				),
 			),
-			button,
 		),
-		output,
+		createDom(
+			"td",
+			{},
+			invocation
+				? createDom(
+						"a",
+						{
+							"class": "text-mono text-small bes-group-run-id",
+							"title": invocation,
+							"href": "/tools/invocation/" + encodeURIComponent(invocation),
+						},
+						invocation,
+					)
+				: "—",
+		),
+		createDom(
+			"td",
+			{},
+			createDom(
+				"button",
+				{
+					"type": "button",
+					"class": "btn-link bes-group-run-command text-mono",
+					"title": command,
+					"aria-pressed": String(selected),
+					"data-bf-operation": String(op["id"]),
+					"data-bf-operation-action": "output",
+				},
+				command,
+			),
+		),
+		createDom(
+			"td",
+			{
+				"class": "rex-table-value color-fg-muted",
+				"title": timeLabel(started),
+			},
+			started ? formatRelativeShort(new Date(started).toISOString()) : "—",
+		),
+		createDom("td", {}, button),
 	);
+}
+
+/**
+ * @param {?Record} op
+ * @return {string}
+ */
+function outputText(op) {
+	if (!op) return "";
+	return String(op["outputTail"] || "")
+		.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+		.replace(/\r\n?/g, "\n");
+}
+
+/** Routes one frontend's command panes through the shared Select lifecycle. */
+class FrontendCommandSelect extends ContentSelect {
+	/**
+	 * @param {string} frontendID
+	 * @param {?dom.DomHelper=} helper
+	 */
+	constructor(frontendID, helper) {
+		super(helper);
+		this.frontendID_ = frontendID;
+	}
+
+	/** @override */
+	createDom() {
+		this.setElementInternal(
+			soy.renderAsElement(frontendCommandSelect, {
+				path: frontendPath(this.frontendID_),
+			}),
+		);
+	}
+
+	/** @override @param {!Route} route */
+	goHere(route) {
+		this.select("build", route.add("build"));
+	}
+
+	/**
+	 * @override
+	 * @param {string} name
+	 * @param {!Route} route
+	 */
+	select(name, route) {
+		super.select(name, route);
+		for (const tab of this.getElementStrict().querySelectorAll(
+			"[data-bf-tab]",
+		)) {
+			if (tab.getAttribute("data-bf-tab") === this.getCurrentTabName())
+				tab.setAttribute("aria-current", "location");
+			else tab.removeAttribute("aria-current");
+		}
+	}
+
+	/**
+	 * @override
+	 * @param {string} name
+	 * @param {!Route} route
+	 */
+	selectFail(name, route) {
+		if (!COMMANDS.includes(name)) {
+			super.selectFail(name, route);
+			return;
+		}
+		this.addTab(name, new FrontendCommandComponent(this.dom_));
+		this.select(name, route);
+	}
+}
+
+class FrontendCommandComponent extends Component {
+	/** @override */
+	createDom() {
+		const mac = useCommandKey();
+		this.setElementInternal(
+			soy.renderAsElement(frontendCommandPane, {
+				shortcutModifier: mac ? "Command" : "Ctrl",
+				shortcut: mac ? "Meta+Enter" : "Control+Enter",
+			}),
+		);
+	}
 }
 
 class BazelFrontendComponent extends Component {
@@ -372,6 +650,18 @@ class BazelFrontendComponent extends Component {
 		this.summaryKey_ = "";
 		this.historyKey_ = "";
 		this.listKey_ = "";
+		this.shownOutputID_ = "";
+		this.command_ = "build";
+		this.snapshotReady_ = false;
+		this.draftLoaded_ = false;
+		this.followInitial_ = false;
+		/** @type {?FrontendCommandSelect} */
+		this.commandSelect_ = null;
+		this.queryResultKey_ = "";
+		/** @type {!Map<string, !Draft>} */
+		this.drafts_ = new Map();
+		/** @type {!Map<string, string>} */
+		this.outputIDs_ = new Map();
 		/** @type {!Array<!Record>} */
 		this.operations_ = [];
 	}
@@ -389,32 +679,64 @@ class BazelFrontendComponent extends Component {
 		);
 		this.getHandler().listen(
 			this.field_("frontend"),
+			"input",
+			(/** !events.BrowserEvent */ event) => {
+				if (!(event.target instanceof HTMLElement)) return;
+				const field = event.target.getAttribute("data-bf");
+				if (field === "args" || field === "startup-args" || field === "invoke")
+					this.drafts_.set(this.command_, this.readDraft_());
+			},
+		);
+		this.getHandler().listen(
+			this.field_("frontend"),
+			"keydown",
+			(/** !events.BrowserEvent */ event) => {
+				const key = /** @type {!KeyboardEvent} */ (event.getBrowserEvent());
+				const modifier = useCommandKey()
+					? key.metaKey && !key.ctrlKey
+					: key.ctrlKey && !key.metaKey;
+				if (
+					event.defaultPrevented ||
+					key.isComposing ||
+					key.repeat ||
+					key.key !== "Enter" ||
+					key.altKey ||
+					key.shiftKey ||
+					!modifier ||
+					this.pending_ ||
+					!this.canRun_
+				)
+					return;
+				const button = this.field_("execute");
+				if (!(button instanceof HTMLButtonElement) || button.disabled) return;
+				event.preventDefault();
+				button.click();
+			},
+		);
+		this.getHandler().listen(
+			this.field_("frontend"),
 			"click",
 			(/** !events.BrowserEvent */ event) => {
-				if (!(event.target instanceof HTMLButtonElement)) return;
-				const button = event.target;
-				const command = button.getAttribute("data-bf-command");
-				if (command && this.canRun_) {
-					const args = /** @type {!HTMLTextAreaElement} */ (
-						this.field_("args")
-					);
-					const startup = /** @type {!HTMLTextAreaElement} */ (
-						this.field_("startup-args")
-					);
-					const capture = /** @type {!HTMLInputElement} */ (
-						this.field_("invoke")
-					);
+				if (!(event.target instanceof Element)) return;
+				const button = event.target.closest("button");
+				if (!(button instanceof HTMLButtonElement)) return;
+				if (button === this.field_("execute") && this.canRun_) {
+					const draft = this.readDraft_();
 					void this.action_("/commands", {
-						"command": command,
-						"args": argumentsFromLines(args.value),
-						"startupArgs": argumentsFromLines(startup.value),
-						"invoke": command === "build" && capture.checked,
+						"command": this.command_,
+						"args": argumentsFromLines(draft.args),
+						"startupArgs": argumentsFromLines(draft.startup),
+						"invoke": this.command_ === "build" && draft.invoke,
 					});
 				} else if (button.hasAttribute("data-bf-operation")) {
 					const id = button.getAttribute("data-bf-operation");
 					const op = this.operations_.find((item) => item["id"] === id);
 					if (!op) return;
-					if (button.getAttribute("data-bf-operation-action") === "cancel") {
+					const action = button.getAttribute("data-bf-operation-action");
+					if (action === "output") {
+						this.outputIDs_.set(this.command_, String(id));
+						this.renderHistory_();
+					} else if (action === "cancel") {
 						void this.action_(
 							"/commands/" + encodeURIComponent(String(id)) + "/cancel",
 							{},
@@ -436,41 +758,77 @@ class BazelFrontendComponent extends Component {
 	 */
 	goDown(route) {
 		const tail = route.unmatchedPath();
-		const idValid = tail.length === 2 && /^[a-f0-9]{32}$/.test(tail[1]);
+		if (tail.length === 1 && ["frontends", "frontend"].includes(tail[0])) {
+			this.prepareView_(tail[0] === "frontend", "");
+			super.goHere(route.advance(1));
+			this.connect_();
+			return;
+		}
+
+		const validID = tail.length >= 2 && /^[a-f0-9]{32}$/.test(tail[1]);
 		if (
-			(tail.length === 1 && ["frontends", "frontend"].includes(tail[0])) ||
-			(tail[0] === "frontend" && idValid)
+			tail[0] !== "frontend" ||
+			!validID ||
+			(tail.length !== 2 && (tail.length !== 3 || !COMMANDS.includes(tail[2])))
 		) {
-			this.goHere(route.advance(tail.length));
-		} else {
 			super.goDown(route);
+			return;
+		}
+		const restart = tail[1] !== this.frontendID_ || !this.connection_;
+		this.prepareView_(true, tail[1]);
+		this.followInitial_ = tail.length === 2;
+		this.switchCommand_(tail[2] || "build");
+		const select = /** @type {!FrontendCommandSelect} */ (this.commandSelect_);
+		select.go(route.advance(1));
+		if (restart) this.connect_();
+		else if (this.snapshotReady_) {
+			this.renderCommand_();
+			this.renderHistory_();
 		}
 	}
 
-	/**
-	 * @override
-	 * @param {!Route} route
-	 */
+	/** @override @param {!Route} route */
 	goHere(route) {
+		this.prepareView_(false, "");
 		super.goHere(route);
-		const tail = route.path().slice(3);
-		const oldID = this.frontendID_;
-		this.detail_ = tail[0] === "frontend";
-		this.frontendID_ = this.detail_ && tail.length === 2 ? tail[1] : "";
-		if (this.frontendID_) this.selected_ = this.frontendID_;
+		this.connect_();
+	}
+
+	/** @override @return {!Element} */
+	getContentElement() {
+		return this.field_("command-mount");
+	}
+
+	/**
+	 * @private
+	 * @param {boolean} detail
+	 * @param {string} id
+	 */
+	prepareView_(detail, id) {
+		this.detail_ = detail;
+		if (id !== this.frontendID_) {
+			if (this.commandSelect_) {
+				this.removeChild(this.commandSelect_, true);
+				this.commandSelect_.dispose();
+			}
+			this.frontendID_ = id;
+			this.commandSelect_ = id
+				? new FrontendCommandSelect(id, this.dom_)
+				: null;
+			if (this.commandSelect_) this.addChild(this.commandSelect_, true);
+			this.command_ = "build";
+			this.draftLoaded_ = false;
+			this.historyKey_ = this.queryResultKey_ = this.shownOutputID_ = "";
+			this.drafts_.clear();
+			this.outputIDs_.clear();
+		}
+		if (id) this.selected_ = id;
 		this.field_("frontend-tab").setAttribute(
 			"href",
 			frontendPath(this.selected_),
 		);
-		this.setTab_("frontends", !this.detail_);
-		this.setTab_("frontend", this.detail_);
-		if (oldID !== this.frontendID_) {
-			/** @type {!HTMLTextAreaElement} */ (this.field_("args")).value = "";
-			/** @type {!HTMLTextAreaElement} */ (this.field_("startup-args")).value =
-				"";
-			this.field_("command-status").textContent = "";
-		}
-		this.connect_();
+		this.setTab_("frontends", !detail);
+		this.setTab_("frontend", detail);
 	}
 
 	/** @override */
@@ -540,6 +898,8 @@ class BazelFrontendComponent extends Component {
 		this.stop_();
 		this.listKey_ = this.summaryKey_ = this.historyKey_ = "";
 		this.operations_ = [];
+		this.queryResultKey_ = "";
+		this.snapshotReady_ = false;
 		const configured = Boolean(
 			toolSetting(ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN),
 		);
@@ -557,8 +917,7 @@ class BazelFrontendComponent extends Component {
 					: "Select a frontend from the Frontends tab.",
 			),
 		);
-		this.field_("commands").hidden = true;
-		this.field_("history").hidden = true;
+		this.field_("command-mount").hidden = true;
 		if (!configured) {
 			this.status_("Disconnected", "Set a control token in Tools settings.");
 			return;
@@ -607,8 +966,7 @@ class BazelFrontendComponent extends Component {
 				error instanceof Error ? error.message : "Could not load the frontend.",
 			);
 			this.canRun_ = false;
-			this.field_("commands").hidden = true;
-			this.field_("history").hidden = true;
+			this.field_("command-mount").hidden = true;
 			this.historyKey_ = "";
 			this.listKey_ = this.summaryKey_ = "";
 			const section = this.detail_ ? "summary" : "frontends";
@@ -617,7 +975,7 @@ class BazelFrontendComponent extends Component {
 			if (!connection.signal.aborted)
 				this.timer_ = window.setTimeout(
 					() => void this.poll_(connection),
-					2000,
+					this.detail_ ? 1000 : 2000,
 				);
 		}
 	}
@@ -639,32 +997,204 @@ class BazelFrontendComponent extends Component {
 			summary.querySelector("details")?.toggleAttribute("open", opened);
 			this.summaryKey_ = key;
 		}
+		const previousLatest = this.operations_[0]?.["id"];
 		this.operations_ = /** @type {!Array<!Record>} */ (
 			frontend["operations"] || []
 		);
-		this.canRun_ =
-			Boolean(frontend["online"]) &&
-			!activeState(stateName(this.operations_[0]?.["state"]));
-		this.field_("commands").hidden = false;
-		for (const button of this.field_("commands").querySelectorAll(
-			"[data-bf-command]",
-		))
-			button.toggleAttribute("disabled", !this.canRun_ || this.pending_);
+		const latest = this.operations_[0];
+		const lastCommand = operationCommand(latest);
+		const active = activeState(stateName(latest?.["state"]));
+		const follow =
+			latest?.["id"] !== previousLatest &&
+			COMMANDS.includes(lastCommand) &&
+			(this.snapshotReady_ || (this.followInitial_ && active));
+		this.snapshotReady_ = true;
+		this.canRun_ = Boolean(frontend["online"]) && !active;
+		this.field_("command-mount").hidden = false;
+		if (follow) {
+			this.outputIDs_.delete(lastCommand);
+			if (lastCommand !== this.command_) {
+				getApplication(this).setLocation([
+					"tools",
+					"bazel-frontend",
+					"frontend",
+					this.frontendID_,
+					lastCommand,
+				]);
+				return;
+			}
+			if (!this.drafts_.has(lastCommand)) this.draftLoaded_ = false;
+		}
+		this.renderCommand_();
+		this.renderHistory_();
+	}
+
+	/** @private @param {string} command */
+	switchCommand_(command) {
+		if (command === this.command_) return;
+		this.draftLoaded_ = false;
+		this.command_ = command;
+		this.historyKey_ = this.queryResultKey_ = this.shownOutputID_ = "";
+	}
+
+	/**
+	 * @private
+	 * @return {!Draft}
+	 */
+	readDraft_() {
+		return {
+			args: /** @type {!HTMLTextAreaElement} */ (this.field_("args")).value,
+			startup: /** @type {!HTMLTextAreaElement} */ (this.field_("startup-args"))
+				.value,
+			invoke: /** @type {!HTMLInputElement} */ (this.field_("invoke")).checked,
+		};
+	}
+
+	/** @private */
+	renderCommand_() {
+		const command = this.command_;
+		const args = /** @type {!HTMLTextAreaElement} */ (this.field_("args"));
+		if (!this.draftLoaded_) {
+			const latest = this.operations_.find(
+				(item) => operationCommand(item) === command,
+			);
+			const previous = /** @type {!Record} */ (latest?.["command"] || {});
+			const draft = this.drafts_.get(command) || {
+				args: /** @type {!Array<string>} */ (previous["args"] || []).join("\n"),
+				startup: /** @type {!Array<string>} */ (
+					previous["startupArgs"] || []
+				).join("\n"),
+				invoke: Boolean(previous["invoke"]),
+			};
+			args.value = draft.args;
+			/** @type {!HTMLTextAreaElement} */ (this.field_("startup-args")).value =
+				draft.startup;
+			/** @type {!HTMLInputElement} */ (this.field_("invoke")).checked =
+				draft.invoke;
+			this.draftLoaded_ = true;
+		}
+		args.placeholder =
+			command === "query" ? "deps(//path:target)" : "//path:target";
+		this.field_("invoke-option").hidden = command !== "build";
+		const execute = this.field_("execute");
+		this.field_("execute-label").textContent =
+			String(command).charAt(0).toUpperCase() + command.slice(1);
+		execute.toggleAttribute("disabled", !this.canRun_ || this.pending_);
+	}
+
+	/** @private */
+	renderHistory_() {
+		const operations = this.operations_.filter(
+			(item) => operationCommand(item) === this.command_,
+		);
+		const outputID = this.outputIDs_.get(this.command_);
+		const op =
+			operations.find((item) => item["id"] === outputID) ||
+			operations[0] ||
+			null;
+		const selected = op ? String(op["id"]) : "";
 		const history = this.field_("history");
 		history.hidden = false;
-		const historyKey = JSON.stringify([this.operations_, this.canRun_]);
+		const historyKey = JSON.stringify([
+			this.command_,
+			operations.map((item) => [
+				item["id"],
+				item["invocationId"],
+				item["state"],
+				item["startedAtMs"],
+			]),
+			this.canRun_,
+			selected,
+		]);
 		if (historyKey !== this.historyKey_) {
 			history.replaceChildren(
-				createDom("h2", { class: "h3 mb-3" }, "Command history"),
-				this.operations_.length
-					? createDom(
-							"ul",
-							{ class: "list-style-none mb-0" },
-							this.operations_.map((op) => operationRow(op, this.canRun_)),
+				createDom("h2", { "class": "h3 mb-3" }, "Command history"),
+				operations.length
+					? frontendTable(
+							"Command history",
+							"bf-history-table",
+							["Status", "Invocation", "Command", "Started", "Actions"],
+							operations.map((item) =>
+								operationRow(item, this.canRun_, item["id"] === selected),
+							),
 						)
 					: blank("No commands have run on this frontend."),
 			);
 			this.historyKey_ = historyKey;
+		}
+		this.field_("output-section").hidden = !op;
+		this.renderQueryResult_(op);
+		if (!op) return;
+		const output = this.field_("output");
+		const state = stateName(op["state"]);
+		const status = this.field_("output-status");
+		const command = this.field_("output-command");
+		const label = commandLine(op);
+		command.textContent = label;
+		command.title = label;
+		status.textContent = state === "running" ? "Live" : state;
+		status.className = state === "running" ? "Label Label--success" : "Label";
+		const text =
+			outputText(op) ||
+			(activeState(state) ? "Waiting for command output…" : "No output.");
+		output.hidden = Boolean(op["queryResultAvailable"]) && !outputText(op);
+		if (output.textContent !== text || this.shownOutputID_ !== selected) {
+			const follow =
+				this.shownOutputID_ !== selected ||
+				output.scrollHeight - output.scrollTop - output.clientHeight <= 24;
+			output.textContent = text;
+			if (follow) output.scrollTop = output.scrollHeight;
+			this.shownOutputID_ = selected;
+		}
+	}
+
+	/** @private @param {?Record} op */
+	renderQueryResult_(op) {
+		const result = this.field_("query-result");
+		const available =
+			this.command_ === "query" && Boolean(op?.["queryResultAvailable"]);
+		const error =
+			this.command_ === "query" ? String(op?.["queryResultError"] || "") : "";
+		const key = available || error ? String(op?.["id"]) : "";
+		if (this.queryResultKey_ === key) return;
+		this.queryResultKey_ = key;
+		result.hidden = !key;
+		result.replaceChildren();
+		if (error) result.append(blank(error));
+		else if (available && this.connection_) {
+			result.append(blank("Loading query results…"));
+			void this.loadQueryResult_(key, this.connection_);
+		}
+	}
+
+	/**
+	 * @private
+	 * @param {string} id
+	 * @param {!AbortController} connection
+	 */
+	async loadQueryResult_(id, connection) {
+		const result = this.field_("query-result");
+		try {
+			const response = await frontendResponse(
+				"/" +
+					encodeURIComponent(this.frontendID_) +
+					"/commands/" +
+					encodeURIComponent(id) +
+					"/query-result",
+				connection.signal,
+			);
+			const bytes = new Uint8Array(await response.arrayBuffer());
+			if (!connection.signal.aborted && this.queryResultKey_ === id)
+				result.replaceChildren(queryTargetList(bytes));
+		} catch (/** @type {*} */ error) {
+			if (!connection.signal.aborted && this.queryResultKey_ === id)
+				result.replaceChildren(
+					blank(
+						error instanceof Error
+							? error.message
+							: "Could not load query results.",
+					),
+				);
 		}
 	}
 

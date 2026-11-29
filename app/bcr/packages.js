@@ -424,6 +424,7 @@ class ModuleVersionPackagesSelect extends ContentSelect {
 }
 exports.ModuleVersionPackagesSelect = ModuleVersionPackagesSelect;
 exports.buildNavTargetGroups = buildNavTargetGroups;
+exports.ruleKindStyle = ruleKindStyle;
 
 /**
  * Default "list of packages" view rendered under the Packages tab.

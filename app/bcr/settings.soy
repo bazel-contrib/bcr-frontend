@@ -124,10 +124,10 @@ import {invocationGroupUsage, remoteExecutionUsage} from 'app/bcr/tools.soy';
         {remoteExecutionUsage()}
         <section aria-label="Bazel Frontend usage">
           {sectionHeader(title: 'Register a Bazel Frontend')}
-          <p>Build the launcher and backend. Start the backend with distinct token files using <code>--bazel_frontend_agent_token_file</code> and <code>--bazel_frontend_control_token_file</code>.</p>
+          <p>Build the launcher and backend. Start the backend with distinct token files using <code>--bazel_frontend_agent_token_file</code> and <code>--bazel_frontend_control_token_file</code>. Add <code>--bazel_frontend_grpc_listen=127.0.0.1:1975</code> for a dedicated agent listener.</p>
           <pre><code>{'bazel build //cmd/bazelisk //cmd/bazel_backend'}</code></pre>
           <p>From the workspace you want to control, start the launcher with the agent token file:</p>
-          <pre><code>BCR_FRONTEND_BACKEND=grpc://localhost:1973 \{\n}
+          <pre><code>BCR_FRONTEND_BACKEND=grpc://localhost:1975 \{\n}
           BCR_FRONTEND_AGENT_TOKEN_FILE=/path/to/frontend-agent.token \{\n}
           /path/to/bazelisk frontend</code></pre>
           <p>Set the control token in the form above and open <a href="/tools/bazel-frontend">Bazel Frontend</a>. The control token allows commands to run with the agent’s local permissions.</p>

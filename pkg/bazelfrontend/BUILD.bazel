@@ -2,7 +2,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "bazelfrontend",
-    srcs = ["http.go", "service.go"],
+    srcs = ["http.go", "query.go", "service.go"],
     importpath = "github.com/bazel-contrib/bcr-frontend/pkg/bazelfrontend",
     visibility = ["//visibility:public"],
     deps = [

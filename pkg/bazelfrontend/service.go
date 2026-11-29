@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -26,18 +27,21 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+var invocationID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
 const (
-	agentTimeout = 20 * time.Second
-	maxFrontends = 128
-	historyLimit = 25
-	OutputLimit  = 16 << 10
-	queued       = pb.OperationState_OPERATION_STATE_QUEUED
-	running      = pb.OperationState_OPERATION_STATE_RUNNING
-	cancelling   = pb.OperationState_OPERATION_STATE_CANCELLING
-	succeeded    = pb.OperationState_OPERATION_STATE_SUCCEEDED
-	failed       = pb.OperationState_OPERATION_STATE_FAILED
-	cancelled    = pb.OperationState_OPERATION_STATE_CANCELLED
-	interrupted  = pb.OperationState_OPERATION_STATE_INTERRUPTED
+	agentTimeout     = 20 * time.Second
+	maxFrontends     = 128
+	historyLimit     = 25
+	OutputLimit      = 16 << 10
+	QueryResultLimit = 1 << 20
+	queued           = pb.OperationState_OPERATION_STATE_QUEUED
+	running          = pb.OperationState_OPERATION_STATE_RUNNING
+	cancelling       = pb.OperationState_OPERATION_STATE_CANCELLING
+	succeeded        = pb.OperationState_OPERATION_STATE_SUCCEEDED
+	failed           = pb.OperationState_OPERATION_STATE_FAILED
+	cancelled        = pb.OperationState_OPERATION_STATE_CANCELLED
+	interrupted      = pb.OperationState_OPERATION_STATE_INTERRUPTED
 )
 
 type Service struct {
@@ -232,10 +236,14 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 				return nil, status.Error(codes.InvalidArgument, "invalid command outcome")
 			}
 			op.ExitCode = result.ExitCode
-			op.OutputTail = strings.ToValidUTF8(result.OutputTail[max(0, len(result.OutputTail)-OutputLimit):], "")
+			updateOperationOutput(op, result.InvocationId, result.OutputTail)
+			if op.GetCommand().GetCommand() == "query" {
+				s.recordQueryResult(op, result)
+			}
 			finish(op, outcome, now)
 		case op.State == cancelling:
 			if req.ActiveOperationId == op.Id {
+				updateOperationOutput(op, req.ActiveInvocationId, req.ActiveOutputTail)
 				reply.CancelOperationId = op.Id
 			} else {
 				finish(op, cancelled, now)
@@ -247,10 +255,12 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 		case req.ActiveOperationId == "" && op.State == running:
 			// Retry delivery if the agent missed the response.
 			reply.Operation = op
+		case req.ActiveOperationId == op.Id && op.State == running:
+			updateOperationOutput(op, req.ActiveInvocationId, req.ActiveOutputTail)
 		}
 		if !proto.Equal(current, op) {
 			next.Operations = append([]*pb.Operation{op}, next.Operations[1:]...)
-			dirty = true
+			dirty = dirty || op.State != current.State || op.InvocationId != current.InvocationId
 		}
 	}
 	if req.ActiveOperationId != "" && pending(next).GetId() != req.ActiveOperationId {
@@ -265,6 +275,15 @@ func (s *Service) Exchange(ctx context.Context, req *pb.ExchangeRequest) (*pb.Ex
 	}
 	s.sessions[id] = req.SessionId
 	return reply, nil
+}
+
+func updateOperationOutput(op *pb.Operation, id, output string) {
+	if op.InvocationId == "" && invocationID.MatchString(id) {
+		op.InvocationId = id
+	}
+	if output != "" && (id == op.InvocationId || id == "") {
+		op.OutputTail = strings.ToValidUTF8(output[max(0, len(output)-OutputLimit):], "")
+	}
 }
 
 func (s *Service) ListFrontends(ctx context.Context, _ *pb.ListFrontendsRequest) (*pb.ListFrontendsResponse, error) {
@@ -347,6 +366,14 @@ func ValidateCommand(cmd *pb.Command) error {
 			return status.Error(codes.InvalidArgument, "use --flag or --flag=value for Bazel startup arguments")
 		}
 	}
+	for _, arg := range cmd.Args {
+		if arg == "--" {
+			break
+		}
+		if flag, _, _ := strings.Cut(arg, "="); flag == "--invocation_id" {
+			return status.Error(codes.InvalidArgument, "the frontend assigns --invocation_id automatically")
+		}
+	}
 	return nil
 }
 
@@ -375,8 +402,30 @@ func (s *Service) StartCommand(ctx context.Context, req *pb.StartCommandRequest)
 		Id: hex.EncodeToString(id), Command: req.Command, State: queued, QueuedAtMs: now.UnixMilli(),
 	}
 	next := proto.CloneOf(f)
-	next.Operations = append([]*pb.Operation{op}, next.Operations[:min(len(next.Operations), historyLimit-1)]...)
-	return op, s.commit(next)
+	var expired []*pb.Operation
+	keep := make([]*pb.Operation, 0, len(next.Operations)+1)
+	keep = append(keep, op)
+	count := 1
+	for _, previous := range next.Operations {
+		if previous.GetCommand().GetCommand() == op.Command.Command {
+			count++
+			if count > historyLimit {
+				expired = append(expired, previous)
+				continue
+			}
+		}
+		keep = append(keep, previous)
+	}
+	next.Operations = keep
+	if err := s.commit(next); err != nil {
+		return nil, err
+	}
+	for _, old := range expired {
+		if old.QueryResultAvailable {
+			_ = os.Remove(s.queryResultPath(old.Id))
+		}
+	}
+	return op, nil
 }
 
 func (s *Service) CancelCommand(ctx context.Context, req *pb.CancelCommandRequest) (*pb.Operation, error) {
