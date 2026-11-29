@@ -347,9 +347,9 @@ func (s *Service) GetFrontend(ctx context.Context, req *pb.GetFrontendRequest) (
 
 func ValidateCommand(cmd *pb.Command) error {
 	switch cmd.GetCommand() {
-	case "build", "test", "run", "query":
+	case "build", "test", "run", "query", "module-graph":
 	default:
-		return status.Error(codes.InvalidArgument, "expected build, test, run, or query")
+		return status.Error(codes.InvalidArgument, "expected build, test, run, query, or module-graph")
 	}
 	if cmd.Invoke && cmd.Command != "build" {
 		return status.Error(codes.InvalidArgument, "invoke capture requires build")
@@ -379,6 +379,9 @@ func ValidateCommand(cmd *pb.Command) error {
 		}
 		if flag, _, _ := strings.Cut(arg, "="); flag == "--invocation_id" {
 			return status.Error(codes.InvalidArgument, "the frontend assigns --invocation_id automatically")
+		}
+		if cmd.Command == "module-graph" && (arg == "--output" || strings.HasPrefix(arg, "--output=")) {
+			return status.Error(codes.InvalidArgument, "Module Graph uses --output=json")
 		}
 	}
 	return nil

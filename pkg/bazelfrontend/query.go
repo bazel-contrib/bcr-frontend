@@ -52,24 +52,28 @@ func (s *Service) writeQueryResult(id string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func (s *Service) serveQueryResult(w http.ResponseWriter, r *http.Request) {
-	f := s.openQueryResult(r.PathValue("id"), r.PathValue("operation"))
-	if f == nil {
-		http.NotFound(w, r)
-		return
+func (s *Service) serveStructuredOutput(format pb.OutputFormat, contentType string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		f := s.openStructuredOutput(r.PathValue("id"), r.PathValue("operation"), format)
+		if f == nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", contentType)
+		_, _ = io.Copy(w, f)
 	}
-	defer f.Close()
-	w.Header().Set("Content-Type", "application/octet-stream")
-	_, _ = io.Copy(w, f)
 }
 
-func (s *Service) openQueryResult(id, operation string) *os.File {
+func (s *Service) openStructuredOutput(id, operation string, format pb.OutputFormat) *os.File {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	frontend := s.frontends[id]
 	for _, op := range frontend.GetOperations() {
-		if op.Id == operation && op.QueryResultAvailable {
-			file, _ := os.Open(s.queryResultPath(op.Id))
+		available := format == queryProto && op.QueryResultAvailable ||
+			format == moduleGraphJSON && op.ModuleGraphAvailable
+		if op.Id == operation && available {
+			file, _ := os.Open(s.runOutputPath(op.Id, format, false))
 			return file
 		}
 	}

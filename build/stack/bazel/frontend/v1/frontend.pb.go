@@ -88,9 +88,10 @@ func (OperationState) EnumDescriptor() ([]byte, []int) {
 type OutputFormat int32
 
 const (
-	OutputFormat_OUTPUT_FORMAT_UNSPECIFIED OutputFormat = 0
-	OutputFormat_OUTPUT_FORMAT_RAW         OutputFormat = 1
-	OutputFormat_OUTPUT_FORMAT_QUERY_PROTO OutputFormat = 2
+	OutputFormat_OUTPUT_FORMAT_UNSPECIFIED       OutputFormat = 0
+	OutputFormat_OUTPUT_FORMAT_RAW               OutputFormat = 1
+	OutputFormat_OUTPUT_FORMAT_QUERY_PROTO       OutputFormat = 2
+	OutputFormat_OUTPUT_FORMAT_MODULE_GRAPH_JSON OutputFormat = 3
 )
 
 // Enum value maps for OutputFormat.
@@ -99,11 +100,13 @@ var (
 		0: "OUTPUT_FORMAT_UNSPECIFIED",
 		1: "OUTPUT_FORMAT_RAW",
 		2: "OUTPUT_FORMAT_QUERY_PROTO",
+		3: "OUTPUT_FORMAT_MODULE_GRAPH_JSON",
 	}
 	OutputFormat_value = map[string]int32{
-		"OUTPUT_FORMAT_UNSPECIFIED": 0,
-		"OUTPUT_FORMAT_RAW":         1,
-		"OUTPUT_FORMAT_QUERY_PROTO": 2,
+		"OUTPUT_FORMAT_UNSPECIFIED":       0,
+		"OUTPUT_FORMAT_RAW":               1,
+		"OUTPUT_FORMAT_QUERY_PROTO":       2,
+		"OUTPUT_FORMAT_MODULE_GRAPH_JSON": 3,
 	}
 )
 
@@ -220,6 +223,7 @@ type Operation struct {
 	QueryResultAvailable bool         `protobuf:"varint,11,opt,name=query_result_available,json=queryResultAvailable,proto3" json:"query_result_available,omitempty"`
 	QueryResultError     string       `protobuf:"bytes,12,opt,name=query_result_error,json=queryResultError,proto3" json:"query_result_error,omitempty"`
 	StdoutFormat         OutputFormat `protobuf:"varint,13,opt,name=stdout_format,json=stdoutFormat,proto3,enum=stack.bazel.frontend.v1.OutputFormat" json:"stdout_format,omitempty"`
+	ModuleGraphAvailable bool         `protobuf:"varint,14,opt,name=module_graph_available,json=moduleGraphAvailable,proto3" json:"module_graph_available,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -344,6 +348,13 @@ func (x *Operation) GetStdoutFormat() OutputFormat {
 		return x.StdoutFormat
 	}
 	return OutputFormat_OUTPUT_FORMAT_UNSPECIFIED
+}
+
+func (x *Operation) GetModuleGraphAvailable() bool {
+	if x != nil {
+		return x.ModuleGraphAvailable
+	}
+	return false
 }
 
 type RunRequest struct {
@@ -1192,7 +1203,7 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\fstartup_args\x18\x01 \x03(\tR\vstartupArgs\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
 	"\x04args\x18\x03 \x03(\tR\x04args\x12\x16\n" +
-	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\xcf\x04\n" +
+	"\x06invoke\x18\x04 \x01(\bR\x06invoke\"\x85\x05\n" +
 	"\tOperation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12:\n" +
 	"\acommand\x18\x02 \x01(\v2 .stack.bazel.frontend.v1.CommandR\acommand\x12=\n" +
@@ -1209,7 +1220,8 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	" \x01(\fB\x02\x18\x01R\vqueryResult\x124\n" +
 	"\x16query_result_available\x18\v \x01(\bR\x14queryResultAvailable\x12,\n" +
 	"\x12query_result_error\x18\f \x01(\tR\x10queryResultError\x12J\n" +
-	"\rstdout_format\x18\r \x01(\x0e2%.stack.bazel.frontend.v1.OutputFormatR\fstdoutFormatB\f\n" +
+	"\rstdout_format\x18\r \x01(\x0e2%.stack.bazel.frontend.v1.OutputFormatR\fstdoutFormat\x124\n" +
+	"\x16module_graph_available\x18\x0e \x01(\bR\x14moduleGraphAvailableB\f\n" +
 	"\n" +
 	"_exit_code\"i\n" +
 	"\n" +
@@ -1298,11 +1310,12 @@ const file_build_stack_bazel_frontend_v1_frontend_proto_rawDesc = "" +
 	"\x19OPERATION_STATE_SUCCEEDED\x10\x04\x12\x1a\n" +
 	"\x16OPERATION_STATE_FAILED\x10\x05\x12\x1d\n" +
 	"\x19OPERATION_STATE_CANCELLED\x10\x06\x12\x1f\n" +
-	"\x1bOPERATION_STATE_INTERRUPTED\x10\a*c\n" +
+	"\x1bOPERATION_STATE_INTERRUPTED\x10\a*\x88\x01\n" +
 	"\fOutputFormat\x12\x1d\n" +
 	"\x19OUTPUT_FORMAT_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11OUTPUT_FORMAT_RAW\x10\x01\x12\x1d\n" +
-	"\x19OUTPUT_FORMAT_QUERY_PROTO\x10\x022\xc4\x05\n" +
+	"\x19OUTPUT_FORMAT_QUERY_PROTO\x10\x02\x12#\n" +
+	"\x1fOUTPUT_FORMAT_MODULE_GRAPH_JSON\x10\x032\xc4\x05\n" +
 	"\x14BazelFrontendService\x12_\n" +
 	"\bExchange\x12(.stack.bazel.frontend.v1.ExchangeRequest\x1a).stack.bazel.frontend.v1.ExchangeResponse\x12b\n" +
 	"\tReportRun\x12).stack.bazel.frontend.v1.ReportRunRequest\x1a*.stack.bazel.frontend.v1.ReportRunResponse\x12R\n" +

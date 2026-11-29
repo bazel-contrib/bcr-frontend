@@ -667,7 +667,7 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   <section class="mt-3 pt-3 border-top" data-bf="commands" aria-label="Run a command">
     <nav class="UnderlineNav bes-events-nav" aria-label="Bazel commands">
       <div class="UnderlineNav-body">
-        {for $command in [record(id: 'build', label: 'Build'), record(id: 'test', label: 'Test'), record(id: 'run', label: 'Run'), record(id: 'query', label: 'Query')]}
+        {for $command in [record(id: 'build', label: 'Build'), record(id: 'test', label: 'Test'), record(id: 'run', label: 'Run'), record(id: 'query', label: 'Query'), record(id: 'module-graph', label: 'Module Graph')]}
           <a class="UnderlineNav-item" href="{$path}/{$command.id}" data-bf-tab="{$command.id}">{$command.label}</a>
         {/for}
       </div>

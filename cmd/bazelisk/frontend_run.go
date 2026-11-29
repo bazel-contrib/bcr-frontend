@@ -26,13 +26,22 @@ func frontendCommandArgs(cmd *pb.Command, id string) ([]string, pb.OutputFormat,
 	if cmd.Invoke {
 		args = append(args, "invoke")
 	}
-	args = append(append(args, cmd.Command), cmd.Args...)
+	if cmd.Command == "module-graph" {
+		args = append(args, "mod", "graph")
+	} else {
+		args = append(args, cmd.Command)
+	}
+	args = append(args, cmd.Args...)
 	at := slices.Index(args, "--")
 	if at < 0 {
 		at = len(args)
 	}
 	flags := []string{"--invocation_id=" + id}
 	output := pb.OutputFormat_OUTPUT_FORMAT_RAW
+	if cmd.Command == "module-graph" {
+		flags = append(flags, "--output=json")
+		output = pb.OutputFormat_OUTPUT_FORMAT_MODULE_GRAPH_JSON
+	}
 	if cmd.Command == "query" {
 		format, specified := frontendQueryFormat(cmd.Args)
 		if !specified {

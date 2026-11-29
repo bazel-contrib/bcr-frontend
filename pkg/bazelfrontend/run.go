@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	rawOutput  = pb.OutputFormat_OUTPUT_FORMAT_RAW
-	queryProto = pb.OutputFormat_OUTPUT_FORMAT_QUERY_PROTO
+	rawOutput       = pb.OutputFormat_OUTPUT_FORMAT_RAW
+	queryProto      = pb.OutputFormat_OUTPUT_FORMAT_QUERY_PROTO
+	moduleGraphJSON = pb.OutputFormat_OUTPUT_FORMAT_MODULE_GRAPH_JSON
 )
 
 func (s *Service) runOutputPath(id string, format pb.OutputFormat, stderr bool) string {
@@ -60,7 +61,7 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 	started := size == 0 && frame.GetState() == running && req.GetOffset() == 0
 	if len(req.GetIdentityKey()) != 32 || len(req.GetSessionId()) != 32 || frame.GetCommandId() == "" ||
 		!invocationID.MatchString(frame.GetInvocationId()) ||
-		(frame.StdoutFormat != rawOutput && frame.StdoutFormat != queryProto) ||
+		(frame.StdoutFormat != rawOutput && frame.StdoutFormat != queryProto && frame.StdoutFormat != moduleGraphJSON) ||
 		size > RunChunkSize || (len(frame.StandardError) != 0 && len(frame.StandardOutput) != 0) ||
 		(frame.Finished && (size != 0 || req.Offset != 0)) ||
 		(!frame.Finished && (frame.ExitCode != nil || (!started && (size == 0 || frame.State != 0)))) {
@@ -82,7 +83,8 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 	}
 	if current.InvocationId != "" && current.InvocationId != frame.InvocationId ||
 		current.StdoutFormat != 0 && current.StdoutFormat != frame.StdoutFormat ||
-		frame.StdoutFormat == queryProto && current.GetCommand().GetCommand() != "query" {
+		frame.StdoutFormat == queryProto && current.GetCommand().GetCommand() != "query" ||
+		frame.StdoutFormat == moduleGraphJSON && current.GetCommand().GetCommand() != "module-graph" {
 		return nil, status.Error(codes.InvalidArgument, "command output metadata changed")
 	}
 	reply := new(pb.ReportRunResponse)
@@ -116,6 +118,11 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 				op.QueryResultAvailable = true
 			}
 		}
+		if op.StdoutFormat == moduleGraphJSON && outcome == succeeded {
+			if _, err := os.Stat(s.runOutputPath(op.Id, moduleGraphJSON, false)); err == nil {
+				op.ModuleGraphAvailable = true
+			}
+		}
 		finish(op, outcome, now)
 	} else if !started {
 		stderr := len(frame.StandardError) != 0
@@ -127,7 +134,7 @@ func (s *Service) ReportRun(ctx context.Context, req *pb.ReportRunRequest) (*pb.
 		if err != nil {
 			return nil, err
 		}
-		if appended && (stderr || op.StdoutFormat != queryProto) {
+		if appended && (stderr || op.StdoutFormat == rawOutput) {
 			tail := append(s.runTails[op.Id], data...)
 			tail = append([]byte(nil), tail[max(0, len(tail)-OutputLimit):]...)
 			s.runTails[op.Id] = tail

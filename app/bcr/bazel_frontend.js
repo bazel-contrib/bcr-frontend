@@ -16,6 +16,7 @@ const { octiconCommandPalette24, octiconDeviceDesktop24, octiconTerminal24 } =
 	goog.require("octicons");
 const { formatBytes } = goog.require("bcrfrontend.invocationFormat");
 const { queryTargetList } = goog.require("bcrfrontend.queryTargetList");
+const { moduleGraph } = goog.require("bcrfrontend.moduleGraph");
 const { ToolSetting, toolSetting, schedulerOrigin } = goog.require(
 	"bcrfrontend.toolSettings",
 );
@@ -29,7 +30,7 @@ let Draft;
 
 const PATH = "/tools/bazel-frontend";
 const API = "/api/bazel-frontend/frontends";
-const COMMANDS = ["build", "test", "run", "query"];
+const COMMANDS = ["build", "test", "run", "query", "module-graph"];
 
 /** @return {boolean} */
 function useCommandKey() {
@@ -451,7 +452,9 @@ function commandLine(op) {
 		"bazel",
 		...startup,
 		...(command["invoke"] ? ["invoke"] : []),
-		String(command["command"]),
+		...(operationCommand(op) === "module-graph"
+			? ["mod", "graph", "--output=json"]
+			: [String(command["command"])]),
 		...args,
 	]
 		.map((/** string */ arg) =>
@@ -1074,11 +1077,17 @@ class BazelFrontendComponent extends Component {
 			this.draftLoaded_ = true;
 		}
 		args.placeholder =
-			command === "query" ? "deps(//path:target)" : "//path:target";
+			command === "query"
+				? "deps(//path:target)"
+				: command === "module-graph"
+					? "Optional graph arguments"
+					: "//path:target";
 		this.field_("invoke-option").hidden = command !== "build";
 		const execute = this.field_("execute");
 		this.field_("execute-label").textContent =
-			String(command).charAt(0).toUpperCase() + command.slice(1);
+			command === "module-graph"
+				? "Run module graph"
+				: String(command).charAt(0).toUpperCase() + command.slice(1);
 		execute.toggleAttribute("disabled", !this.canRun_ || this.pending_);
 	}
 
@@ -1123,7 +1132,7 @@ class BazelFrontendComponent extends Component {
 			this.historyKey_ = historyKey;
 		}
 		this.field_("output-section").hidden = !op;
-		this.renderQueryResult_(op);
+		this.renderStructuredResult_(op);
 		if (!op) return;
 		const output = this.field_("output");
 		const state = stateName(op["state"]);
@@ -1137,7 +1146,9 @@ class BazelFrontendComponent extends Component {
 		const text =
 			outputText(op) ||
 			(activeState(state) ? "Waiting for command output…" : "No output.");
-		output.hidden = Boolean(op["queryResultAvailable"]) && !outputText(op);
+		output.hidden =
+			Boolean(op["queryResultAvailable"] || op["moduleGraphAvailable"]) &&
+			!outputText(op);
 		if (output.textContent !== text || this.shownOutputID_ !== selected) {
 			const follow =
 				this.shownOutputID_ !== selected ||
@@ -1149,10 +1160,12 @@ class BazelFrontendComponent extends Component {
 	}
 
 	/** @private @param {?Record} op */
-	renderQueryResult_(op) {
+	renderStructuredResult_(op) {
 		const result = this.field_("query-result");
-		const available =
-			this.command_ === "query" && Boolean(op?.["queryResultAvailable"]);
+		const isModuleGraph = this.command_ === "module-graph";
+		const available = isModuleGraph
+			? Boolean(op?.["moduleGraphAvailable"])
+			: this.command_ === "query" && Boolean(op?.["queryResultAvailable"]);
 		const error =
 			this.command_ === "query" ? String(op?.["queryResultError"] || "") : "";
 		const key = available || error ? String(op?.["id"]) : "";
@@ -1162,17 +1175,22 @@ class BazelFrontendComponent extends Component {
 		result.replaceChildren();
 		if (error) result.append(blank(error));
 		else if (available && this.connection_) {
-			result.append(blank("Loading query results…"));
-			void this.loadQueryResult_(key, this.connection_);
+			result.append(
+				blank(
+					isModuleGraph ? "Loading module graph…" : "Loading query results…",
+				),
+			);
+			void this.loadStructuredResult_(key, isModuleGraph, this.connection_);
 		}
 	}
 
 	/**
 	 * @private
 	 * @param {string} id
+	 * @param {boolean} isModuleGraph
 	 * @param {!AbortController} connection
 	 */
-	async loadQueryResult_(id, connection) {
+	async loadStructuredResult_(id, isModuleGraph, connection) {
 		const result = this.field_("query-result");
 		try {
 			const response = await frontendResponse(
@@ -1180,19 +1198,25 @@ class BazelFrontendComponent extends Component {
 					encodeURIComponent(this.frontendID_) +
 					"/commands/" +
 					encodeURIComponent(id) +
-					"/query-result",
+					(isModuleGraph ? "/module-graph" : "/query-result"),
 				connection.signal,
 			);
-			const bytes = new Uint8Array(await response.arrayBuffer());
+			const output = isModuleGraph
+				? await response.json()
+				: new Uint8Array(await response.arrayBuffer());
 			if (!connection.signal.aborted && this.queryResultKey_ === id)
-				result.replaceChildren(queryTargetList(bytes));
+				result.replaceChildren(
+					isModuleGraph
+						? moduleGraph(output)
+						: queryTargetList(/** @type {!Uint8Array} */ (output)),
+				);
 		} catch (/** @type {*} */ error) {
 			if (!connection.signal.aborted && this.queryResultKey_ === id)
 				result.replaceChildren(
 					blank(
 						error instanceof Error
 							? error.message
-							: "Could not load query results.",
+							: "Could not load command output.",
 					),
 				);
 		}

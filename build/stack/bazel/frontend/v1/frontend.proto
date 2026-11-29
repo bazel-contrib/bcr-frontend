@@ -53,12 +53,14 @@ message Operation {
   bool query_result_available = 11;
   string query_result_error = 12;
   OutputFormat stdout_format = 13;
+  bool module_graph_available = 14;
 }
 
 enum OutputFormat {
   OUTPUT_FORMAT_UNSPECIFIED = 0;
   OUTPUT_FORMAT_RAW = 1;
   OUTPUT_FORMAT_QUERY_PROTO = 2;
+  OUTPUT_FORMAT_MODULE_GRAPH_JSON = 3;
 }
 
 message RunRequest {

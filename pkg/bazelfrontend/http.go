@@ -25,7 +25,8 @@ func (s *Service) Handler(origins ...string) http.Handler {
 		func(r *http.Request) *pb.GetFrontendRequest {
 			return &pb.GetFrontendRequest{FrontendId: r.PathValue("id")}
 		}, s.GetFrontend))
-	mux.HandleFunc("GET "+HTTPPrefix+"frontends/{id}/commands/{operation}/query-result", s.serveQueryResult)
+	mux.HandleFunc("GET "+HTTPPrefix+"frontends/{id}/commands/{operation}/query-result", s.serveStructuredOutput(queryProto, "application/octet-stream"))
+	mux.HandleFunc("GET "+HTTPPrefix+"frontends/{id}/commands/{operation}/module-graph", s.serveStructuredOutput(moduleGraphJSON, "application/json"))
 	mux.HandleFunc("POST "+HTTPPrefix+"frontends/{id}/commands", jsonRoute(
 		func(r *http.Request) *pb.StartCommandRequest {
 			return &pb.StartCommandRequest{FrontendId: r.PathValue("id")}

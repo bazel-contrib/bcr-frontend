@@ -2604,6 +2604,52 @@ html:has(.action-query-fullscreen[open]) {
 	flex-shrink: 0;
 }
 
+.bf-module-surface {
+	display: block;
+	width: 100%;
+	height: min(600px, 65vh);
+	border: 1px solid var(--borderColor-muted, var(--color-border-muted));
+	border-radius: 6px;
+	background: var(--bgColor-muted, var(--color-canvas-subtle));
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+
+.bf-module-surface:active {
+	cursor: grabbing;
+}
+
+.bf-module-edges {
+	fill: none;
+	stroke: var(--fgColor-muted, var(--color-fg-muted));
+	stroke-opacity: 0.65;
+}
+
+.bf-module-arrow {
+	fill: var(--fgColor-muted, var(--color-fg-muted));
+}
+
+.bf-module-node circle {
+	fill: var(--fgColor-accent, var(--color-accent-fg));
+}
+
+.bf-module-node text {
+	fill: var(--fgColor-default, var(--color-fg-default));
+	font-size: 12px;
+	paint-order: stroke;
+	stroke: var(--bgColor-muted, var(--color-canvas-subtle));
+	stroke-width: 3px;
+}
+
+.bf-module-root circle {
+	fill: var(--fgColor-success, var(--color-success-fg));
+}
+
+.bf-module-root text {
+	font-weight: 600;
+}
+
 [data-bf="invoke-option"][hidden],
 .bf-query-targets + button[hidden] {
 	display: none;
