@@ -4,17 +4,23 @@ import {
   octiconAlert16,
   octiconBeaker16,
   octiconCheckCircleFill16,
-  octiconChevronRight16,
   octiconCircle16,
   octiconCircleSlash16,
+  octiconDatabase16,
   octiconFile16,
+  octiconGear16,
+  octiconGraph16,
+  octiconLog16,
+  octiconPulse16,
+  octiconServer16,
   octiconStop16,
+  octiconStopwatch16,
   octiconTerminal16,
   octiconTools16,
   octiconXCircleFill16
 } from 'app/bcr/octicons.soy';
 
-import {sectionHeader} from 'app/bcr/registry.soy';
+import {logo, sectionHeader} from 'app/bcr/registry.soy';
 
 {template toolsSelect}
   <div class="mt-3">
@@ -50,37 +56,140 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   {/switch}
 {/template}
 
+{template toolSettingsLink}
+  <a class="text-small" href="/settings/tools">Tools settings</a>
+{/template}
+
+{template toolsSidebar}
+  {@param? current: string}
+  {@param? illustrated: bool}
+  <section class="{if $illustrated}mt-4 pt-3 border-top{else}bes-events-side-section{/if}">
+    {sectionHeader(title: 'Tools')}
+    {if $illustrated}
+      <div class="tools-net tools-net-mini">
+        <div class="tools-net-window">
+          {toolsNetArt(compact: true)}
+          <a class="tools-net-mini-background" href="/tools" aria-label="Open Tools catalog"></a>
+          <nav class="tools-net-links" aria-label="Tools fold-out">
+            {toolLinks(mini: true)}
+          </nav>
+        </div>
+      </div>
+    {else}
+      <nav class="tools-sidebar-links" aria-label="Tools">
+        {toolLink(id: 'catalog', label: 'All tools', href: '/tools')}
+        {toolLinks(current: $current)}
+      </nav>
+    {/if}
+  </section>
+{/template}
+
+{template toolLinks visibility="private"}
+  {@param? current: string}
+  {@param? diagram: bool}
+  {@param? mini: bool}
+  {for $tool in [
+    record(id: 'bazel-frontend', label: 'Bazel Frontend', preview: 'Run Bazel commands in a connected workspace, follow their output, rerun commands, and explore the module graph.'),
+    record(id: 'query', label: 'Query', preview: 'Open a Bazel query protobuf to explore target dependencies. Hide source files to simplify the graph.'),
+    record(id: 'action-query', label: 'Action Query', preview: 'Explore actions and artifacts from an aquery file. Filter by mnemonic or group actions by Bazel package.'),
+    record(id: 'invocations', label: 'Build Events', preview: 'Watch live builds or open a build events file. Use invocation groups to compare build times, cache rates, and test results.'),
+    record(id: 'remote-execution', label: 'Remote Execution', preview: 'Inspect worker pools, queues, and individual operations. Watch the scheduler assign actions to workers.'),
+    record(id: 'remote-worker', label: 'Browser Tab Worker', preview: 'Join a worker pool and contribute a Linux ARM64 execution slot while your browser tab stays open.'),
+    record(id: 'remote-cache', label: 'Remote Cache', preview: 'Watch cache uploads and downloads, transfer speeds, active connections, and disk usage.'),
+    record(id: 'execution-log', label: 'Execution Log', preview: 'Inspect spawns and timing in a compact execution log, or compare the actions from two builds.'),
+    record(id: 'command-profile', label: 'Command Profile', preview: 'Open a Bazel command profile to explore its trace and see where the build spent time.'),
+    record(id: 'settings', label: 'Tools Settings', preview: 'Set and test backend URLs, Iroh tickets, and tokens in Settings → Tools. See Setup below the diagram for build and run commands.')
+  ]}
+    {toolLink(id: $tool.id, label: $tool.label, preview: $tool.preview, current: $current, diagram: $diagram, mini: $mini)}
+  {/for}
+{/template}
+
+{template toolLink visibility="private"}
+  {@param id: string}
+  {@param label: string}
+  {@param? href: string}
+  {@param? current: string}
+  {@param? diagram: bool}
+  {@param? mini: bool}
+  {@param? preview: string}
+  <a href="{if $href}{$href}{elseif $id == 'settings'}/settings/tools{else}/tools/{$id}{/if}" class="{if $diagram || $mini}tools-net-face tools-net-face-{$id}{else}tools-sidebar-link{/if}"
+    {if $diagram}data-tool-label="{$label}" data-tool-preview="{$preview ?? ''}"{/if}
+    {if $mini}aria-label="{$label}" title="{$label}"{/if}
+    {if $id == $current}aria-current="page"{/if}>
+    <span class="tools-link-icon" aria-hidden="true">
+      {switch $id}
+        {case 'catalog'}{octiconTools16()}
+        {case 'settings'}{octiconGear16()}
+        {case 'invocations'}{octiconPulse16()}
+        {case 'remote-execution'}{octiconServer16()}
+        {case 'remote-worker', 'bazel-frontend'}{octiconTerminal16()}
+        {case 'query', 'action-query'}{octiconGraph16()}
+        {case 'execution-log'}{octiconLog16()}
+        {case 'remote-cache'}{octiconDatabase16()}
+        {case 'command-profile'}{octiconStopwatch16()}
+      {/switch}
+    </span>
+    {if !$mini}<span>{$label}</span>{/if}
+  </a>
+{/template}
+
 {template toolsCatalog}
-  <div>
-    <h1 class="h2 mb-3">Tools</h1>
-    <p class="color-fg-muted mb-3">Browser-based utilities for working with Bazel data.</p>
-    <div class="Box">
-      <a href="/tools/invocations" class="Box-row d-flex flex-items-center color-fg-default no-underline">
-        <span class="mr-3">{octiconTools16()}</span>
-        <span class="flex-auto">
-          <span class="text-bold d-block">Build Events</span>
-          <span class="color-fg-muted text-small">Open a build event file, follow live invocations, or view group metrics.</span>
-        </span>
-        {octiconChevronRight16(fill: 'var(--color-fg-muted)')}
-      </a>
-      <a href="/tools/action-query" class="Box-row d-flex flex-items-center color-fg-default no-underline">
-        <span class="mr-3">{octiconTools16()}</span>
-        <span class="flex-auto">
-          <span class="text-bold d-block">Action Query</span>
-          <span class="color-fg-muted text-small">Explore the action graph from a Bazel aquery file.</span>
-        </span>
-        {octiconChevronRight16(fill: 'var(--color-fg-muted)')}
-      </a>
-      <a href="/tools/execution-log" class="Box-row d-flex flex-items-center color-fg-default no-underline">
-        <span class="mr-3">{octiconTools16()}</span>
-        <span class="flex-auto">
-          <span class="text-bold d-block">Execution Log</span>
-          <span class="color-fg-muted text-small">Inspect actions and cache hits from a compact Bazel execution log.</span>
-        </span>
-        {octiconChevronRight16(fill: 'var(--color-fg-muted)')}
-      </a>
-    </div>
+  <div class="tools-catalog">
+    <h1 class="h2 mb-2">Tools</h1>
+    <p class="color-fg-muted">Explore Bazel builds, action graphs, remote execution, and cache activity.</p>
+    <figure class="tools-net">
+      <div class="tools-net-window">
+        <div class="tools-net-sheet">
+          {toolsNetArt()}
+          <nav class="tools-net-links" aria-label="Bazel tools">
+            {toolLinks(diagram: true)}
+          </nav>
+          {toolsNetTileNumbers()}
+          <div class="tools-net-preview-panel" role="status" aria-atomic="true">
+            <strong data-tool-preview-title>Tool preview</strong>
+            <p class="color-fg-muted mb-0" data-tool-preview-text>Hover over or focus a tile to see what the tool does.</p>
+          </div>
+        </div>
+      </div>
+      <figcaption class="tools-net-caption">
+        <span class="tools-net-preview" aria-hidden="true">{logo()}</span>
+        <div>
+          <strong>Bazel logo fold-out</strong>
+          <div class="tools-net-key">
+            <span><i aria-hidden="true"></i>Cut along solid lines</span>
+            <span><i aria-hidden="true"></i>Fold along dashed lines</span>
+            <span>Tuck the tabs inside</span>
+          </div>
+        </div>
+      </figcaption>
+    </figure>
   </div>
+{/template}
+
+{template toolsNetArt visibility="private"}
+  {@param? compact: bool}
+  <svg class="tools-net-art" xmlns="http://www.w3.org/2000/svg" viewBox="{if $compact}124 72 668 448{else}0 0 820 556{/if}"
+    aria-hidden="true" focusable="false">
+    <path class="tools-net-paper" d="M458 100H475L485 82H651L661 100H678V186H764V201L782 211V273L764 283V312L782 322V381L764 391V406H678V296H568V406H678V492H552L542 510H484L474 492H458V406H360L350 424H284L274 406H262V296H152V283L134 273V211L152 201V186H163L173 168H240L250 186H274L284 168H350L360 186H458Z"/>
+    <path class="tools-net-face-shade" d="M458 100H678V186H458Z M458 186H764V296H568V406H458Z M678 296H764V406H678Z M458 406H568V492H458Z"/>
+    <path class="tools-net-back" d="M152 186H372V406H262V296H152Z"/>
+    <path class="tools-net-score" d="M458 186H678V296H764 M458 186V406H568V492 M372 186V406 M475 100H661 M764 201V283 M764 312V391 M474 492H552 M274 406H360 M152 201V283 M163 186H250 M274 186H360"/>
+    <path class="tools-net-face-seam" d="M568 100V296H458 M678 186V296 M372 296H262V186"/>
+  </svg>
+{/template}
+
+/** Label the top-left panel corners in the 820-by-556 fold-out viewBox. */
+{template toolsNetTileNumbers visibility="private"}
+  {for $tile in [
+    record(number: 1, x: 152, y: 186), record(number: 2, x: 262, y: 186), record(number: 3, x: 262, y: 296),
+    record(number: 4, x: 458, y: 100), record(number: 5, x: 458, y: 186), record(number: 6, x: 458, y: 296),
+    record(number: 8, x: 568, y: 186),
+    record(number: 9, x: 678, y: 186), record(number: 10, x: 678, y: 296),
+    record(number: 11, x: 458, y: 406), record(number: 12, x: 372, y: 186),
+    record(number: 13, x: 568, y: 100), record(number: 14, x: 568, y: 406)
+  ]}
+    <span class="tools-net-tile-number" style="left: {$tile.x * 100 / 820}%; top: {$tile.y * 100 / 556}%;" aria-hidden="true">{$tile.number}</span>
+  {/for}
 {/template}
 
 {template invocationGroups}
@@ -89,34 +198,22 @@ import {sectionHeader} from 'app/bcr/registry.soy';
     <div class="PageLayout-columns">
       <div class="PageLayout-pane bes-events-sidebar">
         <h1 class="h2 mb-2">Build Events</h1>
-        <p class="color-fg-muted mb-0">Upload a build events file or connect to a{sp}
-          <a href="https://github.com/bazel-contrib/bcr-frontend">build event stream backend</a>.</p>
-        <nav class="SideNav bes-events-nav" aria-label="Build event views">
-          <a class="SideNav-item {css('igroup-current-tab')}" id="igroup-nav-current" href="/tools/invocations"
-              data-view="current" aria-current="location">Current</a>
-          <a class="SideNav-item" id="igroup-nav-runs" href="/tools/invocations/-/runs" data-view="runs">Runs</a>
-          <a class="SideNav-item" id="igroup-nav-metrics" href="/tools/invocations/-/metrics" data-view="metrics">Metrics</a>
-          <a class="SideNav-item" id="igroup-nav-tests" href="/tools/invocations/-/tests" data-view="tests">Tests</a>
-          <a class="SideNav-item" id="igroup-nav-usage" href="/tools/invocations/-/usage" data-view="usage">Usage</a>
-        </nav>
+        <p class="color-fg-muted mb-0">Upload a build events file or connect to a build event stream backend.</p>
         <section class="bes-events-side-section" aria-label="Backend">
           {sectionHeader(title: 'Backend')}
           <form class="bes-backend-form {css('igroup-form')}" aria-label="Backend">
-            <label>Backend URL or iroh ticket
-              <input class="form-control input-block {css('igroup-backend')}" type="text"
-                  autocomplete="off" spellcheck="false" value="http://localhost:1974">
-            </label>
             <label>Group
               <input class="form-control input-block {css('igroup-name')}" type="text"
                   maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="release">
             </label>
-            <button type="submit" class="btn btn-primary btn-sm">Connect</button>
-            <div class="bes-backend-status text-small" role="status">
-              <span class="Label {css('igroup-backend-label')}">Disconnected</span>
-              <span class="color-fg-muted {css('igroup-backend-detail')}">Enter a backend address and connect.</span>
+            <div class="bes-backend-actions">
+              <button type="submit" class="btn btn-primary btn-sm">Connect</button>
+              {toolSettingsLink()}
+              <span class="Label {css('igroup-backend-label')}" role="status">Disconnected</span>
             </div>
+            <div class="bes-backend-detail text-small color-fg-muted {css('igroup-backend-detail')}">Uses the Build Event Backend in Tools settings.</div>
             <div class="bes-group-controls text-small color-fg-muted">
-              <label class="bes-group-option" title="Open new group builds automatically. Opening a run pauses follow until you return to Runs.">
+              <label class="bes-group-option" title="Open new group builds automatically. Opening a run pauses follow. Check Follow to resume.">
                 <input type="checkbox" class="{css('igroup-follow')}" checked> Follow
               </label>
               <label class="bes-group-option" title="Open the latest finished run when you connect and no active build is being followed.">
@@ -125,81 +222,119 @@ import {sectionHeader} from 'app/bcr/registry.soy';
             </div>
           </form>
         </section>
-        <section class="bes-events-side-section" aria-label="Upload">
-          {sectionHeader(title: 'Upload')}
-          <div class="bes-upload-target" role="region" aria-label="Upload build events">
-            <span class="color-fg-muted">{octiconFile16()}</span>
-            <strong>Drop a build events file</strong>
-            <p class="text-small color-fg-muted mb-1">Use a file from <code>--build_event_binary_file</code>.</p>
-            <button type="button" class="btn btn-outline btn-sm {css('igroup-choose-file')}">Upload file</button>
-            <input type="file" class="d-none {css('igroup-file-input')}" aria-label="Choose a binary build event file">
-            <p class="text-small mb-0 {css('igroup-upload-status')}" role="status" hidden></p>
-          </div>
-          <a class="d-inline-block mt-2" id="igroup-nav-uploads" href="/tools/invocations/-/uploads" data-view="uploads">Uploads</a>
-        </section>
         <section class="bes-events-side-section" aria-label="Keyboard Shortcuts">
           {sectionHeader(title: 'Keyboard Shortcuts')}
-          {buildEventShortcut(view: 'current', label: 'Current / Last', key: '1', altKeyLabel: $altKeyLabel)}
-          {buildEventShortcut(view: 'runs', label: 'Runs', key: '2', altKeyLabel: $altKeyLabel)}
-          {buildEventShortcut(view: 'metrics', label: 'Metrics', key: '3', altKeyLabel: $altKeyLabel)}
+          {buildEventShortcut(view: 'current', label: 'Invocation', key: '1', altKeyLabel: $altKeyLabel)}
+          {buildEventShortcut(view: 'group', label: 'Group', key: '2', altKeyLabel: $altKeyLabel)}
+          {buildEventShortcut(view: 'groups', label: 'Groups', key: '3', altKeyLabel: $altKeyLabel)}
           {buildEventShortcut(view: 'tests', label: 'Tests', key: '4', altKeyLabel: $altKeyLabel)}
-          {buildEventShortcut(view: 'usage', label: 'Usage', key: '5', altKeyLabel: $altKeyLabel)}
-          {buildEventShortcut(view: 'uploads', label: 'Uploads', key: '6', altKeyLabel: $altKeyLabel)}
+          {buildEventShortcut(view: 'upload', label: 'Upload', key: '5', altKeyLabel: $altKeyLabel)}
         </section>
+        {toolsSidebar(current: 'invocations')}
       </div>
       <div class="PageLayout-content bes-events-content">
-        <div class="Box mb-3 d-none {css('igroup-list')}"></div>
-        <div class="mb-3 {css('igroup-window-control')}" hidden>
-          <label for="igroup-time-range">Time range</label>
-          <select id="igroup-time-range" class="form-select select-sm ml-2 {css('igroup-window')}">
-            <option value="7">Last 7 days</option>
-            <option value="30" selected>Last 30 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
-        </div>
+        <nav class="UnderlineNav bes-events-nav" aria-label="Build event views">
+          <div class="UnderlineNav-body">
+            <a class="UnderlineNav-item" id="igroup-nav-groups" href="/tools/invocations/-/groups" data-view="groups">Groups</a>
+            <a class="UnderlineNav-item" id="igroup-nav-group" href="/tools/invocations/-/group" data-view="group">Group</a>
+            <a class="UnderlineNav-item" id="igroup-nav-current" href="/tools/invocations/-/current"
+                data-view="current" aria-current="location">Invocation</a>
+            <a class="UnderlineNav-item" id="igroup-nav-tests" href="/tools/invocations/-/tests" data-view="tests">Tests</a>
+            <a class="UnderlineNav-item" id="igroup-nav-upload" href="/tools/invocations/-/upload" data-view="upload">Upload</a>
+          </div>
+        </nav>
         <div class="{css('igroup-content')}">
           <div role="region" id="igroup-panel-current" aria-labelledby="igroup-nav-current" tabindex="0">
             <p class="bes-group-empty {css('igroup-status')}" role="status">Connect to a backend and choose a group to follow builds.</p>
             <div class="d-none {css('igroup-viewer')}"></div>
           </div>
-          <div role="region" id="igroup-panel-runs" aria-labelledby="igroup-nav-runs" tabindex="0" hidden>
-            <p class="bes-group-empty {css('igroup-runs-empty')}">Connect to a backend and choose a group to see its runs.</p>
-            <div class="bes-group-runs {css('igroup-runs-table')}" hidden>
-              <table class="bes-group-run-table" aria-label="Invocation runs">
-                <thead><tr><th scope="col">Status</th><th scope="col">Invocation</th><th scope="col">Command</th><th scope="col">Time</th></tr></thead>
+          <div role="region" id="igroup-panel-group" aria-labelledby="igroup-nav-group" tabindex="0" hidden>
+            <div class="bes-group-totals {css('igroup-totals')}" hidden>
+              <div class="{css('igroup-build-metrics')}"></div>
+            </div>
+            <div class="bes-group-controls bes-group-table-controls">
+              <label><span id="igroup-metric-label">Metric</span>
+                <select class="form-select select-sm {css('igroup-metric')}" aria-labelledby="igroup-metric-label"></select>
+              </label>
+              <label><span id="igroup-binning-label">Group by</span>
+                <select class="form-select select-sm {css('igroup-binning')}" aria-labelledby="igroup-binning-label">
+                  <option value="0">Per build</option>
+                  <option value="3600000">Hour (UTC)</option>
+                  <option value="86400000">Day (UTC)</option>
+                </select>
+              </label>
+            </div>
+            <div class="bes-group-runs">
+              <table class="bes-group-run-table bes-group-filter-table" aria-label="Invocation runs">
+                <thead>
+                  <tr>
+                    <th scope="col" aria-labelledby="igroup-status-heading">
+                      <details class="bes-group-status-filter">
+                        <summary id="igroup-status-heading">Status</summary>
+                        <fieldset class="{css('igroup-status-options')}" aria-label="Filter by status"></fieldset>
+                      </details>
+                    </th>
+                    <th scope="col">
+                      <label>Invocation
+                        <input class="form-control input-sm {css('igroup-id-filter')}" type="search" placeholder="ID prefix">
+                      </label>
+                    </th>
+                    <th scope="col">
+                      <label>Command
+                        <input class="form-control input-sm {css('igroup-command-filter')}" type="search"
+                            placeholder="Filter commands" list="igroup-command-options">
+                      </label>
+                      <datalist id="igroup-command-options"></datalist>
+                    </th>
+                    <th scope="col">
+                      <label><span id="igroup-window-label">Time</span>
+                        <select class="form-select select-sm {css('igroup-window')}" aria-labelledby="igroup-window-label">
+                          <option value="7">Last 7 days</option>
+                          <option value="30" selected>Last 30 days</option>
+                          <option value="90">Last 90 days</option>
+                        </select>
+                      </label>
+                    </th>
+                    <th scope="col" class="bes-group-run-stat">
+                      <span class="bes-group-run-heading {css('igroup-metric-heading')}" title="Build time">Build time</span>
+                    </th>
+                  </tr>
+                </thead>
                 <tbody class="{css('igroup-runs')}"></tbody>
               </table>
             </div>
+            <p class="bes-group-empty {css('igroup-runs-empty')}">Connect to a backend and choose a group to see its runs.</p>
             <div class="mt-2">
               <button type="button" class="btn btn-sm {css('igroup-older-runs')}" hidden>Load older runs</button>
               <span class="text-small color-fg-muted ml-2 {css('igroup-page-status')}" role="status"></span>
             </div>
           </div>
-          <div role="region" id="igroup-panel-metrics" aria-labelledby="igroup-nav-metrics" tabindex="0" hidden>
-            <div class="{css('igroup-build-metrics')}">
-              <p class="bes-group-empty">Connect to a backend and choose a group to see build metrics.</p>
-            </div>
-            {sectionHeader(title: 'Cache', class: 'bes-group-cache-title')}
-            <div class="{css('igroup-cache-metrics')}">
-              <p class="bes-group-empty">Connect to a backend and choose a group to see cache metrics.</p>
-            </div>
+          <div role="region" id="igroup-panel-groups" aria-labelledby="igroup-nav-groups" tabindex="0" hidden>
+            <p class="bes-group-empty {css('igroup-catalog-status')}" role="status">Connect to a backend to see its groups.</p>
+            <table class="bes-group-run-table bes-group-catalog" aria-label="Available invocation groups" hidden>
+              <thead><tr>
+                <th scope="col">Group name</th>
+                <th scope="col" class="bes-group-catalog-count">Invocations</th>
+                <th scope="col" class="bes-group-catalog-time">Last invocation</th>
+              </tr></thead>
+              <tbody class="{css('igroup-list')}"></tbody>
+            </table>
           </div>
           <div role="region" id="igroup-panel-tests" aria-labelledby="igroup-nav-tests" tabindex="0" hidden>
             <div class="{css('igroup-test-metrics')}">
               <p class="bes-group-empty">Connect to a backend and choose a group to see test results.</p>
             </div>
           </div>
-          <div role="region" id="igroup-panel-uploads" aria-labelledby="igroup-nav-uploads" tabindex="0" hidden>
-            <p class="bes-group-empty {css('igroup-uploads-empty')}">Upload a build events file to see it here.</p>
-            <div class="bes-group-runs {css('igroup-uploads-table')}" hidden>
-              <table class="bes-group-run-table" aria-label="Uploaded invocations">
-                <thead><tr><th scope="col">Status</th><th scope="col">Invocation</th><th scope="col">Command</th><th scope="col">Time</th></tr></thead>
-                <tbody class="{css('igroup-uploads')}"></tbody>
-              </table>
+          <div role="region" id="igroup-panel-upload" aria-labelledby="igroup-nav-upload" tabindex="0" hidden>
+            <div class="bes-upload-target bes-upload-target-large" role="region" aria-label="Upload build events">
+              <span class="color-fg-muted" aria-hidden="true">{octiconFile16()}</span>
+              <strong>Drop a build events file</strong>
+              <p class="text-small color-fg-muted mb-1">Use a file from <code>--build_event_binary_file</code>.</p>
+              <button type="button" class="btn btn-outline {css('igroup-choose-file')}">Choose File</button>
+              <input type="file" class="d-none {css('igroup-file-input')}" aria-label="Choose a binary build event file">
+              <p class="text-small mb-0 {css('igroup-upload-status')}" role="status" hidden></p>
             </div>
-          </div>
-          <div role="region" id="igroup-panel-usage" aria-labelledby="igroup-nav-usage" tabindex="0" hidden>
-            {invocationGroupUsage()}
+            <div class="mt-3 d-none {css('igroup-upload-viewer')}"></div>
           </div>
         </div>
       </div>
@@ -220,81 +355,55 @@ import {sectionHeader} from 'app/bcr/registry.soy';
   </a>
 {/template}
 
-{template invocationGroupUsage}
-  <section>
-    {sectionHeader(title: 'How Invocation Groups work')}
-    <div class="bes-group-usage">
-      <figure class="bes-group-architecture" aria-label="Build event flow from Bazel to the viewer">
-        <div><strong>Bazel</strong><span>Publishes build events over gRPC</span></div>
-        <span aria-hidden="true">→</span>
-        <div><strong>BES backend</strong><span>Stores events and group metrics in SQLite</span></div>
-        <span aria-hidden="true">→</span>
-        <div><strong>HTTP and event stream</strong><span>or Rust companion via Iroh relay</span></div>
-        <span aria-hidden="true">→</span>
-        <div><strong>Browser viewer</strong><span>Follows runs and shows group metrics</span></div>
-      </figure>
-      <p>Run these commands from the root of the source checkout.</p>
-      <ol class="bes-group-setup">
-        <li>
-          <h3 class="h4">Build and start the backend</h3>
-          <pre><code>{'bazel build //cmd/besserver'}{\n}
-          {'"$(bazel info bazel-bin)/cmd/besserver/besserver_/besserver"'} \{\n}
-          {'  '}--listen=localhost:1973 --http_listen=localhost:1974 \{\n}
-          {'  '}--frontend_origin=https://registry.bazel.build --sqlite=invocations.sqlite</code></pre>
-        </li>
-        <li>
-          <h3 class="h4">Build and start the Iroh companion for remote viewing</h3>
-          <p>On the backend machine, open another terminal in the same checkout. The build uses Rust 1.95.0.</p>
-          <pre><code>cargo +1.95.0 build --locked --release \{\n}
-          {'  '}--manifest-path tools/invocation-iroh/Cargo.toml \{\n}
-          {'  '}--target-dir tools/invocation-iroh/target --bin invocation-iroh{\n}
-          ./tools/invocation-iroh/target/release/invocation-iroh --backend-port 1974 --key-file ./iroh.key</code></pre>
-          <p>The companion creates <code>iroh.key</code> if it is missing. Reuse the same key file across restarts to keep a stable Iroh address.</p>
-          <p>The printed Iroh ticket looks like <code>bcr-iroh-v1:eyJlbmRwb2ludCI6…</code>. Paste the full ticket into <strong>Backend URL or iroh ticket</strong> in the Backend form.</p>
-          <p>The browser uses the relay address in the ticket to reach the companion and presents the ticket’s access credential. The companion reads group data and streams build events from the backend’s local HTTP API.</p>
-        </li>
-        <li>
-          <h3 class="h4">Publish a grouped build</h3>
-          <p>Use an address reachable from Bazel for <code>--bes_backend</code>. Publishing all actions includes successful actions in the event graph.</p>
-          <pre><code>{'bazel build //path:target'} \{\n}
-          {'  '}--bes_backend=grpc://localhost:1973 \{\n}
-          {'  '}--bes_results_url=https://registry.bazel.build/tools/invocations/release/ \{\n}
-          {'  '}--build_metadata=igroup=release \{\n}
-          {'  '}--build_event_publish_all_actions</code></pre>
-          <p>Bazel appends the invocation ID to the results URL. Keep the trailing slash and match the group in the URL to the group in <code>--build_metadata</code>.</p>
-        </li>
-      </ol>
-      <details>
-        <summary class="text-small color-fg-muted">Run the backend with Bazel or develop the viewer locally</summary>
-        <p class="mt-2 mb-0">To run the backend with Bazel, use <code>{'bazel run //cmd/besserver --'}</code> followed by the same flags. For local viewer development, set <code>--frontend_origin=http://localhost:8080</code> and run:</p>
-        <pre><code>{'bazel run //app/bcr:release --//app/bcr:release_type=dummy'}</code></pre>
-      </details>
-    </div>
-  </section>
-{/template}
-
 {template invocationViewer}
+  {@param idPrefix: string}
   <div class="bes-invocation">
     <header class="bes-invocation-heading">
-      <span class="bes-invocation-icon {css('bes-heading-icon')}" aria-hidden="true"></span>
-      <h2 class="bes-invocation-title"><code class="{css('bes-heading-id')}"></code></h2>
-      <div class="bes-tabs d-none {css('bes-tabs')}" role="tablist" aria-label="Invocation views">
-        <button type="button" role="tab" id="bes-tab-overview" aria-controls="bes-panel-overview"
-            aria-selected="true" tabindex="0">Overview</button>
-        <button type="button" role="tab" id="bes-tab-terminal" aria-controls="bes-panel-terminal"
-            aria-selected="false" tabindex="-1">Terminal</button>
-        <button type="button" role="tab" id="bes-tab-tests" aria-controls="bes-panel-tests"
-            aria-selected="false" tabindex="-1">Tests</button>
-        <button type="button" role="tab" id="bes-tab-metrics" aria-controls="bes-panel-metrics"
-            aria-selected="false" tabindex="-1">Metrics</button>
-      </div>
-      <div class="bes-invocation-timing">
+      <div class="bes-invocation-identity">
+        <span class="bes-invocation-icon {css('bes-heading-icon')}" aria-hidden="true"></span>
+        <h2 class="bes-invocation-title"><code class="{css('bes-heading-id')}"></code></h2>
         <span class="bes-invocation-state text-small text-bold {css('bes-heading-state')}"></span>
-        <time class="text-mono bes-invocation-elapsed {css('bes-heading-elapsed')}" aria-label="Build elapsed time" hidden></time>
+      </div>
+      <section class="bes-replay {css('bes-replay')}" aria-label="Build replay" hidden>
+        <div class="bes-replay-controls">
+          <button class="btn btn-sm" type="button" data-replay="play">Play</button>
+          <button class="btn btn-sm" type="button" data-replay="pause">Pause</button>
+          <button class="btn btn-sm" type="button" data-replay="restart">Restart</button>
+          <button class="btn btn-sm" type="button" data-replay="latest" hidden>Latest</button>
+          <div class="BtnGroup" role="group" aria-label="Timeline zoom">
+            <button class="btn btn-sm BtnGroup-item" type="button" data-replay="zoom-in" aria-label="Zoom in on timeline">+</button>
+            <button class="btn btn-sm BtnGroup-item" type="button" data-replay="zoom-out" aria-label="Zoom out on timeline">−</button>
+            <button class="btn btn-sm BtnGroup-item" type="button" data-replay="fit" aria-label="Fit timeline">Fit</button>
+          </div>
+          <output class="text-small text-mono" aria-live="off"></output>
+        </div>
+        <div class="bes-replay-rail">
+          <canvas aria-hidden="true"></canvas>
+          <div class="bes-replay-fill" aria-hidden="true"></div>
+          <div class="bes-replay-playhead" aria-hidden="true"></div>
+          <input type="range" min="0" max="1" step="1" value="1" aria-label="Build replay position" title="Drag the playhead to seek. When zoomed, drag the background to pan. Scroll or pinch to zoom.">
+        </div>
+      </section>
+
+      <div class="bes-tabs d-none {css('bes-tabs')}" role="tablist" aria-label="Invocation views">
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-overview" aria-controls="{$idPrefix}-bes-panel-overview"
+            aria-selected="true" tabindex="0">Overview</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-terminal" aria-controls="{$idPrefix}-bes-panel-terminal"
+            aria-selected="false" tabindex="-1">Terminal</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-tests" aria-controls="{$idPrefix}-bes-panel-tests"
+            aria-selected="false" tabindex="-1">Tests</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-metrics" aria-controls="{$idPrefix}-bes-panel-metrics"
+            aria-selected="false" tabindex="-1">Metrics</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-action-map" aria-controls="{$idPrefix}-bes-panel-action-map"
+            aria-selected="false" tabindex="-1">Action Graph</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-profile" aria-controls="{$idPrefix}-bes-panel-profile"
+            aria-selected="false" tabindex="-1" data-attachment-tab="profile" hidden>Profile</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-exec-log" aria-controls="{$idPrefix}-bes-panel-exec-log"
+            aria-selected="false" tabindex="-1" data-attachment-tab="execution-log" hidden>Exec Log</button>
       </div>
     </header>
     <div class="d-none {css('results')}">
-      <div role="tabpanel" id="bes-panel-overview" aria-labelledby="bes-tab-overview" tabindex="0">
+      <div class="bes-overview-panel" role="tabpanel" id="{$idPrefix}-bes-panel-overview" aria-labelledby="{$idPrefix}-bes-tab-overview" tabindex="0">
         <div class="{css('summary')}"></div>
         <div class="bes-invocation-log {css('bes-log-body')}" hidden>
           <div class="bes-terminal {css('bes-log')}" tabindex="0" role="region" aria-label="Build terminal output"></div>
@@ -304,9 +413,9 @@ import {sectionHeader} from 'app/bcr/registry.soy';
         <section class="bes-build-stats {css('bes-build-stats')}" aria-label="Build statistics" hidden></section>
         <div class="bes-overview-path {css('bes-critical-path')}"></div>
 
-        <section class="Box Box--condensed mb-3" aria-labelledby="bes-frontier-title">
+        <section class="Box Box--condensed mb-3" aria-labelledby="{$idPrefix}-bes-frontier-title">
           <header class="Box-header">
-            <h2 class="Box-title" id="bes-frontier-title">Build frontier</h2>
+            <h2 class="Box-title" id="{$idPrefix}-bes-frontier-title">Build frontier</h2>
             <div class="d-flex flex-wrap flex-items-center flex-justify-between">
               <span class="color-fg-muted text-small {css('bes-frontier-count')}"></span>
               <span class="bes-frontier-key color-fg-muted text-small">
@@ -356,29 +465,386 @@ import {sectionHeader} from 'app/bcr/registry.soy';
 
       </div>
 
-      <div role="tabpanel" id="bes-panel-terminal" aria-labelledby="bes-tab-terminal" tabindex="0" hidden>
+      <div role="tabpanel" id="{$idPrefix}-bes-panel-terminal" aria-labelledby="{$idPrefix}-bes-tab-terminal" tabindex="0" hidden>
         <div class="bes-terminal-tools mb-2">
           <input type="search" class="form-control input-sm {css('bes-log-search')}" placeholder="Search terminal"
-                 aria-label="Search terminal" aria-describedby="bes-log-search-result"
+                 aria-label="Search terminal" aria-describedby="{$idPrefix}-bes-log-search-result"
                  title="Enter for next match. Shift+Enter for previous match.">
-          <span id="bes-log-search-result" class="text-small color-fg-muted {css('bes-log-search-result')}" role="status"></span>
+          <span id="{$idPrefix}-bes-log-search-result" class="text-small color-fg-muted {css('bes-log-search-result')}" role="status"></span>
           <button type="button" class="btn btn-sm {css('bes-download-log')}" disabled>Download log</button>
         </div>
         <div class="bes-terminal bes-terminal-full {css('bes-log-full')}" tabindex="0"
-             role="region" aria-label="Full build terminal output"></div>
+             role="region" aria-label="Build terminal output"></div>
       </div>
 
-      <div role="tabpanel" id="bes-panel-tests" aria-labelledby="bes-tab-tests" tabindex="0" hidden>
+      <div role="tabpanel" id="{$idPrefix}-bes-panel-tests" aria-labelledby="{$idPrefix}-bes-tab-tests" tabindex="0" hidden>
         <div class="{css('bes-tests')}"></div>
       </div>
 
-      <div role="tabpanel" id="bes-panel-metrics" aria-labelledby="bes-tab-metrics" tabindex="0" hidden>
+      <div role="tabpanel" id="{$idPrefix}-bes-panel-metrics" aria-labelledby="{$idPrefix}-bes-tab-metrics" tabindex="0" hidden>
         <div class="{css('bes-metrics')}"></div>
         <section class="mt-4">
           {sectionHeader(title: 'Remote cache')}
           <div class="{css('bes-cache-stats')}"></div>
         </section>
       </div>
+
+      <div role="tabpanel" id="{$idPrefix}-bes-panel-action-map" aria-labelledby="{$idPrefix}-bes-tab-action-map" tabindex="0" hidden>
+        <p class="text-small color-fg-muted {css('action-map-status')}" role="status"></p>
+        <div class="{css('action-map-content')}" hidden>
+          <div class="d-flex flex-wrap flex-items-center flex-justify-between mb-2">
+            <div class="d-flex flex-wrap flex-items-center" style="gap:8px">
+              <div class="BtnGroup" role="group" aria-label="Action Graph view">
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="remaining" aria-pressed="true">Remaining Actions</button>
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="epoch" aria-pressed="false">Action Timing Epoch</button>
+                <button class="btn btn-sm BtnGroup-item" type="button" data-action-map-view="spiral" aria-pressed="false">Action Timing (Spiral)</button>
+              </div>
+              <label class="text-small"><input type="checkbox" class="{css('action-map-full')}"> Show full graph</label>
+              <label class="text-small" data-action-map="edges" hidden><input type="checkbox"> Show edges</label>
+            </div>
+            <div class="d-flex flex-wrap" style="gap:8px">
+              <button class="btn btn-sm {css('action-map-critical')}" type="button" hidden>Critical path</button>
+              <button class="btn btn-sm" type="button" data-action-map="fit">Fit</button>
+            </div>
+          </div>
+          <div class="bes-action-map-layout">
+            <section class="bes-action-map-path {css('action-map-path')}" aria-label="Aligned action path" hidden>
+              <h3 class="h5">Critical path</h3>
+              <p class="text-small color-fg-muted mb-0" hidden></p>
+              <ol></ol>
+            </section>
+            <div class="position-relative">
+              <canvas class="bes-action-map-canvas {css('action-map-canvas')}" tabindex="0" aria-label="Radial action graph. Use the left and right arrow keys to inspect actions, and Escape to clear the selection."></canvas>
+              <div class="bes-action-map-tooltip text-small {css('action-map-tooltip')}" aria-hidden="true" hidden></div>
+            </div>
+          </div>
+          <p class="text-small color-fg-muted mb-2 {css('action-map-detail')}"></p>
+        </div>
+        <div class="flex-wrap flex-items-center" hidden data-action-map="downloads">
+          <button class="btn btn-sm btn-invisible" type="button" data-action-map-download="execution-log">Execution log</button>
+          <button class="btn btn-sm btn-invisible" type="button" data-action-map-download="profile">Command profile</button>
+          <button class="btn btn-sm btn-invisible" type="button" data-action-map-download="bep">Build events file</button>
+          <span class="text-small color-fg-muted" data-action-map="download-status" role="status"></span>
+        </div>
+      </div>
+      {invocationAttachmentTab(idPrefix: $idPrefix, id: 'profile', kind: 'profile')}
+      {invocationAttachmentTab(idPrefix: $idPrefix, id: 'exec-log', kind: 'execution-log')}
     </div>
   </div>
+{/template}
+
+{template invocationAttachmentTab visibility="private"}
+  {@param idPrefix: string}
+  {@param id: string}
+  {@param kind: string}
+  <div role="tabpanel" id="{$idPrefix}-bes-panel-{$id}" aria-labelledby="{$idPrefix}-bes-tab-{$id}"
+      tabindex="0" data-invocation-attachment="{$kind}" hidden>
+    <div class="d-flex flex-items-center flex-justify-between mb-2">
+      <p class="text-small color-fg-muted mb-0" data-attachment-status role="status"></p>
+      <button type="button" class="btn btn-sm ml-auto" data-attachment-download="{$kind}">Download</button>
+    </div>
+    <div data-attachment-view></div>
+  </div>
+{/template}
+
+
+{template remoteCache}
+  <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start">
+    <div class="PageLayout-columns">
+      <aside class="PageLayout-pane bes-events-sidebar">
+        <h1 class="h2 mb-2">Remote Cache</h1>
+        <p class="color-fg-muted mb-0">Watch live Bazel cache traffic, hit rate, and disk usage.</p>
+        <section class="bes-events-side-section" aria-label="Cache server">
+          {sectionHeader(title: 'Cache server')}
+          <form class="bes-backend-form" data-cache="connect">
+            <div class="bes-backend-actions">
+              <button class="btn btn-primary btn-sm" type="submit">Connect</button>
+              {toolSettingsLink()}
+              <span class="Label" data-cache="state" role="status">Disconnected</span>
+            </div>
+            <div class="bes-backend-detail text-small color-fg-muted" data-cache="detail">Uses the Remote Cache status API in Tools settings.</div>
+          </form>
+        </section>
+        {toolsSidebar(current: 'remote-cache')}
+      </aside>
+      <div class="PageLayout-content bes-events-content">
+        <p class="color-fg-muted" data-cache="empty">Connect to a cache server to see its activity.</p>
+        <div class="cache-dashboard" data-cache="dashboard" hidden>
+          <section aria-label="Cache overview">
+            <label class="d-block mb-3">REAPI instance
+              <select class="form-select ml-2" data-cache="instance">
+                <option value="">All instances</option>
+              </select>
+            </label>
+            <div class="cache-dashboard-cards">
+              {remoteCacheStat(label: 'Upload', key: 'upload')}
+              {remoteCacheStat(label: 'Download', key: 'download')}
+              {remoteCacheStat(label: 'Active transfers', key: 'transfers')}
+              {remoteCacheStat(label: 'Connections', key: 'connections')}
+              {remoteCacheStat(label: 'Action cache hit rate', key: 'hit-rate')}
+            </div>
+          </section>
+          <section aria-label="Traffic">
+            {sectionHeader(title: 'Live traffic')}
+            <div class="cache-chart-key text-small">
+              <span><i class="cache-upload-line"></i>Upload</span>
+              <span><i class="cache-download-line"></i>Download</span>
+            </div>
+            <div class="cache-chart">
+              <div class="cache-chart-axis text-small color-fg-muted" aria-hidden="true">
+                <span data-cache="chart-max">—</span>
+                <span data-cache="chart-mid">—</span>
+                <span>0</span>
+              </div>
+              <svg class="cache-chart-plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" preserveAspectRatio="none"
+                  role="img" aria-label="Cache upload and download speeds over the last two minutes">
+                <path class="cache-chart-grid" d="M0 1H120 M0 25H120 M0 50H120 M0 75H120 M0 99H120 M30 1V99 M60 1V99 M90 1V99"/>
+                <polyline data-cache="chart-upload" class="cache-upload-line"/>
+                <polyline data-cache="chart-download" class="cache-download-line"/>
+              </svg>
+            </div>
+            <div class="cache-chart-time text-small color-fg-muted"><span>2 min ago</span><span>Now</span></div>
+          </section>
+          <section aria-label="Storage">
+            {sectionHeader(title: 'Shared storage')}
+            <p data-cache="storage-summary"></p>
+            <progress class="cache-storage-progress" data-cache="storage-progress" aria-label="Cache disk budget used" hidden></progress>
+            <div class="cache-dashboard-cards">
+              {remoteCacheStat(label: 'Available on disk', key: 'disk-free')}
+              {remoteCacheStat(label: 'Upload space reserved', key: 'reserved')}
+              {remoteCacheStat(label: 'Evicted since startup', key: 'evicted')}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+{/template}
+
+{template remoteCacheStat visibility="private"}
+  {@param label: string}
+  {@param key: string}
+  <dl class="cache-dashboard-card">
+    <dt class="text-small color-fg-muted">{$label}</dt>
+    <dd class="h3" data-cache="{$key}">—</dd>
+    <dd class="text-small color-fg-muted" data-cache="{$key}-detail"></dd>
+  </dl>
+{/template}
+
+{template bazelFrontend}
+  {@param shortcutModifier: string}
+  <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
+    <div class="PageLayout-columns">
+      <aside class="PageLayout-pane bes-events-sidebar">
+        <h1 class="h2 mb-2">Bazel Frontend</h1>
+        <p class="color-fg-muted mb-0">Run Bazel commands in registered workspaces and review their results.</p>
+        <section class="bes-events-side-section" aria-label="Backend">
+          {sectionHeader(title: 'Backend')}
+          <div class="bes-backend-actions">
+            <button class="btn btn-primary btn-sm" type="button" data-bf="connect">Connect</button>
+            {toolSettingsLink()}
+            <span class="Label" data-bf="status" role="status">Disconnected</span>
+          </div>
+          <div class="bes-backend-detail text-small color-fg-muted" data-bf="connection-detail"></div>
+        </section>
+        <section class="bes-events-side-section" aria-label="Keyboard Shortcuts">
+          {sectionHeader(title: 'Keyboard Shortcuts')}
+          <div class="d-flex flex-items-center text-small">
+            <span class="color-fg-muted">Run selected command</span>
+            <span class="dotted-leader" aria-hidden="true"></span>
+            <span><kbd>{$shortcutModifier}</kbd> <kbd>Enter</kbd></span>
+          </div>
+        </section>
+        {toolsSidebar(current: 'bazel-frontend')}
+      </aside>
+      <div class="PageLayout-content bes-events-content">
+        <nav class="UnderlineNav bes-events-nav" aria-label="Bazel Frontend views">
+          <div class="UnderlineNav-body">
+            <a class="UnderlineNav-item" data-bf="frontends-tab" href="/tools/bazel-frontend/frontends">Frontends</a>
+            <a class="UnderlineNav-item" data-bf="frontend-tab" href="/tools/bazel-frontend/frontend">Frontend</a>
+          </div>
+        </nav>
+        <section class="pt-2" data-bf="frontends" aria-label="Frontends"></section>
+        <section class="pt-2" data-bf="frontend" aria-label="Frontend" hidden>
+          <div data-bf="summary"></div>
+          <div data-bf="command-mount" hidden></div>
+        </section>
+      </div>
+    </div>
+  </div>
+{/template}
+
+{template frontendCommandSelect}
+  {@param path: string}
+  <section class="mt-3 pt-3 border-top" data-bf="commands" aria-label="Run a command">
+    <nav class="UnderlineNav bes-events-nav" aria-label="Bazel commands">
+      <div class="UnderlineNav-body">
+        {for $command in [record(id: 'build', label: 'Build'), record(id: 'test', label: 'Test'), record(id: 'run', label: 'Run'), record(id: 'query', label: 'Query'), record(id: 'module-graph', label: 'Module Graph')]}
+          <a class="UnderlineNav-item" href="{$path}/{$command.id}" data-bf-tab="{$command.id}">{$command.label}</a>
+        {/for}
+      </div>
+    </nav>
+    <div class="{css('content')}"></div>
+  </section>
+{/template}
+
+{template frontendCommandPane}
+  {@param shortcut: string}
+  <div>
+    {frontendCommandForm(shortcut: $shortcut)}
+    <section class="mt-3 pt-3 border-top" data-bf="output-section" aria-label="Command output" hidden>
+      <div class="bf-output-header">
+        <h2 class="h3 mb-0">Command output</h2>
+        <span class="Label" data-bf="output-status"></span>
+      </div>
+      <code class="bes-group-run-command mt-1" data-bf="output-command"></code>
+      <div class="mt-2" data-bf="query-result" hidden></div>
+      <p class="text-small color-fg-muted mt-2 mb-0" data-bf="stderr-label" hidden>Standard error</p>
+      <pre class="bf-output mt-2" data-bf="output" tabindex="0"></pre>
+    </section>
+    <section class="mt-4 pt-3 border-top" data-bf="history" aria-label="Command history"></section>
+  </div>
+{/template}
+
+{template frontendCommandForm visibility="private"}
+  {@param shortcut: string}
+  <div class="bes-backend-form mt-3">
+    <details>
+      <summary>Startup arguments</summary>
+      <textarea class="form-control input-block text-mono mt-2" data-bf="startup-args" rows="2" placeholder="--ignore_all_rc_files" aria-label="Startup arguments" aria-describedby="bf-argument-help"></textarea>
+    </details>
+    <label>Arguments
+      <textarea class="form-control input-block text-mono" data-bf="args" rows="3" placeholder="//path:target" aria-describedby="bf-argument-help"></textarea>
+    </label>
+    <p class="text-small color-fg-muted mb-0" id="bf-argument-help">Use quotes to keep spaces inside an argument.</p>
+    <div class="bes-backend-actions">
+      <button class="btn btn-primary" type="button" data-bf="execute" aria-keyshortcuts="{$shortcut}">
+        <span data-bf="execute-label">Build</span>
+      </button>
+      <label class="bes-group-option" data-bf="invoke-option" title="Run bazel invoke build to capture the action graph, execution log, and command profile.">
+        <input type="checkbox" data-bf="invoke"> Capture with invoke
+      </label>
+    </div>
+    <p class="text-small mb-0" data-bf="command-status" role="status"></p>
+  </div>
+{/template}
+
+{template remoteWorker}
+  <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
+    <div class="PageLayout-columns">
+      <aside class="PageLayout-pane bes-events-sidebar">
+        <h1 class="h2 mb-2">Browser Tab Worker</h1>
+        <p class="color-fg-muted mb-0">Join a browser pool to run Bazel actions in a Linux ARM64 guest. Keep this tab open while it contributes one execution slot.</p>
+        {toolsSidebar(current: 'remote-worker')}
+      </aside>
+      <div class="PageLayout-content bes-events-content" data-remote-worker="">
+        <p class="color-fg-muted" role="status">Loading Browser Tab Worker…</p>
+      </div>
+    </div>
+  </div>
+{/template}
+
+{template remoteExecution}
+  <div class="PageLayout PageLayout--panePos-start PageLayout--hasPaneDivider PageLayout--responsive-stackRegions PageLayout--responsive-panePos-start bes-events-layout">
+    <div class="PageLayout-columns">
+      <aside class="PageLayout-pane bes-events-sidebar">
+        <h1 class="h2 mb-2">Remote Execution</h1>
+        <p class="color-fg-muted mb-0">Run Bazel build actions on a pool of workers. Connect to a scheduler to see pool capacity, queued and running actions, and worker history.</p>
+        <section class="bes-events-side-section" aria-label="Scheduler">
+          {sectionHeader(title: 'Scheduler')}
+          <form class="bes-backend-form" data-rex="connect" aria-label="Scheduler">
+            <div class="bes-backend-actions">
+              <button class="btn btn-primary btn-sm" type="submit">Connect</button>
+              {toolSettingsLink()}
+              <span class="Label" data-rex="status" role="status">Disconnected</span>
+            </div>
+            <div class="bes-backend-detail text-small color-fg-muted" data-rex="status-detail"></div>
+          </form>
+        </section>
+        {toolsSidebar(current: 'remote-execution')}
+      </aside>
+      <div class="PageLayout-content bes-events-content">
+        <header class="rex-navigation">
+          <nav aria-label="Remote execution breadcrumb">
+            <ol class="rex-breadcrumb" data-rex="breadcrumb"><li><span aria-current="page">Scheduler</span></li></ol>
+          </nav>
+          <div class="rex-navigation-actions">
+            <a href="/tools/remote-execution/instances" class="btn btn-sm">Instances</a>
+            <a href="/tools/remote-execution/manage" class="btn btn-sm">Manage pools and instances</a>
+          </div>
+        </header>
+        <section class="pt-3" data-rex="browser-invite" aria-label="Join browser pool" hidden></section>
+        <section class="rex-timeline" data-rex="timeline" aria-label="Live scheduling" hidden></section>
+        <section class="pt-3 rex-panel" data-rex="panel" aria-label="Pools">
+          <p class="color-fg-muted">Connect to a scheduler to view worker pools.</p>
+        </section>
+        {remoteExecutionPoolSettings()}
+      </div>
+    </div>
+  </div>
+{/template}
+
+{template remoteExecutionPoolSettings visibility="private"}
+  <section class="pt-3" data-rex="manage" aria-label="Manage pools and instances" hidden>
+    <h2 class="h3 mb-2">Manage pools and instances</h2>
+    <p>Load settings using the scheduler admin connection from {toolSettingsLink()}.</p>
+    <form class="bes-backend-form mb-3" data-rex="admin-connect" aria-label="Pool administration">
+      <button class="btn" data-rex="admin-load" type="submit">Load settings</button>
+    </form>
+    <p class="color-fg-muted" data-rex="admin-status" role="status"></p>
+    <form data-rex="admin-instance-form" aria-label="Instance settings" hidden>
+      <h3 class="h4">Execution instance</h3>
+      <div class="bes-backend-form">
+        <label>REAPI instance name
+          <input class="form-control input-block" data-rex="admin-instance-name" type="text" placeholder="builds">
+        </label>
+        <label>Instance display name
+          <input class="form-control input-block" data-rex="admin-instance-display" type="text" maxlength="256">
+        </label>
+        <p class="text-small color-fg-muted mb-0">Leave the REAPI name blank for the default instance. Reuse a name to update its display name.</p>
+        <button class="btn" data-rex="admin-save-instance" type="submit">Save instance</button>
+      </div>
+    </form>
+    <form class="mt-4 pt-3 border-top" data-rex="admin-form" aria-label="Pool settings" hidden>
+      <h3 class="h4">Worker pool</h3>
+      <div class="bes-backend-form">
+        <label>Pool to configure
+          <select class="form-select input-block" data-rex="admin-pool"></select>
+        </label>
+        <label>Pool ID
+          <input class="form-control input-block" data-rex="admin-id" type="text" maxlength="128" required>
+        </label>
+        <label>Display name
+          <input class="form-control input-block" data-rex="admin-name" type="text" maxlength="256" required>
+        </label>
+        <label>Bazel remote instance
+          <select class="form-select input-block" data-rex="admin-instance"></select>
+        </label>
+        <label>Platform properties (one NAME=VALUE per line)
+          <textarea class="form-control input-block" data-rex="admin-platform" rows="2" placeholder="OSFamily=Linux"></textarea>
+        </label>
+        <label>Iroh gateway ID (from gateway.id)
+          <input class="form-control input-block" data-rex="admin-gateway" type="text" maxlength="64" autocomplete="off">
+        </label>
+        <label>Revoked Iroh worker IDs (one per line)
+          <textarea class="form-control input-block" data-rex="admin-revoked" rows="2"></textarea>
+        </label>
+        <button class="btn btn-primary" data-rex="admin-save" type="submit">Save pool</button>
+      </div>
+    </form>
+    <form class="mt-4 pt-3 border-top" data-rex="admin-browser-form" aria-label="Create browser pool" hidden>
+      <h3 class="h4">Browser pools</h3>
+      <div data-rex="admin-browser-pools"></div>
+      <div class="bes-backend-form">
+        <p class="text-small color-fg-muted mb-0">A browser pool gets a dedicated Linux ARM64 execution instance with the same ID.</p>
+        <label>Browser pool ID
+          <input class="form-control input-block" data-rex="admin-browser-id" type="text" maxlength="128" required value="browser-01">
+        </label>
+        <label>Browser pool display name
+          <input class="form-control input-block" data-rex="admin-browser-name" type="text" maxlength="256" required value="Browser Tab Workers">
+        </label>
+        <button class="btn btn-primary" data-rex="admin-create-browser" type="submit">Create browser pool</button>
+      </div>
+    </form>
+  </section>
 {/template}

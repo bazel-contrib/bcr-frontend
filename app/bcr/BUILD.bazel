@@ -11,7 +11,6 @@ load(
 )
 load("@stackb_rules_closure//closure/protobuf:defs.bzl", "closure_jspb_library")
 load("//rules:css_purge.bzl", "css_purge")
-load("//rules:deploy.bzl", "cloudflare_deploy")
 load("//rules:ghpages.bzl", "ghpages_deploy")
 load("//rules:octicons_closure_template_compile.bzl", "octicons_closure_template_compile")
 load("//rules:prerender.bzl", "prerender_home", "prerender_pages")
@@ -146,12 +145,15 @@ closure_js_template_library(
     srcs = [
         "action_query.soy",
         "app.soy",
+        "command_profile.soy",
         "execution_log.soy",
         "maintainers.soy",
         "octicons.soy",
         "packages.soy",
+        "query.soy",
         "registry.soy",
         "settings.soy",
+        "settings_setup.soy",
         "targets.soy",
         "tools.soy",
         "treeview.soy",
@@ -284,15 +286,17 @@ closure_js_library(
         "app.js",
         "bazel.js",
         "bazel_flags.js",
+        "bazel_frontend.js",
         "body.js",
         "clipboard.js",
+        "command_profile.js",
         "contentcomponent.js",
         "contentselect.js",
         "documentation.js",
         "execution_log.js",
-        "execution_log_graph.js",
         "execution_log_metrics.js",
         "format.js",
+        "force_graph.js",
         "githubsourcefile.js",
         "home.js",
         "language.js",
@@ -301,16 +305,25 @@ closure_js_library(
         "markdown.js",
         "mnemonic_filters.js",
         "modules.js",
+        "module_graph.js",
         "mvs_tree.js",
         "packages.js",
         "presubmit.js",
         "refresh.js",
+        "query.js",
+        "query_target_list.js",
+        "query_targets.js",
+        "ranked_graph.js",
+        "remote_cache.js",
+        "remote_execution.js",
+        "remote_execution_timeline.js",
         "search.js",
         "selectnav.js",
         "settings.js",
         "source_archive_files.js",
         "syntax.js",
         "targets.js",
+        "invocation_action_map.js",
         "invocation_charts.js",
         "invocation_transport.js",
         "invocation_event_details.js",
@@ -319,9 +332,11 @@ closure_js_library(
         "invocation_frontier.js",
         "invocation_groups.js",
         "invocation_metrics.js",
+        "invocation_replay.js",
         "invocation_status.js",
         "invocation_terminal.js",
         "invocation_viewer.js",
+        "tool_settings.js",
         "tools.js",
         "treeview.js",
         "unified_search.js",
@@ -496,6 +511,7 @@ RELEASE_HASHED_SRCS = [
 release_archive(
     name = "release_unprerendered",
     srcs = RELEASE_SRCS,
+    asset_trees = ["//tools/browser-execution-worker:site_assets"],
     bazel_flag_db_file = ":bazel_flag_db",
     hashed_srcs = RELEASE_HASHED_SRCS,
     index_html = "index.html",
@@ -506,7 +522,6 @@ release_archive(
         ":pkg_results",
     ],
     registry_file = ":registrylite_pb",
-    worker_modules = ["//app/api"],
 )
 
 # Snapshot of the home page (/) rendered by hermetic chrome-headless-shell
@@ -562,6 +577,7 @@ prerender_pages(
 release_archive(
     name = "release",
     srcs = RELEASE_SRCS,
+    asset_trees = ["//tools/browser-execution-worker:site_assets"],
     bazel_flag_db_file = ":bazel_flag_db",
     hashed_srcs = RELEASE_HASHED_SRCS,
     index_html = select({
@@ -579,16 +595,6 @@ release_archive(
         "//conditions:default": None,
     }),
     registry_file = ":registrylite_pb",
-    worker_modules = ["//app/api"],
-)
-
-cloudflare_deploy(
-    name = "deploy",
-    account_id = "df53dccd72b4a61d2f8b1323256bc71c",
-    project = "centrl",
-    tarball = ":release",
-    worker_modules = ["//app/api"],
-    worker_script = "worker.mjs",
 )
 
 ghpages_deploy(

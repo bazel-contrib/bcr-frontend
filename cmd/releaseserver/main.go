@@ -169,7 +169,7 @@ func (s *SPAServer) serveFile(w http.ResponseWriter, r *http.Request, path strin
 	switch {
 	case strings.HasSuffix(path, ".html"), strings.HasSuffix(path, ".pb"), path == "manifest.pb.gz":
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	case path == "invocation_iroh.mjs", path == "bcr_invocation_iroh.js", path == "bcr_invocation_iroh_bg.wasm":
+	case strings.HasPrefix(path, "browser-worker/"), path == "invocation_iroh.mjs", path == "bcr_invocation_iroh.js", path == "bcr_invocation_iroh_bg.wasm":
 		w.Header().Set("Cache-Control", "no-cache")
 	default:
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

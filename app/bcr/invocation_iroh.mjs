@@ -7,8 +7,8 @@ async function loadWasm() {
 	const bindings = new URL("./bcr_invocation_iroh.js", loader);
 	const binary = new URL("./bcr_invocation_iroh_bg.wasm", loader);
 	bindings.search = binary.search = loader.search;
-	const {default: init, InvocationClient} = await import(bindings.href);
-	await init({module_or_path: binary});
+	const { default: init, InvocationClient } = await import(bindings.href);
+	await init({ module_or_path: binary });
 	return InvocationClient;
 }
 
@@ -25,7 +25,9 @@ function openBackend(ticket) {
 			throw error;
 		});
 		if (!connection) {
-			const pending = wasmReady.then((InvocationClient) => InvocationClient.dial(ticket));
+			const pending = wasmReady.then((InvocationClient) =>
+				InvocationClient.dial(ticket),
+			);
 			connection = pending;
 			pending.catch(() => {
 				if (connection === pending) connection = undefined;
@@ -59,7 +61,8 @@ function openBackend(ticket) {
 				const transport = await pending;
 				if (closed) return;
 				const stream = await transport.watch(id, cursor());
-				if (!closed) onStatus("Connected over Iroh · replaying and following " + id, true);
+				if (!closed)
+					onStatus("Connected over Iroh · replaying and following " + id, true);
 				try {
 					await readEvents(stream, (id, data, receivedAt, sentAt) => {
 						if (!closed) onEvent(id, data, receivedAt, sentAt);
@@ -69,15 +72,26 @@ function openBackend(ticket) {
 				}
 			} catch (error) {
 				if (closed) return;
-				if (/HTTP (400|401|403|404)\b|Invalid Iroh viewer ticket|expected an HTTPS relay URL/.test(error.message)) {
+				if (
+					/HTTP (400|401|403|404)\b|Invalid Iroh viewer ticket|expected an HTTPS relay URL/.test(
+						error.message,
+					)
+				) {
 					dropConnection(pending);
-					onStatus("The Iroh viewer ticket or invocation was denied.", false, true);
+					onStatus(
+						"The Iroh viewer ticket or invocation was denied.",
+						false,
+						true,
+					);
 					return;
 				}
 			}
 			if (closed) return;
 			dropConnection(pending);
-			onStatus("Iroh connection interrupted · reconnecting from the last event", false);
+			onStatus(
+				"Iroh connection interrupted · reconnecting from the last event",
+				false,
+			);
 			if (Date.now() - started > 10000) wait = 500;
 			await new Promise((resolve) => {
 				wakeRetry = resolve;
@@ -89,11 +103,33 @@ function openBackend(ticket) {
 	}
 
 	return {
-		list: async (token) => JSON.parse(await (await client()).list(token || undefined)),
+		list: async (token) =>
+			JSON.parse(await (await client()).list(token || undefined)),
 		listGroups: () => readGroup((transport) => transport.list_groups()),
-		listGroup: (name, token) => readGroup((transport) => transport.list_group(name, token || undefined)),
-		groupMetrics: (name, days) => readGroup((transport) => transport.group_metrics(name, days)),
+		listGroup: (name, token) =>
+			readGroup((transport) => transport.list_group(name, token || undefined)),
+		groupMetrics: (name, days) =>
+			readGroup((transport) => transport.group_metrics(name, days)),
+		execution: (path) => readGroup((transport) => transport.execution(path)),
+		executionActivity: async (path) =>
+			(await client()).wait_execution_activity(path),
 		get: async (id) => JSON.parse(await (await client()).get(id)),
+		attachment: async (id, kind) => {
+			const transport = await client();
+			if (!transport.attachment)
+				throw new Error(
+					"The Iroh browser module does not support attachments.",
+				);
+			try {
+				return new Blob([await transport.attachment(id, kind)], {
+					type: "application/octet-stream",
+				});
+			} catch (error) {
+				if (/HTTP 404\b/.test(error.message)) return null;
+				throw error;
+			}
+		},
+
 		watch: (...args) => void follow(...args),
 		close: () => {
 			closed = true;
@@ -112,10 +148,15 @@ async function readEvents(stream, onEvent) {
 		const chunk = await stream.read();
 		if (!chunk) return;
 		pending += decoder.decode(chunk, { stream: true });
-		if (pending.length > 64 * 1024 * 1024) throw new Error("Invocation event exceeds the viewer limit.");
-		// The companion forwards besserver's LF-delimited SSE stream unchanged.
+		if (pending.length > 64 * 1024 * 1024)
+			throw new Error("Invocation event exceeds the viewer limit.");
+		// The companion forwards bazel_backend's LF-delimited SSE stream unchanged.
 		let start = 0;
-		for (let end; (end = pending.indexOf("\n\n", start)) !== -1; start = end + 2) {
+		for (
+			let end;
+			(end = pending.indexOf("\n\n", start)) !== -1;
+			start = end + 2
+		) {
 			const frame = pending.slice(start, end);
 			let id = "";
 			let type = "";
@@ -127,7 +168,8 @@ async function readEvents(stream, onEvent) {
 			}
 			if (type === "bep-time") timing = data.join("\n").split(" ");
 			if (type === "bep" && id) {
-				if (timing[0] === id) onEvent(id, data.join("\n"), Number(timing[1]), Number(timing[2]));
+				if (timing[0] === id)
+					onEvent(id, data.join("\n"), Number(timing[1]), Number(timing[2]));
 				else onEvent(id, data.join("\n"));
 				timing = [];
 			}

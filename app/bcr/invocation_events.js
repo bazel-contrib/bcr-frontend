@@ -260,7 +260,7 @@ const EXPECTED_PAYLOADS = new Map([
 ]);
 
 /** @typedef {{id: ?BuildEventId, event: ?BuildEvent, index: number,
- *     announcedAt: ?number,
+ *     announcedAt: ?number, receivedAt: ?number,
  *     parents: !Array<!FrontierMark>,
  *     children: !Array<!FrontierMark>, color: string}} */
 let FrontierMark;
@@ -303,6 +303,8 @@ class InvocationProgress {
 		this.collectionEndedAt = null;
 		/** @type {?BuildEvent} */
 		this.started = null;
+		/** @type {?number} */
+		this.startedReceivedAt = null;
 		/** @type {?BuildEvent} */
 		this.finished = null;
 		/** @const {!Set<string>} */
@@ -325,6 +327,8 @@ class InvocationProgress {
 		/** @private @type {?number} */ this.frontierEndedAt_ = null;
 		/** @const {!Array<string>} */
 		this.logChunks = [];
+		/** @const {!Array<number>} */
+		this.logChunkReceipts = [];
 		this.log = "";
 		this.logTruncated = false;
 	}
@@ -348,6 +352,7 @@ class InvocationProgress {
 			event: null,
 			index: -1,
 			announcedAt: null,
+			receivedAt: null,
 			parents: [],
 			children: [],
 			color: payloadCaseColor(
@@ -369,6 +374,7 @@ class InvocationProgress {
 		if (mark.event) return;
 		if (id && id.getIdCase()) this.pending.delete(frontierId(id));
 		mark.event = event;
+		mark.receivedAt = receivedAt;
 		mark.index = this.history.length;
 		mark.color = eventMarkColor(event);
 		this.history.push(mark);
@@ -405,7 +411,10 @@ class InvocationProgress {
 			if (event.hasStarted()) this.addTargetPattern_(childId);
 		}
 		if (id) this.addTargetPattern_(id);
-		if (event.hasStarted()) this.started = event;
+		if (event.hasStarted()) {
+			this.started = event;
+			this.startedReceivedAt = receivedAt;
+		}
 		if (event.hasFinished()) this.finished = event;
 		const metrics = event.getBuildMetrics();
 		if (metrics) this.metrics = metrics;
@@ -430,7 +439,15 @@ class InvocationProgress {
 		if (progress) {
 			// BEP recommends stderr first when both streams share a wrapper.
 			const output = progress.getStderr() + progress.getStdout();
-			if (output) this.logChunks.push(output);
+			if (output) {
+				this.logChunks.push(output);
+				const previous =
+					this.logChunkReceipts[this.logChunkReceipts.length - 1];
+				// Preserve stream order if persisted receipt times ever move backward.
+				this.logChunkReceipts.push(
+					Math.max(previous ?? -Infinity, receivedAt ?? Infinity),
+				);
+			}
 			this.log += output;
 			if (this.log.length > TERMINAL_LIMIT) {
 				const cutoff = this.log.length - TERMINAL_LIMIT;

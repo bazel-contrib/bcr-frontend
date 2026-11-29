@@ -8,9 +8,6 @@ const dom = goog.require("goog.dom");
 const events = goog.requireType("goog.events");
 const soy = goog.require("goog.soy");
 const { Component } = goog.require("stack.ui");
-const { ExecutionLogGraph, GraphNode, GraphSide } = goog.require(
-	"bcrfrontend.executionLogGraph",
-);
 const {
 	SpawnTimeline,
 	SpawnWaterfall,
@@ -19,8 +16,17 @@ const {
 	renderTimingLegend,
 	timingExtentDetails,
 } = goog.require("bcrfrontend.executionLogMetrics");
-const { executionLog } = goog.require("soy.bcrfrontend.executionLog");
+const { attachedExecutionLog, executionLog } = goog.require(
+	"soy.bcrfrontend.executionLog",
+);
 const { mnemonicColor } = goog.require("bcrfrontend.actionColors");
+const { InvocationProgress } = goog.requireType("bcrfrontend.invocationEvents");
+const { invocationReceipt, invocationStart } = goog.require(
+	"bcrfrontend.invocationReplay",
+);
+const { invocationOutputPath, timestampMillis } = goog.require(
+	"bcrfrontend.invocationFormat",
+);
 const { renderMnemonicFilters } = goog.require("bcrfrontend.mnemonicFilters");
 
 const CHUNK_BYTES = 32 * 1024;
@@ -37,7 +43,6 @@ const PAGE_SIZE = 100;
  *   duration: ?number,
  *   outputs: !Array<string>,
  *   outputPaths: !Array<string>,
- *   producedPaths: !Array<string>,
  *   search: string,
  *   spawn: ?ExecLogEntry.Spawn,
  *   symlinkInput: string,
@@ -50,7 +55,6 @@ let LogAction;
  *   invocation: ?ExecLogEntry.Invocation,
  *   actions: !Array<!LogAction>,
  *   references: !Map<number, !ExecLogEntry>,
- *   dependencies: ?Array<!Set<number>>,
  * }}
  */
 let ExecutionData;
@@ -183,7 +187,6 @@ async function parseLog(file, current) {
 		invocation: null,
 		actions: [],
 		references: new Map(),
-		dependencies: null,
 	};
 	let entryCount = 0;
 	const records = new CompactRecords((entry) => {
@@ -223,8 +226,6 @@ async function parseLog(file, current) {
 		const time = spawn?.getMetrics()?.getTotalTime();
 		/** @type {!Array<string>} */
 		const outputPaths = [];
-		/** @type {!Array<string>} */
-		const producedPaths = [];
 		const outputs = spawn
 			? spawn.getOutputsList().map((output) => {
 					const invalid = output.getInvalidOutputPath();
@@ -237,14 +238,12 @@ async function parseLog(file, current) {
 					const path = reference && referencePath(reference);
 					if (path) {
 						outputPaths.push(path);
-						producedPaths.push(path);
 					}
 					return path || "Output #" + id;
 				})
 			: [symlink?.getOutputPath() || ""];
 		if (symlink?.getOutputPath()) {
 			outputPaths.push(symlink.getOutputPath());
-			producedPaths.push(symlink.getOutputPath());
 		}
 		log.actions.push({
 			mnemonic,
@@ -253,7 +252,6 @@ async function parseLog(file, current) {
 			outcome,
 			outputs,
 			outputPaths,
-			producedPaths,
 			duration: time
 				? time.getSeconds() * 1000 + time.getNanos() / 1000000
 				: null,
@@ -658,85 +656,6 @@ function compareLogs(a, b) {
 }
 
 /**
- * @param {!ExecutionData} log
- * @return {!Array<!Set<number>>}
- */
-function dependencies(log) {
-	if (log.dependencies) return log.dependencies;
-	/** @type {!Map<string, !Array<number>>} */
-	const producers = new Map();
-	log.actions.forEach((action, i) => {
-		for (const path of action.producedPaths) {
-			const owners = producers.get(path) || [];
-			owners.push(i);
-			producers.set(path, owners);
-		}
-	});
-	/** @type {!Map<number, !Array<!Array<number>>>} */
-	const inputOwners = new Map();
-	/**
-	 * @param {number} id
-	 * @return {!Array<!Array<number>>}
-	 */
-	const ownersFor = (id) => {
-		const known = inputOwners.get(id);
-		if (known) return known;
-		/** @type {!Set<!Array<number>>} */
-		const owners = new Set();
-		for (const entry of inputReferences(log, id)) {
-			const path = referencePath(entry);
-			const direct = producers.get(path);
-			if (direct) owners.add(direct);
-			// A file inside a tree artifact may be logged separately.
-			for (
-				let end = path.lastIndexOf("/");
-				end > 0;
-				end = path.lastIndexOf("/", end - 1)
-			) {
-				const tree = producers.get(path.slice(0, end));
-				if (!tree) continue;
-				owners.add(tree);
-				break;
-			}
-		}
-		const list = Array.from(owners);
-		inputOwners.set(id, list);
-		return list;
-	};
-	log.dependencies = log.actions.map((action, consumer) => {
-		/** @type {!Set<number>} */
-		const inputs = new Set();
-		const add = (/** !Array<number> */ owners) => {
-			// Prefer the nearest preceding record when several spawns wrote a path.
-			let low = 0;
-			let high = owners.length;
-			while (low < high) {
-				const middle = (low + high) >>> 1;
-				if (owners[middle] < consumer) low = middle + 1;
-				else high = middle;
-			}
-			const index =
-				low > 0
-					? owners[low - 1]
-					: owners[0] === consumer
-						? owners[1]
-						: owners[0];
-			if (index !== undefined && index !== consumer) inputs.add(index);
-		};
-		const spawn = action.spawn;
-		if (spawn) {
-			ownersFor(spawn.getInputSetId()).forEach(add);
-			ownersFor(spawn.getToolSetId()).forEach(add);
-		} else {
-			const owner = producers.get(action.symlinkInput);
-			if (owner) add(owner);
-		}
-		return inputs;
-	});
-	return log.dependencies;
-}
-
-/**
  * @param {string} outcome
  * @return {string}
  */
@@ -783,9 +702,34 @@ function newSlot() {
 }
 
 class ExecutionLog extends Component {
-	/** @param {?dom.DomHelper=} opt_domHelper */
-	constructor(opt_domHelper) {
+	/**
+	 * @param {!File} file
+	 * @param {function():boolean} current
+	 * @return {!Promise<!Array<!LogAction>>}
+	 */
+	static async readActions(file, current) {
+		const data = await parseLog(file, current);
+		return data?.actions || [];
+	}
+
+	/**
+	 * @param {?dom.DomHelper=} opt_domHelper
+	 * @param {string=} attachmentPrefix
+	 */
+	constructor(opt_domHelper, attachmentPrefix) {
 		super(opt_domHelper);
+		/** @private @const */ this.embedded_ = Boolean(attachmentPrefix);
+		/** @private @const */ this.prefix_ = attachmentPrefix || "execution-log";
+		/** @private @type {?number} */ this.replayAt_ = null;
+		/** @private @type {?number} */ this.replayOrigin_ = null;
+		/** @private @type {!Map<string, number>} */ this.bepCompletions_ =
+			new Map();
+		/** @private */ this.bepCursor_ = 0;
+		/** @private */ this.replayCount_ = -1;
+		/** @private @type {!Array<number>} */ this.completions_ = [];
+		/** @private @type {!Map<!LogAction, number>} */ this.completionByAction_ =
+			new Map();
+		/** @private @type {?LogAction} */ this.selected_ = null;
 		/** @private @const {!Array<!LogSlot>} */
 		this.slots_ = [newSlot(), newSlot()];
 		/** @private */
@@ -794,12 +738,11 @@ class ExecutionLog extends Component {
 		this.pickerSlot_ = -1;
 		/** @private {!Array<!LogAction>} */
 		this.filtered_ = [];
+		/** @private @type {!Array<!LogAction>} */ this.replayFiltered_ = [];
+		/** @private */ this.replayFilterDirty_ = true;
+		/** @private */ this.filteredCount_ = 0;
 		/** @private */
 		this.page_ = 0;
-		/** @private {?ExecutionLogGraph} */
-		this.graph_ = null;
-		/** @private {?ResizeObserver} */
-		this.resize_ = null;
 		/** @private {?Array<!ActionPair>} */
 		this.comparison_ = null;
 		/** @private {!Array<!ActionPair>} */
@@ -818,12 +761,18 @@ class ExecutionLog extends Component {
 
 	/** @override */
 	createDom() {
-		this.setElementInternal(soy.renderAsElement(executionLog));
+		this.setElementInternal(
+			this.embedded_
+				? soy.renderAsElement(attachedExecutionLog, { prefix: this.prefix_ })
+				: soy.renderAsElement(executionLog),
+		);
 	}
 
 	/** @override */
 	enterDocument() {
 		super.enterDocument();
+		this.bindEntries_();
+		if (this.embedded_) return;
 		const input = /** @type {!HTMLInputElement} */ (this.el_("file"));
 		const host = this.el_("content");
 		const handler = this.getHandler();
@@ -903,66 +852,6 @@ class ExecutionLog extends Component {
 				if (second) void this.load_(1 - index, second);
 			}
 		});
-		handler.listen(this.el_("search"), "input", () => this.filter_());
-		handler.listen(this.el_("outcome"), "change", () => this.filter_());
-		handler.listen(
-			this.el_("mnemonics"),
-			"change",
-			(/** !events.BrowserEvent */ event) => {
-				const checkbox = /** @type {!HTMLInputElement} */ (event.target);
-				const suppressed = this.slots_[this.tab_].suppressed;
-				if (checkbox.checked) suppressed.delete(checkbox.value);
-				else suppressed.add(checkbox.value);
-				this.filter_();
-			},
-		);
-		handler.listen(this.el_("prev"), "click", () => this.changePage_(-1));
-		handler.listen(this.el_("next"), "click", () => this.changePage_(1));
-		handler.listen(
-			this.el_("rows"),
-			"click",
-			(/** !events.BrowserEvent */ event) => {
-				const target = /** @type {!Element} */ (event.target);
-				const button = target.closest("button[data-entry]");
-				if (!button) return;
-				this.select_(this.filtered_[Number(button.getAttribute("data-entry"))]);
-				for (const row of this.el_("rows").querySelectorAll(
-					"button[data-entry]",
-				)) {
-					row.setAttribute("aria-pressed", String(row === button));
-				}
-				this.el_("detail-heading").focus();
-			},
-		);
-		const canvas = /** @type {!HTMLCanvasElement} */ (this.el_("diff-canvas"));
-		const graph = new ExecutionLogGraph(canvas, (index) =>
-			this.selectDiff_(index, "diff", false),
-		);
-		this.graph_ = graph;
-		handler.listen(this.el_("diff-fit"), "click", () => graph.fit());
-		handler.listen(canvas, "wheel", (/** !events.BrowserEvent */ event) => {
-			event.preventDefault();
-			graph.wheel(/** @type {!WheelEvent} */ (event.getBrowserEvent()));
-		});
-		handler.listen(canvas, "pointerdown", (/** !events.BrowserEvent */ event) =>
-			graph.start(/** @type {!PointerEvent} */ (event.getBrowserEvent())),
-		);
-		handler.listen(canvas, "pointermove", (/** !events.BrowserEvent */ event) =>
-			graph.move(/** @type {!PointerEvent} */ (event.getBrowserEvent())),
-		);
-		handler.listen(
-			canvas,
-			["pointerup", "lostpointercapture"],
-			(/** !events.BrowserEvent */ event) =>
-				graph.end(/** @type {!PointerEvent} */ (event.getBrowserEvent())),
-		);
-		handler.listen(canvas, "keydown", (/** !events.BrowserEvent */ event) => {
-			if (graph.key(event.key)) event.preventDefault();
-		});
-		this.resize_ = new ResizeObserver(() => graph.draw());
-		this.resize_.observe(canvas);
-		handler.listen(this.el_("include-a"), "change", () => this.renderDiff_());
-		handler.listen(this.el_("include-b"), "change", () => this.renderDiff_());
 		handler.listen(this.el_("diff-prev"), "click", () =>
 			this.renderChanges_(this.diffPage_ - 1),
 		);
@@ -979,7 +868,6 @@ class ExecutionLog extends Component {
 				this.selectDiff_(
 					Number(button.getAttribute("data-entry")),
 					button.getAttribute("data-mode") || "diff",
-					true,
 				);
 			},
 		);
@@ -1053,16 +941,153 @@ class ExecutionLog extends Component {
 		this.switchTab_(this.tab_);
 	}
 
+	/** @private */
+	bindEntries_() {
+		const handler = this.getHandler();
+		handler.listen(this.el_("search"), "input", () => this.filter_());
+		handler.listen(this.el_("outcome"), "change", () => this.filter_());
+		handler.listen(
+			this.el_("mnemonics"),
+			"change",
+			(/** !events.BrowserEvent */ event) => {
+				const checkbox = /** @type {!HTMLInputElement} */ (event.target);
+				const suppressed = this.slots_[this.tab_].suppressed;
+				if (checkbox.checked) suppressed.delete(checkbox.value);
+				else suppressed.add(checkbox.value);
+				this.filter_();
+			},
+		);
+		handler.listen(this.el_("prev"), "click", () => this.changePage_(-1));
+		handler.listen(this.el_("next"), "click", () => this.changePage_(1));
+		handler.listen(
+			this.el_("rows"),
+			"click",
+			(/** !events.BrowserEvent */ event) => {
+				const target = /** @type {!Element} */ (event.target);
+				const button = target.closest("button[data-entry]");
+				if (!button) return;
+				this.select_(this.filtered_[Number(button.getAttribute("data-entry"))]);
+				for (const row of this.el_("rows").querySelectorAll(
+					"button[data-entry]",
+				)) {
+					row.setAttribute("aria-pressed", String(row === button));
+				}
+				this.el_("detail-heading").focus();
+			},
+		);
+	}
+
+	/** @param {!File} file */
+	loadAttachment(file) {
+		void this.load_(0, file);
+	}
+
+	/**
+	 * @param {?number} at Build clock time in milliseconds.
+	 * @param {!InvocationProgress} progress
+	 */
+	seek(at, progress) {
+		this.replayAt_ = at;
+		const origin = invocationStart(progress);
+		const log = this.slots_[0].log;
+		const changed = this.observeBEP_(progress, origin);
+		if (!log) {
+			this.replayOrigin_ = origin;
+			return;
+		}
+		if (this.replayOrigin_ !== origin || changed)
+			this.indexReplay_(log, origin);
+		const times = this.completions_;
+		let low = 0;
+		let high = times.length;
+		while (at !== null && low < high) {
+			const middle = (low + high) >>> 1;
+			if (times[middle] <= at) low = middle + 1;
+			else high = middle;
+		}
+		const count = at === null ? log.actions.length : low;
+		if (count === this.replayCount_) return;
+		this.replayCount_ = count;
+		this.filter_(true);
+	}
+
+	/**
+	 * @private
+	 * @param {!InvocationProgress} progress
+	 * @param {?number} origin
+	 * @return {boolean}
+	 */
+	observeBEP_(progress, origin) {
+		if (origin === null) return false;
+		let changed = false;
+		for (; this.bepCursor_ < progress.history.length; this.bepCursor_++) {
+			const mark = progress.history[this.bepCursor_];
+			const event = mark.event;
+			const action = event?.getAction();
+			if (!action) continue;
+			const primary = action.getPrimaryOutput();
+			const output =
+				event?.getId()?.getActionCompleted()?.getPrimaryOutput() ||
+				(primary
+					? [...primary.getPathPrefixList(), primary.getName()].join("/")
+					: "");
+			const end = timestampMillis(action.getEndTime());
+			const at =
+				end !== null && end >= origin
+					? end
+					: invocationReceipt(progress, mark.receivedAt);
+			if (!output || at === null) continue;
+			this.bepCompletions_.set(invocationOutputPath(output), at);
+			changed = true;
+		}
+		return changed;
+	}
+
+	/**
+	 * @private
+	 * @param {!ExecutionData} log
+	 * @param {?number} origin
+	 */
+	indexReplay_(log, origin) {
+		this.replayOrigin_ = origin;
+		this.replayCount_ = -1;
+		this.completions_ = [];
+		this.completionByAction_.clear();
+		this.replayFilterDirty_ = true;
+		for (const action of log.actions) {
+			// Cached results can carry the original execution timestamp. Use
+			// only this invocation's BEP to place those entries in replay.
+			const start =
+				action.outcome === "cache"
+					? null
+					: timestampMillis(action.spawn?.getMetrics()?.getStartTime() || null);
+			let end =
+				start !== null &&
+				origin !== null &&
+				start >= origin &&
+				action.duration !== null
+					? start + action.duration
+					: 0;
+			if (!end) {
+				for (const output of action.outputPaths)
+					end = Math.max(
+						end,
+						this.bepCompletions_.get(invocationOutputPath(output)) ?? 0,
+					);
+			}
+			if (!end) continue;
+			this.completions_.push(end);
+			this.completionByAction_.set(action, end);
+		}
+		this.completions_.sort((a, b) => a - b);
+	}
+
 	/** @override */
 	exitDocument() {
 		for (const slot of this.slots_) {
 			slot.upload++;
 			if (!slot.failed) slot.message = "";
 		}
-		this.graph_?.dispose();
-		this.graph_ = null;
-		this.resize_?.disconnect();
-		this.resize_ = null;
 		this.waterfall_?.dispose();
 		this.waterfall_ = null;
 		this.metricsResize_?.disconnect();
@@ -1077,7 +1102,9 @@ class ExecutionLog extends Component {
 	 */
 	el_(id) {
 		return /** @type {!HTMLElement} */ (
-			this.getElementStrict().querySelector("#execution-log-" + id)
+			this.getElementStrict().querySelector(
+				"#" + CSS.escape(this.prefix_ + "-" + id),
+			)
 		);
 	}
 
@@ -1125,7 +1152,7 @@ class ExecutionLog extends Component {
 	renderSlot_() {
 		const slot = this.slots_[this.tab_];
 		const log = slot.log;
-		this.el_("drop").hidden = !!log;
+		if (!this.embedded_) this.el_("drop").hidden = !!log;
 		this.el_("results").hidden = !log;
 		this.renderSlotStatus_();
 		const metadata = this.el_("invocation");
@@ -1201,15 +1228,12 @@ class ExecutionLog extends Component {
 		try {
 			const log = await parseLog(file, current);
 			if (!log || !current()) return;
-			const name = TAB_NAMES[index];
-			const include = /** @type {!HTMLInputElement} */ (
-				this.el_("include-" + name)
-			);
-			if (!slot.log) include.checked = true;
-			include.disabled = false;
-			this.el_("tab-" + name).title = file.name;
-			this.el_("load-" + name).textContent = "Replace " + name.toUpperCase();
-			include.title = file.name;
+			if (this.embedded_) this.indexReplay_(log, this.replayOrigin_);
+			else {
+				const name = TAB_NAMES[index];
+				this.el_("tab-" + name).title = file.name;
+				this.el_("load-" + name).textContent = "Replace " + name.toUpperCase();
+			}
 			slot.log = log;
 			slot.name = file.name;
 			slot.timeline = null;
@@ -1234,8 +1258,8 @@ class ExecutionLog extends Component {
 		}
 	}
 
-	/** @private */
-	filter_() {
+	/** @private @param {boolean=} preserveSelection */
+	filter_(preserveSelection = false) {
 		const slot = this.slots_[this.tab_];
 		const log = slot.log;
 		if (!log) return;
@@ -1244,14 +1268,53 @@ class ExecutionLog extends Component {
 			this.el_("outcome")
 		).value;
 		const query = slot.query.trim().toLowerCase();
-		this.filtered_ = log.actions.filter(
-			(action) =>
-				!slot.suppressed.has(action.mnemonic) &&
-				(!slot.outcome || action.outcome === slot.outcome) &&
-				(!query || action.search.includes(query)),
-		);
-		this.page_ = 0;
-		this.select_(null);
+		/** @param {!LogAction} action */
+		const matches = (action) =>
+			!slot.suppressed.has(action.mnemonic) &&
+			(!slot.outcome || action.outcome === slot.outcome) &&
+			(!query || action.search.includes(query));
+		if (this.replayAt_ === null) {
+			this.filtered_ = log.actions.filter(matches);
+			this.filteredCount_ = this.filtered_.length;
+			this.replayFilterDirty_ = true;
+		} else {
+			/** @type {!Map<!LogAction, number>} */ const times =
+				this.completionByAction_;
+			if (this.replayFilterDirty_ || !preserveSelection) {
+				const filtered = log.actions.filter(matches);
+				this.replayFiltered_ = [];
+				for (let index = 0; index < filtered.length; index++) {
+					const action = filtered[index];
+					if (times.has(action)) this.replayFiltered_.push(action);
+				}
+				this.replayFiltered_.sort((a, b) => times.get(a) - times.get(b));
+				this.replayFilterDirty_ = false;
+			}
+			this.filtered_ = this.replayFiltered_;
+			let start = 0;
+			let end = this.filtered_.length;
+			while (start < end) {
+				const middle = (start + end) >>> 1;
+				if (times.get(this.filtered_[middle]) <= this.replayAt_)
+					start = middle + 1;
+				else end = middle;
+			}
+			this.filteredCount_ = start;
+		}
+		this.page_ = preserveSelection
+			? Math.min(
+					this.page_,
+					Math.max(0, Math.ceil(this.filteredCount_ / PAGE_SIZE) - 1),
+				)
+			: 0;
+		if (
+			!preserveSelection ||
+			!this.selected_ ||
+			(this.replayAt_ !== null &&
+				(this.completionByAction_.get(this.selected_) ?? Infinity) >
+					this.replayAt_)
+		)
+			this.select_(null);
 		this.renderRows_();
 	}
 
@@ -1269,7 +1332,7 @@ class ExecutionLog extends Component {
 	renderRows_() {
 		const rows = this.el_("rows");
 		dom.removeChildren(rows);
-		const total = this.filtered_.length;
+		const total = this.filteredCount_;
 		const start = this.page_ * PAGE_SIZE;
 		const end = Math.min(start + PAGE_SIZE, total);
 		for (let i = start; i < end; i++) {
@@ -1286,7 +1349,7 @@ class ExecutionLog extends Component {
 					"type": "button",
 					"class": "btn-link execution-log-action",
 					"data-entry": String(i),
-					"aria-pressed": "false",
+					"aria-pressed": String(action === this.selected_),
 				},
 				swatch,
 				action.mnemonic || "Action",
@@ -1326,7 +1389,9 @@ class ExecutionLog extends Component {
 		const empty = this.el_("empty");
 		empty.hidden = !!total;
 		empty.textContent = this.slots_[this.tab_].log?.actions.length
-			? "No entries match these filters."
+			? this.replayAt_ === null
+				? "No entries match these filters."
+				: "No matching completions at this point. Entries without timing are available at Latest."
 			: "This log contains no recorded actions.";
 		this.el_("pagination").hidden = total <= PAGE_SIZE;
 		this.el_("page").textContent =
@@ -1424,117 +1489,25 @@ class ExecutionLog extends Component {
 
 	/** @private */
 	renderDiff_() {
-		const a = /** @type {!HTMLInputElement} */ (this.el_("include-a")).checked
-			? this.slots_[0].log
-			: null;
-		const b = /** @type {!HTMLInputElement} */ (this.el_("include-b")).checked
-			? this.slots_[1].log
-			: null;
-		if (a && b) {
-			this.comparison_ ||= compareLogs(a, b);
-			this.pairs_ = this.comparison_;
-		} else if (a) {
-			this.pairs_ = a.actions.map((action) => ({
-				a: action,
-				b: null,
-				changed: false,
-			}));
-		} else if (b) {
-			this.pairs_ = b.actions.map((action) => ({
-				a: null,
-				b: action,
-				changed: false,
-			}));
-		} else {
-			this.pairs_ = [];
-		}
-		const pairs = this.pairs_;
-		/** @type {!Array<!GraphNode>} */
-		const nodes = pairs.map((pair) => ({
-			label: pair.b?.mnemonic || pair.a?.mnemonic || "Action",
-			unchanged: !!a && !!b && !pair.changed,
-			a: this.graphSide_(pair.a),
-			b: this.graphSide_(pair.b),
-			inputs: new Set(),
-			x: 0,
-			y: 0,
-			radius: 0,
-		}));
-		if (a) this.connectGraph_(a, nodes, true);
-		if (b) this.connectGraph_(b, nodes, false);
-		const visible = !!nodes.length;
-		this.el_("diff-canvas").hidden = !visible;
-		this.el_("diff-fit").hidden = !visible;
-		this.el_("diff-help").hidden = !visible;
-		this.el_("diff-key").hidden = !visible || !a || !b;
-		this.el_("diff-detail").hidden = true;
-		this.graph_?.setNodes(nodes);
+		const a = this.slots_[0].log;
+		const b = this.slots_[1].log;
+		if (a && b) this.comparison_ ||= compareLogs(a, b);
+		this.pairs_ = a && b ? this.comparison_ || [] : [];
 		this.changes_ = [];
-		if (a && b)
-			pairs.forEach((pair, index) => {
-				if (pair.changed) this.changes_.push(index);
-			});
+		this.pairs_.forEach((pair, index) => {
+			if (pair.changed) this.changes_.push(index);
+		});
+		this.el_("diff-detail").hidden = true;
 		const status = this.el_("diff-status");
-		if (!a && !b) {
-			status.textContent = this.slots_.some((slot) => slot.log)
-				? "Check an invocation to show its graph."
-				: "Load a compact execution log to see its dependency graph.";
-		} else if (!visible) {
-			status.textContent = "The selected logs contain no recorded actions.";
-		} else {
-			status.textContent =
-				nodes.length.toLocaleString() +
-				(nodes.length === 1 ? " node" : " nodes");
-			if (a && b) {
-				status.textContent +=
-					" · " + this.changes_.length.toLocaleString() + " changed";
-			} else {
-				status.textContent +=
-					" · " + (a ? this.slots_[0].name : this.slots_[1].name);
-			}
-		}
+		const count = this.changes_.length;
+		status.textContent =
+			a && b
+				? count
+					? count.toLocaleString() +
+						(count === 1 ? " changed entry" : " changed entries")
+					: "No changed entries."
+				: "Load execution logs for Invocation A and Invocation B to compare entries.";
 		this.renderChanges_(0);
-	}
-
-	/**
-	 * @private
-	 * @param {?LogAction} action
-	 * @return {?GraphSide}
-	 */
-	graphSide_(action) {
-		if (!action) return null;
-		return {
-			color: action.mnemonic ? mnemonicColor(action.mnemonic) : "",
-			cached: !!action.spawn?.getCacheHit(),
-			failed: action.outcome === "failed",
-			duration: action.duration,
-		};
-	}
-
-	/**
-	 * @private
-	 * @param {!ExecutionData} log
-	 * @param {!Array<!GraphNode>} nodes
-	 * @param {boolean} left
-	 */
-	connectGraph_(log, nodes, left) {
-		/** @type {!Map<!LogAction, number>} */
-		const indices = new Map();
-		this.pairs_.forEach((pair, i) => {
-			const action = left ? pair.a : pair.b;
-			if (action) indices.set(action, i);
-		});
-		/** @type {!Array<number|undefined>} */
-		const mapped = log.actions.map((action) => indices.get(action));
-		dependencies(log).forEach((inputs, i) => {
-			const consumer = mapped[i];
-			if (consumer === undefined) return;
-			for (const input of inputs) {
-				const producer = mapped[input];
-				if (producer !== undefined && producer !== consumer)
-					nodes[consumer].inputs.add(producer);
-			}
-		});
 	}
 
 	/**
@@ -1623,11 +1596,9 @@ class ExecutionLog extends Component {
 	 * @private
 	 * @param {number} index
 	 * @param {string} mode
-	 * @param {boolean} focus
 	 */
-	selectDiff_(index, mode, focus) {
+	selectDiff_(index, mode) {
 		const pair = this.pairs_[index];
-		this.graph_?.highlight(index);
 		if (!pair) return;
 		const body = this.el_("diff-body");
 		const heading = this.el_("diff-heading");
@@ -1635,18 +1606,12 @@ class ExecutionLog extends Component {
 		this.el_("diff-detail").hidden = false;
 		const a = this.slots_[0].log;
 		const b = this.slots_[1].log;
-		if (
-			mode === "a" ||
-			(mode === "diff" && pair.a && !pair.b && !pair.changed)
-		) {
+		if (mode === "a") {
 			if (a && pair.a) {
 				heading.textContent = (pair.a.mnemonic || "Action") + " · Invocation A";
 				this.renderSpawn_(body, pair.a, a);
 			}
-		} else if (
-			mode === "b" ||
-			(mode === "diff" && pair.b && !pair.a && !pair.changed)
-		) {
+		} else if (mode === "b") {
 			if (b && pair.b) {
 				heading.textContent = (pair.b.mnemonic || "Action") + " · Invocation B";
 				this.renderSpawn_(body, pair.b, b);
@@ -1660,7 +1625,7 @@ class ExecutionLog extends Component {
 				pair.b && b ? spawnFields(pair.b, b) : new Map(),
 			);
 		}
-		if (focus) heading.focus();
+		heading.focus();
 	}
 
 	/**
@@ -1733,6 +1698,7 @@ class ExecutionLog extends Component {
 	 * @param {?LogAction} action
 	 */
 	select_(action) {
+		this.selected_ = action;
 		const body = this.el_("detail-body");
 		dom.removeChildren(body);
 		this.el_("detail").hidden = !action;

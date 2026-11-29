@@ -91,6 +91,7 @@ import {
   counterLabel,
   docsListBox,
   documentationSourceOcticon,
+  logo,
   maintainerBreadcrumb,
   maintainerModuleVersionTable,
   maintainerProfile,
@@ -112,6 +113,7 @@ import {
   sectionDivider,
   sectionHeader
 } from 'app/bcr/registry.soy';
+import {toolsSidebar} from 'app/bcr/tools.soy';
 import {
   fileInfoUrl,
   githubAvatarUrl,
@@ -135,26 +137,6 @@ import {
 <div class="{css('app-main')}"></div>
 {/template}
 
-
-{template logo}
-<div class="{css('app-logo')}">
-  <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" x="0px" y="0px" viewBox="0 0 86.5 86.5" style="enable-background:new 0 0 317.8 86.5; transform: rotate(0deg)" xml:space="preserve" preserveAspectRatio="xMidYMid meet" focusable="false">
-    <g>
-      <rect class="anim" x="39" y="2.8" transform="matrix(-0.7071 -0.7071 0.7071 -0.7071 69.033 94.234)" style="fill:none;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" width="30" height="60"></rect>
-      <rect class="anim" x="17.8" y="2.8" transform="matrix(-0.7071 0.7071 -0.7071 -0.7071 79.234 32.8198)" style="fill:none;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" width="30" height="60"></rect>
-      <rect class="anim" x="39" y="23.6" transform="matrix(-0.7071 -0.7071 0.7071 -0.7071 54.3112 129.7757)" style="fill:none;opacity:0.2;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" width="30" height="60"></rect>
-      <rect class="anim" x="17.8" y="23.6" transform="matrix(-0.7071 0.7071 -0.7071 -0.7071 93.9558 68.3614)" style="fill:none;opacity:0.2;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" width="30" height="60"></rect>
-      <polygon class="anim" style="fill:none;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" points="1,22.2 1,43 22.2,64.2 22.2,43.4 "></polygon>
-      <polygon class="anim" style="fill:none;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" points="43.4,64.6 43.4,85.5 22.2,64.2 22.2,43.4 "></polygon>
-      <polygon class="anim" style="fill:none;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" points="85.9,22.2 85.9,43 64.6,64.2 64.6,43.4 "></polygon>
-      <polygon class="anim" style="fill:none;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" points="43.4,64.6 64.6,43.4 64.6,64.2 43.4,85.5 "></polygon>
-      <line style="opacity:0.2;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" x1="22.2" y1="1" x2="22.2" y2="21.8"></line>
-      <line style="opacity:0.2;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" x1="64.6" y1="1" x2="64.6" y2="21.8"></line>
-      <line style="opacity:0.2;stroke:#31bc4e;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:10;" x1="43.4" y1="22.1" x2="43.4" y2="43.1"></line>
-    </g>
-  </svg>
-</div>
-{/template}
 
 {template kbd}
   {@param key: string}
@@ -328,6 +310,7 @@ import {
   {@param totalBazelVersions: int}
   {@param topPrimaryLanguages: list<[name: string, sanitizedName: string, count: int, percentage: number]>}
   {@param uiCommitSha: string}
+  {@param? showTools: bool}
 <div class="px-2">
   <h2 class="h2 d-flex flex-items-center mb-2">
     <span>Bazel Central Registry</span>
@@ -379,7 +362,7 @@ import {
       <span>Bazel on GitHub</span>
     </a>
     <a class="Link--muted d-flex flex-items-center mb-2"
-       href="https://preview.bazel.build"
+       href="https://bazel.build/"
        target="_blank" rel="noopener noreferrer">
       <span class="mr-2">{octiconBook16()}</span>
       <span>Bazel Documentation</span>
@@ -397,22 +380,10 @@ import {
       <span>Bazel Module Documentation</span>
     </a>
     <a class="Link--muted d-flex flex-items-center mb-2"
-       href="https://github.com/bazelbuild/bazel-central-registry"
-       target="_blank" rel="noopener noreferrer">
-      <span class="mr-2">{octiconMarkGithub16()}</span>
-      <span>Bazel Central Registry on GitHub</span>
-    </a>
-    <a class="Link--muted d-flex flex-items-center mb-2"
        href="{$registry.getRepositoryUrl()}/commit/{$registry.getCommitSha()}"
        target="_blank" rel="noopener noreferrer">
       <span class="mr-2">{octiconGitCommit16()}</span>
       <span>BCR Version <span class="branch-name">{$registry.getCommitSha().substring(0, 8)}</span></span>
-    </a>
-    <a class="Link--muted d-flex flex-items-center mb-2"
-       href="https://github.com/bazel-contrib/bcr-frontend-site"
-       target="_blank" rel="noopener noreferrer">
-      <span class="mr-2">{octiconMarkGithub16()}</span>
-      <span>BCR Frontend Site on GitHub</span>
     </a>
     <a class="Link--muted d-flex flex-items-center mb-2"
        href="https://github.com/bazel-contrib/bcr-frontend/commit/{$uiCommitSha}"
@@ -422,6 +393,8 @@ import {
         BCR Frontend Version <span class="branch-name">{$uiCommitSha.substring(0, 8)}</span></span>
     </a>
   </div>
+
+  {if $showTools}{toolsSidebar(illustrated: true)}{/if}
 
   {sectionDivider()}
 
@@ -534,6 +507,7 @@ import {
         {param topPrimaryLanguages: $topPrimaryLanguages /}
         {param totalBazelVersions: $totalBazelVersions /}
         {param uiCommitSha: $uiCommitSha /}
+        {param showTools: true /}
       {/call}
     </div>
 

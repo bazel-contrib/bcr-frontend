@@ -56,6 +56,8 @@ message Invocation {
   RemoteCacheStats remote_cache = 28;
   // User-supplied analytics grouping from Bazel's igroup build metadata.
   string invocation_group = 29;
+  // Attachment kinds available for this invocation, populated by GetInvocation.
+  repeated string attachment_kinds = 30;
 }
 
 message RemoteCacheStats {
@@ -115,6 +117,10 @@ service InvocationService {
 
 message InvocationGroup {
   string name = 1;
+  // All stored invocations in this group, across all outcomes.
+  optional int64 invocation_count = 2;
+  // Server receipt time of the first event for the newest invocation.
+  google.protobuf.Timestamp latest_invocation_at = 3;
 }
 message ListInvocationGroupsRequest {}
 message ListInvocationGroupsResponse {

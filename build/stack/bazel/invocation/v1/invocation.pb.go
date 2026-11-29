@@ -98,6 +98,7 @@ type Invocation struct {
 	BazelRemoteCacheHits *int64                 `protobuf:"varint,27,opt,name=bazel_remote_cache_hits,json=bazelRemoteCacheHits,proto3,oneof" json:"bazel_remote_cache_hits,omitempty"`
 	RemoteCache          *RemoteCacheStats      `protobuf:"bytes,28,opt,name=remote_cache,json=remoteCache,proto3" json:"remote_cache,omitempty"`
 	InvocationGroup      string                 `protobuf:"bytes,29,opt,name=invocation_group,json=invocationGroup,proto3" json:"invocation_group,omitempty"`
+	AttachmentKinds      []string               `protobuf:"bytes,30,rep,name=attachment_kinds,json=attachmentKinds,proto3" json:"attachment_kinds,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -277,6 +278,13 @@ func (x *Invocation) GetInvocationGroup() string {
 		return x.InvocationGroup
 	}
 	return ""
+}
+
+func (x *Invocation) GetAttachmentKinds() []string {
+	if x != nil {
+		return x.AttachmentKinds
+	}
+	return nil
 }
 
 type RemoteCacheStats struct {
@@ -512,10 +520,12 @@ func (x *SourceControl) GetBranch() string {
 }
 
 type InvocationGroup struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Name               string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	InvocationCount    *int64                 `protobuf:"varint,2,opt,name=invocation_count,json=invocationCount,proto3,oneof" json:"invocation_count,omitempty"`
+	LatestInvocationAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=latest_invocation_at,json=latestInvocationAt,proto3" json:"latest_invocation_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *InvocationGroup) Reset() {
@@ -553,6 +563,20 @@ func (x *InvocationGroup) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+func (x *InvocationGroup) GetInvocationCount() int64 {
+	if x != nil && x.InvocationCount != nil {
+		return *x.InvocationCount
+	}
+	return 0
+}
+
+func (x *InvocationGroup) GetLatestInvocationAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LatestInvocationAt
+	}
+	return nil
 }
 
 type ListInvocationGroupsRequest struct {
@@ -1427,7 +1451,7 @@ var File_build_stack_bazel_invocation_v1_invocation_proto protoreflect.FileDescr
 
 const file_build_stack_bazel_invocation_v1_invocation_proto_rawDesc = "" +
 	"\n" +
-	"0build/stack/bazel/invocation/v1/invocation.proto\x12\x1fbuild.stack.bazel.invocation.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a2google/devtools/build/v1/publish_build_event.proto\"\xc0\t\n" +
+	"0build/stack/bazel/invocation/v1/invocation.proto\x12\x1fbuild.stack.bazel.invocation.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a2google/devtools/build/v1/publish_build_event.proto\"\xeb\t\n" +
 	"\n" +
 	"Invocation\x12#\n" +
 	"\rinvocation_id\x18\x01 \x01(\tR\finvocationId\x12\x19\n" +
@@ -1456,7 +1480,8 @@ const file_build_stack_bazel_invocation_v1_invocation_proto_rawDesc = "" +
 	"\x04role\x18\x17 \x01(\tR\x04role\x12:\n" +
 	"\x17bazel_remote_cache_hits\x18\x1b \x01(\x03H\x00R\x14bazelRemoteCacheHits\x88\x01\x01\x12T\n" +
 	"\fremote_cache\x18\x1c \x01(\v21.build.stack.bazel.invocation.v1.RemoteCacheStatsR\vremoteCache\x12)\n" +
-	"\x10invocation_group\x18\x1d \x01(\tR\x0finvocationGroupB\x1a\n" +
+	"\x10invocation_group\x18\x1d \x01(\tR\x0finvocationGroup\x12)\n" +
+	"\x10attachment_kinds\x18\x1e \x03(\tR\x0fattachmentKindsB\x1a\n" +
 	"\x18_bazel_remote_cache_hitsJ\x04\b\x03\x10\bJ\x04\b\x18\x10\x1bR\x19correlated_invocations_idR\x14parent_invocation_idR\auser_idR\bgroup_idR\n" +
 	"visibilityR\x04tagsR\x0ebuild_metadataR\x02ci\"\x9d\x01\n" +
 	"\x10RemoteCacheStats\x12L\n" +
@@ -1477,9 +1502,12 @@ const file_build_stack_bazel_invocation_v1_invocation_proto_rawDesc = "" +
 	"\x0erepository_url\x18\x01 \x01(\tR\rrepositoryUrl\x12\x1d\n" +
 	"\n" +
 	"commit_sha\x18\x02 \x01(\tR\tcommitSha\x12\x16\n" +
-	"\x06branch\x18\x03 \x01(\tR\x06branchJ\x04\b\x04\x10\x05R\tchange_id\"%\n" +
+	"\x06branch\x18\x03 \x01(\tR\x06branchJ\x04\b\x04\x10\x05R\tchange_id\"\xb8\x01\n" +
 	"\x0fInvocationGroup\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\x1d\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
+	"\x10invocation_count\x18\x02 \x01(\x03H\x00R\x0finvocationCount\x88\x01\x01\x12L\n" +
+	"\x14latest_invocation_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x12latestInvocationAtB\x13\n" +
+	"\x11_invocation_count\"\x1d\n" +
 	"\x1bListInvocationGroupsRequest\"h\n" +
 	"\x1cListInvocationGroupsResponse\x12H\n" +
 	"\x06groups\x18\x01 \x03(\v20.build.stack.bazel.invocation.v1.InvocationGroupR\x06groups\"\x7f\n" +
@@ -1626,31 +1654,32 @@ var file_build_stack_bazel_invocation_v1_invocation_proto_depIdxs = []int32{
 	2,  // 8: build.stack.bazel.invocation.v1.Invocation.remote_cache:type_name -> build.stack.bazel.invocation.v1.RemoteCacheStats
 	3,  // 9: build.stack.bazel.invocation.v1.RemoteCacheStats.metrics:type_name -> build.stack.bazel.invocation.v1.RemoteCacheMetric
 	20, // 10: build.stack.bazel.invocation.v1.RemoteCacheStats.observed_at:type_name -> google.protobuf.Timestamp
-	6,  // 11: build.stack.bazel.invocation.v1.ListInvocationGroupsResponse.groups:type_name -> build.stack.bazel.invocation.v1.InvocationGroup
-	1,  // 12: build.stack.bazel.invocation.v1.ListInvocationsResponse.invocations:type_name -> build.stack.bazel.invocation.v1.Invocation
-	1,  // 13: build.stack.bazel.invocation.v1.ListInvocationsResponse.active_invocation:type_name -> build.stack.bazel.invocation.v1.Invocation
-	20, // 14: build.stack.bazel.invocation.v1.InvocationEvent.received_at:type_name -> google.protobuf.Timestamp
-	21, // 15: build.stack.bazel.invocation.v1.InvocationEvent.ordered_event:type_name -> google.devtools.build.v1.OrderedBuildEvent
-	17, // 16: build.stack.bazel.invocation.v1.InvocationGroupMetrics.cache:type_name -> build.stack.bazel.invocation.v1.GroupCacheMetrics
-	18, // 17: build.stack.bazel.invocation.v1.InvocationGroupMetrics.tests:type_name -> build.stack.bazel.invocation.v1.GroupTestMetrics
-	16, // 18: build.stack.bazel.invocation.v1.InvocationGroupMetrics.builds:type_name -> build.stack.bazel.invocation.v1.GroupBuildSample
-	20, // 19: build.stack.bazel.invocation.v1.GroupBuildSample.started_at:type_name -> google.protobuf.Timestamp
-	19, // 20: build.stack.bazel.invocation.v1.GroupTestMetrics.flaky_targets:type_name -> build.stack.bazel.invocation.v1.GroupFlakyTarget
-	7,  // 21: build.stack.bazel.invocation.v1.InvocationService.ListInvocationGroups:input_type -> build.stack.bazel.invocation.v1.ListInvocationGroupsRequest
-	14, // 22: build.stack.bazel.invocation.v1.InvocationService.GetInvocationGroupMetrics:input_type -> build.stack.bazel.invocation.v1.GetInvocationGroupMetricsRequest
-	9,  // 23: build.stack.bazel.invocation.v1.InvocationService.ListInvocations:input_type -> build.stack.bazel.invocation.v1.ListInvocationsRequest
-	11, // 24: build.stack.bazel.invocation.v1.InvocationService.GetInvocation:input_type -> build.stack.bazel.invocation.v1.GetInvocationRequest
-	12, // 25: build.stack.bazel.invocation.v1.InvocationService.WatchInvocation:input_type -> build.stack.bazel.invocation.v1.WatchInvocationRequest
-	8,  // 26: build.stack.bazel.invocation.v1.InvocationService.ListInvocationGroups:output_type -> build.stack.bazel.invocation.v1.ListInvocationGroupsResponse
-	15, // 27: build.stack.bazel.invocation.v1.InvocationService.GetInvocationGroupMetrics:output_type -> build.stack.bazel.invocation.v1.InvocationGroupMetrics
-	10, // 28: build.stack.bazel.invocation.v1.InvocationService.ListInvocations:output_type -> build.stack.bazel.invocation.v1.ListInvocationsResponse
-	1,  // 29: build.stack.bazel.invocation.v1.InvocationService.GetInvocation:output_type -> build.stack.bazel.invocation.v1.Invocation
-	13, // 30: build.stack.bazel.invocation.v1.InvocationService.WatchInvocation:output_type -> build.stack.bazel.invocation.v1.InvocationEvent
-	26, // [26:31] is the sub-list for method output_type
-	21, // [21:26] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	20, // 11: build.stack.bazel.invocation.v1.InvocationGroup.latest_invocation_at:type_name -> google.protobuf.Timestamp
+	6,  // 12: build.stack.bazel.invocation.v1.ListInvocationGroupsResponse.groups:type_name -> build.stack.bazel.invocation.v1.InvocationGroup
+	1,  // 13: build.stack.bazel.invocation.v1.ListInvocationsResponse.invocations:type_name -> build.stack.bazel.invocation.v1.Invocation
+	1,  // 14: build.stack.bazel.invocation.v1.ListInvocationsResponse.active_invocation:type_name -> build.stack.bazel.invocation.v1.Invocation
+	20, // 15: build.stack.bazel.invocation.v1.InvocationEvent.received_at:type_name -> google.protobuf.Timestamp
+	21, // 16: build.stack.bazel.invocation.v1.InvocationEvent.ordered_event:type_name -> google.devtools.build.v1.OrderedBuildEvent
+	17, // 17: build.stack.bazel.invocation.v1.InvocationGroupMetrics.cache:type_name -> build.stack.bazel.invocation.v1.GroupCacheMetrics
+	18, // 18: build.stack.bazel.invocation.v1.InvocationGroupMetrics.tests:type_name -> build.stack.bazel.invocation.v1.GroupTestMetrics
+	16, // 19: build.stack.bazel.invocation.v1.InvocationGroupMetrics.builds:type_name -> build.stack.bazel.invocation.v1.GroupBuildSample
+	20, // 20: build.stack.bazel.invocation.v1.GroupBuildSample.started_at:type_name -> google.protobuf.Timestamp
+	19, // 21: build.stack.bazel.invocation.v1.GroupTestMetrics.flaky_targets:type_name -> build.stack.bazel.invocation.v1.GroupFlakyTarget
+	7,  // 22: build.stack.bazel.invocation.v1.InvocationService.ListInvocationGroups:input_type -> build.stack.bazel.invocation.v1.ListInvocationGroupsRequest
+	14, // 23: build.stack.bazel.invocation.v1.InvocationService.GetInvocationGroupMetrics:input_type -> build.stack.bazel.invocation.v1.GetInvocationGroupMetricsRequest
+	9,  // 24: build.stack.bazel.invocation.v1.InvocationService.ListInvocations:input_type -> build.stack.bazel.invocation.v1.ListInvocationsRequest
+	11, // 25: build.stack.bazel.invocation.v1.InvocationService.GetInvocation:input_type -> build.stack.bazel.invocation.v1.GetInvocationRequest
+	12, // 26: build.stack.bazel.invocation.v1.InvocationService.WatchInvocation:input_type -> build.stack.bazel.invocation.v1.WatchInvocationRequest
+	8,  // 27: build.stack.bazel.invocation.v1.InvocationService.ListInvocationGroups:output_type -> build.stack.bazel.invocation.v1.ListInvocationGroupsResponse
+	15, // 28: build.stack.bazel.invocation.v1.InvocationService.GetInvocationGroupMetrics:output_type -> build.stack.bazel.invocation.v1.InvocationGroupMetrics
+	10, // 29: build.stack.bazel.invocation.v1.InvocationService.ListInvocations:output_type -> build.stack.bazel.invocation.v1.ListInvocationsResponse
+	1,  // 30: build.stack.bazel.invocation.v1.InvocationService.GetInvocation:output_type -> build.stack.bazel.invocation.v1.Invocation
+	13, // 31: build.stack.bazel.invocation.v1.InvocationService.WatchInvocation:output_type -> build.stack.bazel.invocation.v1.InvocationEvent
+	27, // [27:32] is the sub-list for method output_type
+	22, // [22:27] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_build_stack_bazel_invocation_v1_invocation_proto_init() }
@@ -1660,6 +1689,7 @@ func file_build_stack_bazel_invocation_v1_invocation_proto_init() {
 	}
 	file_build_stack_bazel_invocation_v1_invocation_proto_msgTypes[0].OneofWrappers = []any{}
 	file_build_stack_bazel_invocation_v1_invocation_proto_msgTypes[3].OneofWrappers = []any{}
+	file_build_stack_bazel_invocation_v1_invocation_proto_msgTypes[5].OneofWrappers = []any{}
 	file_build_stack_bazel_invocation_v1_invocation_proto_msgTypes[14].OneofWrappers = []any{}
 	file_build_stack_bazel_invocation_v1_invocation_proto_msgTypes[15].OneofWrappers = []any{}
 	file_build_stack_bazel_invocation_v1_invocation_proto_msgTypes[16].OneofWrappers = []any{}

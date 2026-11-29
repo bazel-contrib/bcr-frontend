@@ -212,8 +212,6 @@ function renderTerminalText(value, style = defaultTerminalStyle()) {
 /** @typedef {{start: number, end: number, number: number}} */
 let TerminalMatch;
 
-const TERMINAL_SEARCH_HIGHLIGHT = "bes-terminal-match";
-
 /** @return {?Map<string, !Highlight>} */
 function terminalHighlights() {
 	// HighlightRegistry is map-like, but the Closure externs omit its set/delete methods.
@@ -222,9 +220,14 @@ function terminalHighlights() {
 }
 
 class InvocationTerminal {
-	/** @param {!HTMLElement} root */
-	constructor(root) {
+	/**
+	 * @param {!HTMLElement} root
+	 * @param {string=} highlightName
+	 */
+	constructor(root, highlightName) {
 		this.root = root;
+		/** @private @const {string} */
+		this.highlightName_ = highlightName || "bes-terminal-match";
 		this.tail_ = document.createElement("span");
 		/** @private @type {number} */
 		this.cursor_ = 0;
@@ -238,30 +241,43 @@ class InvocationTerminal {
 	}
 
 	reset() {
-		this.clearHighlight();
 		this.query_ = "";
+		this.resetOutput_("No build output received.");
+	}
+
+	/** @private @param {string} emptyText */
+	resetOutput_(emptyText) {
+		this.clearHighlight();
 		this.matchOffset_ = -1;
 		this.cursor_ = 0;
 		this.partial_ = "";
 		this.style_ = defaultTerminalStyle();
 		this.root.scrollTop = 0;
 		dom.removeChildren(this.root);
-		this.tail_.textContent = "No build output received.";
+		this.tail_.textContent = emptyText;
 		this.root.appendChild(this.tail_);
 	}
 
 	/**
 	 * @param {!Array<string>} chunks
+	 * @param {number=} end
+	 * @param {string=} emptyText
 	 * @return {boolean} Whether the terminal content changed.
 	 */
-	update(chunks) {
-		if (this.cursor_ === chunks.length) return false;
+	update(chunks, end = chunks.length, emptyText = "No build output received.") {
+		const rewound = end < this.cursor_;
+		if (rewound) this.resetOutput_(emptyText);
+		if (end === this.cursor_) {
+			if (!end && this.tail_.textContent !== emptyText)
+				this.tail_.textContent = emptyText;
+			return rewound;
+		}
 		const follow =
 			this.cursor_ === 0 ||
 			this.root.scrollHeight - this.root.scrollTop - this.root.clientHeight <=
 				8;
 		let pending = this.partial_;
-		while (this.cursor_ < chunks.length) {
+		while (this.cursor_ < end) {
 			pending += chunks[this.cursor_++];
 			if (pending.length >= TERMINAL_LIMIT)
 				pending = this.appendLines_(pending);
@@ -281,7 +297,7 @@ class InvocationTerminal {
 	}
 
 	clearHighlight() {
-		terminalHighlights()?.delete(TERMINAL_SEARCH_HIGHLIGHT);
+		terminalHighlights()?.delete(this.highlightName_);
 	}
 
 	/**
@@ -351,10 +367,7 @@ class InvocationTerminal {
 		}
 		// A document selection can steal focus from the search input as the user types.
 		if (typeof Highlight === "function")
-			terminalHighlights()?.set(
-				TERMINAL_SEARCH_HIGHLIGHT,
-				new Highlight(range),
-			);
+			terminalHighlights()?.set(this.highlightName_, new Highlight(range));
 		if (reveal) {
 			const match = range.getBoundingClientRect();
 			const viewport = this.root.getBoundingClientRect();

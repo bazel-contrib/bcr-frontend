@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package stack.bazel.frontend.v1;
+
+option go_package = "github.com/bazel-contrib/bcr-frontend/build/stack/bazel/frontend/v1;frontendpb";
+
+// Modeled on Bazel's command_server.proto. Agents still launch Bazelisk with
+// startup options and connect outbound to the broker.
+service BazelFrontendService {
+  // Registration, liveness, assignment, and cancellation delivery.
+  rpc Exchange(ExchangeRequest) returns (ExchangeResponse);
+  // Agents report bounded output frames independently of registration.
+  rpc ReportRun(ReportRunRequest) returns (ReportRunResponse);
+  // Starts a command and streams its output to an authenticated controller.
+  // Terminal commands are cancelled when their caller disconnects.
+  rpc Run(RunRequest) returns (stream RunResponse);
+  rpc ListFrontends(ListFrontendsRequest) returns (ListFrontendsResponse);
+  rpc GetFrontend(GetFrontendRequest) returns (Frontend);
+  rpc StartCommand(StartCommandRequest) returns (Operation);
+  rpc CancelCommand(CancelCommandRequest) returns (Operation);
+}
+
+message Command {
+  repeated string startup_args = 1;
+  string command = 2;
+  repeated string args = 3;
+  bool invoke = 4;
+  // Preserve command-line defaults instead of adding browser viewer options.
+  bool terminal = 5;
+}
+
+enum OperationState {
+  OPERATION_STATE_UNSPECIFIED = 0;
+  OPERATION_STATE_QUEUED = 1;
+  OPERATION_STATE_RUNNING = 2;
+  OPERATION_STATE_CANCELLING = 3;
+  OPERATION_STATE_SUCCEEDED = 4;
+  OPERATION_STATE_FAILED = 5;
+  OPERATION_STATE_CANCELLED = 6;
+  OPERATION_STATE_INTERRUPTED = 7;
+}
+
+message Operation {
+  string id = 1;
+  Command command = 2;
+  OperationState state = 3;
+  int64 queued_at_ms = 4;
+  int64 started_at_ms = 5;
+  int64 finished_at_ms = 6;
+  optional int32 exit_code = 7;
+  string output_tail = 8;
+  string invocation_id = 9;
+  // Legacy completion payload from pre-streaming agents.
+  bytes query_result = 10 [deprecated = true];
+  bool query_result_available = 11;
+  string query_result_error = 12;
+  OutputFormat stdout_format = 13;
+  bool module_graph_available = 14;
+}
+
+enum OutputFormat {
+  OUTPUT_FORMAT_UNSPECIFIED = 0;
+  OUTPUT_FORMAT_RAW = 1;
+  OUTPUT_FORMAT_QUERY_PROTO = 2;
+  OUTPUT_FORMAT_MODULE_GRAPH_JSON = 3;
+}
+
+message RunRequest {
+  string frontend_id = 1;
+  Command command = 2;
+}
+
+message RunResponse {
+  string command_id = 1;
+  string invocation_id = 2;
+  bytes standard_output = 3;
+  bytes standard_error = 4;
+  bool finished = 5;
+  optional int32 exit_code = 6;
+  OperationState state = 7;
+  OutputFormat stdout_format = 8;
+}
+
+message ReportRunRequest {
+  bytes identity_key = 1;
+  string session_id = 2;
+  RunResponse response = 3;
+  // The byte offset in the channel carried by this frame. Acknowledged frames
+  // may be replayed after a connection failure.
+  uint64 offset = 4;
+}
+
+message ReportRunResponse {}
+
+message Resources {
+  uint32 logical_cpus = 1;
+  uint64 memory_total_bytes = 2;
+  uint64 memory_available_bytes = 3;
+  uint64 disk_total_bytes = 4;
+  uint64 disk_available_bytes = 5;
+  optional uint32 cpu_idle_percent = 6;
+}
+
+message Frontend {
+  string id = 1;
+  string hostname = 2;
+  string workspace = 3;
+  string platform = 4;
+  map<string, string> bazel_info = 5;
+  Resources resources = 6;
+  bool online = 7;
+  int64 last_seen_ms = 8;
+  repeated Operation operations = 9;
+  string info_error = 10;
+}
+
+message ExchangeRequest {
+  bytes identity_key = 1;
+  string session_id = 2;
+  Frontend frontend = 3;
+  // The operation still running locally, if any.
+  string active_operation_id = 4;
+  // Repeated until the server acknowledges receipt with a successful response.
+  Operation completed = 5 [deprecated = true];
+  string active_invocation_id = 6;
+  string active_output_tail = 7 [deprecated = true];
+}
+
+message ExchangeResponse {
+  Operation operation = 1;
+  string cancel_operation_id = 2;
+}
+
+message ListFrontendsRequest {}
+message ListFrontendsResponse { repeated Frontend frontends = 1; }
+message GetFrontendRequest { string frontend_id = 1; }
+message StartCommandRequest {
+  string frontend_id = 1;
+  Command command = 2;
+}
+message CancelCommandRequest {
+  string frontend_id = 1;
+  string operation_id = 2;
+}

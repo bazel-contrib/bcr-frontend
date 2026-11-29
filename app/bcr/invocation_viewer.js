@@ -4,6 +4,7 @@ goog.module("bcrfrontend.invocationViewer");
 const BuildEvent = goog.require("proto.build_event_stream.BuildEvent");
 const BuildMetrics = goog.require("proto.build_event_stream.BuildMetrics");
 const BuildToolLogs = goog.require("proto.build_event_stream.BuildToolLogs");
+const TestResult = goog.requireType("proto.build_event_stream.TestResult");
 const EventHandler = goog.requireType("goog.events.EventHandler");
 const base64 = goog.require("goog.crypt.base64");
 const dom = goog.require("goog.dom");
@@ -22,7 +23,13 @@ const {
 	payloadCaseName,
 	testStatusName,
 } = goog.require("bcrfrontend.invocationEvents");
+const CommandProfile = goog.require("bcrfrontend.CommandProfile");
+const ExecutionLog = goog.require("bcrfrontend.ExecutionLog");
 const { Component } = goog.require("stack.ui");
+const InvocationActionMap = goog.require("bcrfrontend.InvocationActionMap");
+const { InvocationReplay, invocationStart, logChunkCountAt } = goog.require(
+	"bcrfrontend.invocationReplay",
+);
 const {
 	FrontierActionReaders,
 	InvocationFrontier,
@@ -73,7 +80,9 @@ const CSS_SUMMARY = goog.getCssName("summary");
  * @param {function(number):void} select
  */
 function bindViewerTabs(handler, tabs, select) {
-	const buttons = tabs.querySelectorAll("button");
+	const buttons = /** @type {!Array<!HTMLButtonElement>} */ (
+		Array.from(tabs.querySelectorAll("button"))
+	);
 	for (let i = 0; i < buttons.length; i++) {
 		const button = buttons[i];
 		const index = Number(i);
@@ -82,27 +91,29 @@ function bindViewerTabs(handler, tabs, select) {
 			button,
 			events.EventType.KEYDOWN,
 			(/** !events.BrowserEvent */ e) => {
-				const key = e.key;
+				const visible = buttons.filter((tab) => !tab.hidden);
+				const current = visible.indexOf(button);
 				let next;
-				switch (key) {
+				switch (e.key) {
 					case "ArrowLeft":
-						next = (index + buttons.length - 1) % buttons.length;
+						next = (current + visible.length - 1) % visible.length;
 						break;
 					case "ArrowRight":
-						next = (index + 1) % buttons.length;
+						next = (current + 1) % visible.length;
 						break;
 					case "Home":
 						next = 0;
 						break;
 					case "End":
-						next = buttons.length - 1;
+						next = visible.length - 1;
 						break;
 					default:
 						return;
 				}
 				e.preventDefault();
-				select(next);
-				buttons[next].focus();
+				const target = visible[next];
+				select(buttons.indexOf(target));
+				target.focus();
 			},
 		);
 	}
@@ -124,10 +135,20 @@ function showViewerTab(tablist, content, index) {
 	}
 }
 
+const PROFILE_TAB = 5;
+const EXEC_LOG_TAB = 6;
+const PROFILE_FILE = "command.profile.gz";
+const EXEC_LOG_FILE = "execution.zst";
+
 class BuildEventViewerComponent extends Component {
-	/** @param {?dom.DomHelper=} opt_domHelper */
-	constructor(opt_domHelper) {
+	/**
+	 * @param {?dom.DomHelper=} opt_domHelper
+	 * @param {boolean=} upload
+	 */
+	constructor(opt_domHelper, upload = false) {
 		super(opt_domHelper);
+		/** @private @const */
+		this.upload_ = upload;
 		/** @private @type {!InvocationProgress} */
 		this.progress_ = new InvocationProgress();
 		/** @private @type {?InvocationFrontier} */
@@ -146,6 +167,26 @@ class BuildEventViewerComponent extends Component {
 		this.terminal_ = null;
 		/** @private @type {number} */
 		this.activeTab_ = 0;
+		/** @private @type {?CommandProfile} */ this.profileView_ = null;
+		/** @private @type {?ExecutionLog} */ this.execLogView_ = null;
+		/** @private @type {!Map<string, !Promise<?Blob>>} */ this.attachmentRequests_ =
+			new Map();
+		/** @private @type {!Set<string>} */ this.attachmentPending_ = new Set();
+		/** @private */ this.completeSince_ = 0;
+
+		/** @private @type {?InvocationActionMap} */ this.actionMap_ = null;
+		/** @private @type {?InvocationReplay} */ this.replay_ = null;
+		/** @private @type {?ResizeObserver} */ this.replayObserver_ = null;
+		/** @private */ this.mapView_ = "";
+		/** @private */ this.mapAttempts_ = 0;
+		/** @private @type {?ResizeObserver} */ this.mapObserver_ = null;
+		/** @private */ this.mapTimer_ = 0;
+		/** @private */ this.mapPending_ = false;
+		/** @private */ this.mapCapture_ = false;
+		/** @private */ this.mapProbed_ = false;
+		/** @private */ this.mapState_ = "";
+		/** @private */ this.mapError_ = "";
+
 		/** @private @type {string} */
 		this.testsRenderKey_ = "";
 		/** @private @type {?BuildMetrics} */
@@ -156,8 +197,6 @@ class BuildEventViewerComponent extends Component {
 		this.renderedPathLogs_ = null;
 		/** @private @type {?number} */
 		this.renderedPathTime_ = null;
-		/** @private @type {number} */
-		this.clockTimer_ = 0;
 		/** @private @type {?ResizeObserver} */
 		this.commandObserver_ = null;
 		/** @private @type {?HTMLElement} */
@@ -193,7 +232,9 @@ class BuildEventViewerComponent extends Component {
 
 	/** @override */
 	createDom() {
-		this.setElementInternal(soy.renderAsElement(invocationViewer));
+		this.setElementInternal(
+			soy.renderAsElement(invocationViewer, { idPrefix: this.getId() }),
+		);
 	}
 
 	/** @override */
@@ -201,6 +242,8 @@ class BuildEventViewerComponent extends Component {
 		super.enterDocument();
 		this.bindTabs_();
 		this.bindFrontier_();
+		this.bindActionMap_();
+		this.bindReplay_();
 	}
 
 	/**
@@ -264,6 +307,8 @@ class BuildEventViewerComponent extends Component {
 							? null
 							: (this.clockStoppedAt_ ?? Date.now());
 						this.renderSummary_();
+						this.replay_?.update(this.progress_, this.clockStoppedAt_);
+						if (this.activeTab_ === 4) this.renderActionMap_();
 					}
 					onStatus(message, connected, Boolean(closed));
 				},
@@ -338,12 +383,18 @@ class BuildEventViewerComponent extends Component {
 		const renderPending = this.renderTimer_ !== 0;
 		this.stopBackend_();
 		if (renderPending) this.renderResults_();
-		else this.renderSummary_();
+		else {
+			this.renderSummary_();
+			if (this.activeTab_ === 4) this.renderActionMap_();
+		}
 	}
 
 	/** @private */
 	stopBackend_() {
 		this.loadGeneration_++;
+		clearTimeout(this.mapTimer_);
+		this.mapTimer_ = 0;
+		this.mapPending_ = false;
 		if (this.frontier_) this.frontier_.stop();
 		clearInterval(this.cacheTimer_);
 		this.cacheTimer_ = 0;
@@ -354,8 +405,6 @@ class BuildEventViewerComponent extends Component {
 		this.onSummary_ = null;
 		this.connected_ = false;
 		this.clockStoppedAt_ = this.clockStoppedAt_ ?? Date.now();
-		clearInterval(this.clockTimer_);
-		this.clockTimer_ = 0;
 		clearTimeout(this.renderTimer_);
 		this.renderTimer_ = 0;
 	}
@@ -364,6 +413,10 @@ class BuildEventViewerComponent extends Component {
 	exitDocument() {
 		this.stopBackend_();
 		if (this.frontierObserver_) this.frontierObserver_.disconnect();
+		this.mapObserver_?.disconnect();
+		this.actionMap_?.show(false);
+		this.replay_?.stop();
+		this.replayObserver_?.disconnect();
 		if (this.commandObserver_) this.commandObserver_.disconnect();
 		super.exitDocument();
 	}
@@ -371,6 +424,8 @@ class BuildEventViewerComponent extends Component {
 	/** @override */
 	disposeInternal() {
 		this.stopBackend_();
+		this.replay_?.stop();
+		this.replayObserver_?.disconnect();
 		if (this.commandObserver_) this.commandObserver_.disconnect();
 		super.disposeInternal();
 	}
@@ -388,6 +443,7 @@ class BuildEventViewerComponent extends Component {
 		const tabs = this.getElement_(goog.getCssName("bes-tabs"));
 		this.terminal_ = new InvocationTerminal(
 			this.getElement_(goog.getCssName("bes-log-full")),
+			this.upload_ ? "bes-upload-terminal-match" : "bes-terminal-match",
 		);
 		bindViewerTabs(this.getHandler(), tabs, (index) => this.selectTab_(index));
 		this.getHandler().listen(
@@ -395,6 +451,14 @@ class BuildEventViewerComponent extends Component {
 			events.EventType.CLICK,
 			() => this.downloadLog_(),
 		);
+		for (const button of this.getElement().querySelectorAll(
+			"[data-attachment-download]",
+		)) {
+			this.getHandler().listen(button, "click", () => {
+				const kind = button.getAttribute("data-attachment-download") || "";
+				void this.downloadCapture_(kind, this.attachmentStatus_(kind));
+			});
+		}
 		const search = this.getElement_(goog.getCssName("bes-log-search"));
 		this.getHandler().listen(search, "input", () => this.searchTerminal_());
 		this.getHandler().listen(
@@ -432,6 +496,11 @@ class BuildEventViewerComponent extends Component {
 	selectTab_(index, skipRender = false) {
 		if (this.activeTab_ === 1 && index !== 1) this.terminal_?.clearHighlight();
 		this.activeTab_ = index;
+		this.actionMap_?.show(index === 4);
+		if (index !== 4) {
+			clearTimeout(this.mapTimer_);
+			this.mapTimer_ = 0;
+		}
 		showViewerTab(
 			this.getElement_(goog.getCssName("bes-tabs")),
 			this.getElement_(CSS_RESULTS),
@@ -458,17 +527,155 @@ class BuildEventViewerComponent extends Component {
 	}
 
 	/** @private */
+	renderTerminal_() {
+		const position = this.replay_?.position() ?? null;
+		const end = logChunkCountAt(this.progress_, position);
+		const emptyText =
+			position === null
+				? "No build output received."
+				: this.progress_.file && this.progress_.logChunks.length
+					? "This file has no terminal timestamps. Select Latest to see the log."
+					: "No build output at this point.";
+		if (this.terminal_?.update(this.progress_.logChunks, end, emptyText))
+			this.searchTerminal_(0, false);
+		/** @type {!HTMLButtonElement} */ (
+			this.getElement_(goog.getCssName("bes-download-log"))
+		).disabled = this.progress_.logChunks.length === 0;
+	}
+
+	/**
+	 * @private
+	 * @param {string} kind
+	 * @return {!HTMLElement}
+	 */
+	attachmentPanel_(kind) {
+		return /** @type {!HTMLElement} */ (
+			this.getElementStrict().querySelector(
+				'[data-invocation-attachment="' + kind + '"]',
+			)
+		);
+	}
+
+	/**
+	 * @private
+	 * @param {string} kind
+	 * @return {!HTMLElement}
+	 */
+	attachmentStatus_(kind) {
+		return /** @type {!HTMLElement} */ (
+			this.attachmentPanel_(kind).querySelector("[data-attachment-status]")
+		);
+	}
+
+	/**
+	 * @private
+	 * @param {!InvocationBackend} source
+	 * @param {string} id
+	 * @param {string} kind
+	 * @return {!Promise<?Blob>}
+	 */
+	async captureAttachment_(source, id, kind) {
+		const pending = this.attachmentRequests_.get(kind);
+		if (pending) return await pending;
+		const request = source.attachment(id, kind);
+		this.attachmentRequests_.set(kind, request);
+		let blob = null;
+		try {
+			blob = await request;
+			return blob;
+		} finally {
+			if (!blob && this.attachmentRequests_.get(kind) === request)
+				this.attachmentRequests_.delete(kind);
+		}
+	}
+
+	/** @private @param {string} kind */
+	async renderAttachment_(kind) {
+		const profile = kind === "profile";
+		if (profile ? this.profileView_ : this.execLogView_) {
+			this.seekAttachments_();
+			return;
+		}
+		const source = this.source_;
+		if (!source || this.attachmentPending_.has(kind)) return;
+		const generation = this.loadGeneration_;
+		this.attachmentPending_.add(kind);
+		const status = this.attachmentStatus_(kind);
+		status.textContent = "Loading attachment…";
+		try {
+			const blob = await this.captureAttachment_(
+				source,
+				this.progress_.invocationId(),
+				kind,
+			);
+			if (generation !== this.loadGeneration_) return;
+			if (!blob) {
+				status.textContent = "This attachment is unavailable.";
+				return;
+			}
+			const mount = /** @type {!HTMLElement} */ (
+				this.attachmentPanel_(kind).querySelector("[data-attachment-view]")
+			);
+			status.textContent = "";
+			if (profile) {
+				const viewer = new CommandProfile(this.getDomHelper(), true);
+				this.profileView_ = viewer;
+				this.addChild(viewer, false);
+				viewer.render(mount);
+				this.seekAttachments_();
+				void viewer.load(new File([blob], PROFILE_FILE));
+			} else {
+				const viewer = new ExecutionLog(
+					this.getDomHelper(),
+					this.getId() + "-attached-exec-log",
+				);
+				this.execLogView_ = viewer;
+				this.addChild(viewer, false);
+				viewer.render(mount);
+				this.seekAttachments_();
+				viewer.loadAttachment(new File([blob], EXEC_LOG_FILE));
+			}
+		} catch (/** @type {*} */ error) {
+			if (generation === this.loadGeneration_)
+				status.textContent =
+					error instanceof Error ? error.message : "Could not load attachment.";
+		} finally {
+			if (generation === this.loadGeneration_)
+				this.attachmentPending_.delete(kind);
+		}
+	}
+
+	/** @private */
+	seekAttachments_() {
+		const at = this.replay_?.position() ?? null;
+		const start = invocationStart(this.progress_);
+		if (this.activeTab_ === PROFILE_TAB)
+			this.profileView_?.seek(
+				at === null || start === null ? null : Math.max(0, at - start),
+			);
+		if (this.activeTab_ === EXEC_LOG_TAB)
+			this.execLogView_?.seek(at, this.progress_);
+	}
+
+	/** @private @param {!Array<string>} kinds */
+	showAttachmentTabs_(kinds) {
+		for (const tab of this.getElementStrict().querySelectorAll(
+			"[data-attachment-tab]",
+		)) {
+			/** @type {!HTMLElement} */ (tab).hidden = !kinds.includes(
+				tab.getAttribute("data-attachment-tab") || "",
+			);
+		}
+	}
+
+	/** @private */
 	renderTab_() {
 		switch (this.activeTab_) {
 			case 0:
 				this.renderOverview_();
 				break;
 			case 1:
-				if (this.terminal_?.update(this.progress_.logChunks))
-					this.searchTerminal_(0, false);
-				/** @type {!HTMLButtonElement} */ (
-					this.getElement_(goog.getCssName("bes-download-log"))
-				).disabled = this.progress_.logChunks.length === 0;
+				this.renderTerminal_();
 				break;
 			case 2:
 				this.renderTests_();
@@ -477,6 +684,340 @@ class BuildEventViewerComponent extends Component {
 				this.renderMetrics_();
 				this.renderCacheStats_();
 				break;
+			case 4:
+				this.renderActionMap_();
+				break;
+			case PROFILE_TAB:
+				void this.renderAttachment_("profile");
+				break;
+			case EXEC_LOG_TAB:
+				void this.renderAttachment_("execution-log");
+				break;
+		}
+	}
+
+	/** @private */
+	bindReplay_() {
+		const root = this.getElement_(goog.getCssName("bes-replay"));
+		const replay = new InvocationReplay(
+			root,
+			(/** ?number */ at, /** boolean */ reveal) => {
+				const map = this.actionMap_;
+				const changed = map?.seek(at);
+				if (this.activeTab_ === 1) {
+					this.renderTerminal_();
+				} else if (
+					this.activeTab_ === PROFILE_TAB ||
+					this.activeTab_ === EXEC_LOG_TAB
+				) {
+					this.seekAttachments_();
+				} else if (reveal && map?.hasGraph() && this.activeTab_ !== 4) {
+					this.selectTab_(4);
+				} else if (changed && this.activeTab_ === 4) this.renderActionMap_();
+			},
+		);
+		this.replay_ = replay;
+		this.replayObserver_ = new ResizeObserver(() => replay.draw());
+		this.replayObserver_.observe(root);
+		const handler = this.getHandler();
+		handler.listen(replay.button("play"), "click", () => replay.play());
+		handler.listen(replay.button("pause"), "click", () => replay.pause());
+		handler.listen(replay.button("restart"), "click", () => replay.restart());
+		handler.listen(replay.button("latest"), "click", () => replay.latest());
+		handler.listen(replay.range(), "input", () => replay.seek());
+		handler.listen(replay.button("zoom-in"), "click", () => replay.zoom(0.5));
+		handler.listen(replay.button("zoom-out"), "click", () => replay.zoom(2));
+		handler.listen(replay.button("fit"), "click", () => replay.fit());
+		const rail = replay.range();
+		handler.listen(
+			rail,
+			"wheel",
+			(/** !events.BrowserEvent */ e) =>
+				replay.wheel(/** @type {!WheelEvent} */ (e.getBrowserEvent())),
+			{ passive: false },
+		);
+		handler.listen(rail, "pointerdown", (/** !events.BrowserEvent */ e) =>
+			replay.pointerDown(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		handler.listen(rail, "pointermove", (/** !events.BrowserEvent */ e) =>
+			replay.pointerMove(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		handler.listen(rail, "pointerup", (/** !events.BrowserEvent */ e) =>
+			replay.pointerEnd(
+				/** @type {!PointerEvent} */ (e.getBrowserEvent()),
+				true,
+			),
+		);
+		handler.listen(
+			rail,
+			["pointercancel", "lostpointercapture"],
+			(/** !events.BrowserEvent */ e) =>
+				replay.pointerEnd(
+					/** @type {!PointerEvent} */ (e.getBrowserEvent()),
+					false,
+				),
+		);
+	}
+
+	/** @private */
+	bindActionMap_() {
+		const canvas = /** @type {!HTMLCanvasElement} */ (
+			this.getElement_(goog.getCssName("action-map-canvas"))
+		);
+		const map = new InvocationActionMap(
+			canvas,
+			this.getElement_(goog.getCssName("action-map-detail")),
+			this.getElement_(goog.getCssName("action-map-tooltip")),
+			this.getElement_(goog.getCssName("action-map-path")),
+		);
+		this.actionMap_ = map;
+		this.mapObserver_ = new ResizeObserver(() => map.paint());
+		this.mapObserver_.observe(canvas);
+		const handler = this.getHandler();
+		handler.listen(
+			this.getElement_(goog.getCssName("action-map-full")),
+			"change",
+			() => this.renderActionMap_(),
+		);
+		for (const button of this.getElement().querySelectorAll(
+			"[data-action-map-view]",
+		)) {
+			handler.listen(button, "click", () => {
+				this.mapView_ = button.getAttribute("data-action-map-view") || "";
+				this.renderActionMap_();
+			});
+		}
+		const edges = /** @type {!HTMLInputElement} */ (
+			this.getElement().querySelector('[data-action-map="edges"] input')
+		);
+		handler.listen(edges, "change", () => map.setShowEdges(edges.checked));
+		const fit = this.getElement().querySelector('[data-action-map="fit"]');
+		handler.listen(/** @type {!HTMLElement} */ (fit), "click", () => map.fit());
+		handler.listen(
+			canvas,
+			"wheel",
+			(/** !events.BrowserEvent */ e) =>
+				map.wheel(/** @type {!WheelEvent} */ (e.getBrowserEvent())),
+			{ passive: false },
+		);
+		handler.listen(canvas, "pointerdown", (/** !events.BrowserEvent */ e) =>
+			map.start(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		handler.listen(canvas, "pointermove", (/** !events.BrowserEvent */ e) =>
+			map.move(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		handler.listen(canvas, "keydown", (/** !events.BrowserEvent */ event) =>
+			map.selectFromKeyboard(
+				/** @type {!KeyboardEvent} */ (event.getBrowserEvent()),
+			),
+		);
+		handler.listen(canvas, "pointerleave", () => map.clearHover());
+		handler.listen(canvas, ["pointercancel", "lostpointercapture"], () =>
+			map.end(),
+		);
+		handler.listen(canvas, "pointerup", (/** !events.BrowserEvent */ e) =>
+			map.end(/** @type {!PointerEvent} */ (e.getBrowserEvent())),
+		);
+		const critical = this.getElement_(goog.getCssName("action-map-critical"));
+		handler.listen(critical, "click", () => map.resetPath());
+		for (const button of this.getElement().querySelectorAll(
+			"[data-action-map-download]",
+		)) {
+			handler.listen(button, "click", () =>
+				this.downloadCapture_(
+					button.getAttribute("data-action-map-download") || "",
+				),
+			);
+		}
+	}
+
+	/** @private */
+	renderActionMap_() {
+		const map = this.actionMap_;
+		if (!map) return;
+		const full = /** @type {!HTMLInputElement} */ (
+			this.getElement_(goog.getCssName("action-map-full"))
+		);
+		const status = this.getElement_(goog.getCssName("action-map-status"));
+		const content = this.getElement_(goog.getCssName("action-map-content"));
+		const downloads = /** @type {!HTMLElement} */ (
+			this.getElement().querySelector('[data-action-map="downloads"]')
+		);
+		downloads.hidden = !this.mapCapture_;
+		downloads.classList.toggle("d-flex", this.mapCapture_);
+		content.hidden = !map.hasGraph();
+		const view =
+			this.mapView_ ||
+			(this.progress_.finished || this.progress_.collectionEnded()
+				? "epoch"
+				: "remaining");
+		for (const button of this.getElement().querySelectorAll(
+			"[data-action-map-view]",
+		)) {
+			const mode = button.getAttribute("data-action-map-view");
+			button.setAttribute(
+				"aria-pressed",
+				String(!full.checked && mode === view),
+			);
+			/** @type {!HTMLButtonElement} */ (button).disabled = full.checked;
+		}
+		const message = map.hasGraph()
+			? map.update(this.progress_, full.checked, view, this.connected_)
+			: this.mapState_ === "disabled"
+				? "Action graph capture was disabled."
+				: this.mapState_ === "unavailable"
+					? "The action query could not produce a graph."
+					: this.source_
+						? "No action graph attached yet."
+						: "This invocation has no attached action graph.";
+		const epochControlsHidden = !map.hasTimeline();
+		this.getElement_(goog.getCssName("action-map-critical")).hidden =
+			epochControlsHidden;
+		const edges = /** @type {!HTMLElement} */ (
+			this.getElement().querySelector('[data-action-map="edges"]')
+		);
+		edges.hidden = epochControlsHidden;
+		const detail = this.mapError_ ? message + " · " + this.mapError_ : message;
+		if (status.textContent !== detail) status.textContent = detail;
+		this.scheduleActionMap_();
+	}
+
+	/** @private */
+	scheduleActionMap_() {
+		const map = this.actionMap_;
+		if (
+			!map ||
+			!this.source_ ||
+			this.mapPending_ ||
+			this.mapTimer_ ||
+			map.hasLog()
+		)
+			return;
+		const ended = Boolean(
+			this.progress_.finished || this.progress_.collectionEnded(),
+		);
+		const limit = this.mapCapture_ ? 25 : this.activeTab_ === 4 ? 12 : 4;
+		if (ended && this.mapAttempts_ >= limit) return;
+		this.mapTimer_ = setTimeout(
+			() => {
+				this.mapTimer_ = 0;
+				void this.refreshActionMap_();
+			},
+			this.mapProbed_ ? 2200 : 0,
+		);
+	}
+
+	/** @private */
+	async refreshActionMap_() {
+		const map = this.actionMap_;
+		const source = this.source_;
+		const id = this.progress_.invocationId();
+		if (!source || !map) return;
+		const generation = this.loadGeneration_;
+		/** @return {boolean} */
+		const current = () => generation === this.loadGeneration_;
+		this.mapPending_ = true;
+		this.mapProbed_ = true;
+		if (this.progress_.finished || this.progress_.collectionEnded())
+			this.mapAttempts_++;
+		try {
+			if (!this.mapCapture_) {
+				const captureFile = await source.attachment(id, "capture");
+				if (!current()) return;
+				if (captureFile) {
+					const capture = /** @type {!Object<string, *>} */ (
+						JSON.parse(await captureFile.text())
+					);
+					if (!current()) return;
+					this.mapCapture_ = true;
+					this.mapState_ = String(capture["actionMap"] || "captured");
+					if (Array.isArray(capture["targets"]))
+						map.setTargets(/** @type {!Array<string>} */ (capture["targets"]));
+				}
+			}
+			if (
+				(!this.mapState_ || this.mapState_ === "captured") &&
+				!map.hasGraph()
+			) {
+				const graph = await source.attachment(id, "action-map");
+				if (!current()) return;
+				if (graph) {
+					const bytes = await graph.arrayBuffer();
+					if (!current()) return;
+					map.load(new Uint8Array(bytes));
+				}
+			}
+			if (
+				(map.hasGraph() ||
+					this.mapState_ === "disabled" ||
+					this.mapState_ === "unavailable") &&
+				!map.hasLog()
+			) {
+				const log = await this.captureAttachment_(source, id, "execution-log");
+				if (!current()) return;
+				if (log) {
+					await map.loadLog(new File([log], "execution.zst"), current);
+					if (current()) {
+						map.observeProgress(this.progress_);
+						this.replay_?.setLog(map.logCompletions());
+					}
+				}
+			}
+			if (current()) this.mapError_ = "";
+		} catch (/** @type {*} */ error) {
+			if (current())
+				this.mapError_ =
+					error instanceof Error ? error.message : "Could not load attachment.";
+		} finally {
+			if (current()) {
+				this.mapPending_ = false;
+				if (this.activeTab_ === 4) this.renderActionMap_();
+				else this.scheduleActionMap_();
+			}
+		}
+	}
+
+	/**
+	 * @private
+	 * @param {string} kind
+	 * @param {!HTMLElement=} status
+	 */
+	async downloadCapture_(kind, status) {
+		const source = this.source_;
+		if (!source) return;
+		const id = this.progress_.invocationId();
+		const generation = this.loadGeneration_;
+		status ??= /** @type {!HTMLElement} */ (
+			this.getElement().querySelector('[data-action-map="download-status"]')
+		);
+		status.textContent = "Downloading…";
+		try {
+			const blob =
+				kind === "profile" || kind === "execution-log"
+					? await this.captureAttachment_(source, id, kind)
+					: await source.attachment(id, kind);
+			if (generation !== this.loadGeneration_) return;
+			if (!blob) {
+				status.textContent = "This file has not been attached.";
+				return;
+			}
+			/** @type {!Object<string, string>} */
+			const extensions = {
+				"execution-log": ".zst",
+				"profile": ".json.gz",
+				"bep": ".pb",
+			};
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = id + "-" + kind + (extensions[kind] || "");
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+			status.textContent = "";
+		} catch (/** @type {*} */ error) {
+			if (generation === this.loadGeneration_)
+				status.textContent =
+					error instanceof Error ? error.message : "Could not load attachment.";
 		}
 	}
 
@@ -535,6 +1076,34 @@ class BuildEventViewerComponent extends Component {
 
 	/** @private */
 	resetResults_() {
+		this.actionMap_?.reset();
+		this.replay_?.reset();
+		/** @type {!Array<?Component>} */
+		const attachmentViews = [this.profileView_, this.execLogView_];
+		for (const child of attachmentViews) {
+			if (child) this.removeChild(child, true)?.dispose();
+		}
+		this.profileView_ = this.execLogView_ = null;
+		this.attachmentRequests_.clear();
+		this.attachmentPending_.clear();
+		this.completeSince_ = 0;
+		this.showAttachmentTabs_([]);
+		this.attachmentStatus_("profile").textContent = "";
+		this.attachmentStatus_("execution-log").textContent = "";
+		this.mapView_ = "";
+		this.mapAttempts_ = 0;
+		this.mapCapture_ = false;
+		this.mapProbed_ = false;
+		this.mapState_ = "";
+		this.mapError_ = "";
+		/** @type {!HTMLInputElement} */ (
+			this.getElement_(goog.getCssName("action-map-full"))
+		).checked = false;
+		const downloadStatus = this.getElement().querySelector(
+			'[data-action-map="download-status"]',
+		);
+		if (downloadStatus) downloadStatus.textContent = "";
+
 		this.commandExpanded_ = false;
 		this.inspected_ = null;
 		this.inspectedEvent_ = null;
@@ -642,6 +1211,8 @@ class BuildEventViewerComponent extends Component {
 		this.getElement_(CSS_RESULTS).classList.remove("d-none");
 		this.getElement_(goog.getCssName("bes-tabs")).classList.remove("d-none");
 		this.renderTab_();
+		this.replay_?.update(this.progress_, this.clockStoppedAt_);
+		this.scheduleActionMap_();
 	}
 
 	/** @private */
@@ -760,6 +1331,10 @@ class BuildEventViewerComponent extends Component {
 			if (generation !== this.loadGeneration_) return;
 			const previous = this.cacheSummary_;
 			this.cacheSummary_ = summary;
+			const kinds = /** @type {!Array<string>} */ (
+				summary["attachmentKinds"] || []
+			);
+			this.showAttachmentTabs_(kinds);
 			const state = String(summary["state"] || "");
 			const ended =
 				state === COLLECTION_COMPLETE || state === COLLECTION_INCOMPLETE;
@@ -773,8 +1348,16 @@ class BuildEventViewerComponent extends Component {
 			this.progress_.collectionEndedAt = endedAt;
 			if (ended && this.activeTab_ !== 0) this.frontier_?.stopClock();
 			if (state === COLLECTION_COMPLETE) {
-				clearInterval(this.cacheTimer_);
-				this.cacheTimer_ = 0;
+				const now = Date.now();
+				this.completeSince_ ||= now;
+				// The launcher uploads the artifacts after Bazel returns.
+				if (
+					(kinds.includes("profile") && kinds.includes("execution-log")) ||
+					now - this.completeSince_ >= 45000
+				) {
+					clearInterval(this.cacheTimer_);
+					this.cacheTimer_ = 0;
+				}
 			}
 			if (changed) {
 				this.onSummary_?.(summary);
@@ -974,9 +1557,7 @@ class BuildEventViewerComponent extends Component {
 				a.configuration.localeCompare(b.configuration),
 		);
 		for (const group of groups) {
-			body.appendChild(
-				this.createTestGroup_(group, ended, open.has(group.key)),
-			);
+			body.appendChild(this.createTestGroup_(group, ended, open));
 		}
 	}
 
@@ -984,7 +1565,7 @@ class BuildEventViewerComponent extends Component {
 	 * @private
 	 * @param {!InvocationTest} group
 	 * @param {boolean} ended
-	 * @param {boolean} open
+	 * @param {!Set<string>} open
 	 * @return {!HTMLElement}
 	 */
 	createTestGroup_(group, ended, open) {
@@ -992,7 +1573,7 @@ class BuildEventViewerComponent extends Component {
 			document.createElement("details")
 		);
 		details.className = "bes-data-details";
-		details.open = open;
+		details.open = open.has(group.key);
 		details.setAttribute("data-test-key", group.key);
 		const payload = group.summary && group.summary.getTestSummary();
 		const summary = document.createElement("summary");
@@ -1000,7 +1581,7 @@ class BuildEventViewerComponent extends Component {
 			payload ? payload.getOverallStatus() : 0,
 			ended ? "Summary unavailable" : "Awaiting summary",
 		);
-		badge.classList.add("mr-2");
+		badge.classList.add("mr-2", "bes-test-status");
 		const name = document.createElement("span");
 		name.className = "bes-test-target text-bold";
 		name.textContent = group.label || "Unnamed test";
@@ -1050,12 +1631,15 @@ class BuildEventViewerComponent extends Component {
 			const row = /** @type {!HTMLTableRowElement} */ (rows.insertRow());
 			const ordinal = row.insertCell(-1);
 			ordinal.className = "text-mono";
-			ordinal.textContent = [
+			const attemptLabel = [
 				attempt.getRun(),
 				attempt.getShard(),
 				attempt.getAttempt(),
 			].join(" / ");
-			row.insertCell(-1).appendChild(testStatusLabel(result.getStatus()));
+			ordinal.textContent = attemptLabel;
+			const badge = testStatusLabel(result.getStatus());
+			badge.classList.add("bes-test-status");
+			row.insertCell(-1).appendChild(badge);
 			const elapsed = result.getTestAttemptDuration();
 			const legacyMillis = Number(result.getTestAttemptDurationMillis());
 			row.insertCell(-1).textContent = elapsed
@@ -1070,18 +1654,83 @@ class BuildEventViewerComponent extends Component {
 					? "Remote cache"
 					: (execution && execution.getStrategy()) || "—";
 			const info = row.insertCell(-1);
-			const text = result.getStatusDetails();
-			if (text) info.appendChild(document.createTextNode(text));
-			for (const output of result.getTestActionOutputList()) {
-				const file = document.createElement("div");
-				file.className = "text-mono";
-				file.textContent = fileSummary(output);
-				info.appendChild(file);
-			}
-			if (!info.hasChildNodes()) info.textContent = "—";
+			const outputKey = group.key + "/outputs/" + attemptLabel;
+			this.renderTestAttemptDetails_(
+				info,
+				result,
+				outputKey,
+				open.has(outputKey),
+			);
 		}
 		body.appendChild(table);
 		return details;
+	}
+
+	/**
+	 * @private
+	 * @param {!HTMLElement} cell
+	 * @param {!TestResult} result
+	 * @param {string} key
+	 * @param {boolean} open
+	 */
+	renderTestAttemptDetails_(cell, result, key, open) {
+		const status = result.getStatusDetails().trim();
+		const outputs = result.getTestActionOutputList();
+		if (status) {
+			cell.appendChild(
+				dom.createDom(
+					"span",
+					{
+						"class": "bes-test-detail-preview",
+						"title": status,
+					},
+					status,
+				),
+			);
+		}
+		if (!outputs.length) {
+			if (!status) cell.textContent = "—";
+			return;
+		}
+		const details = /** @type {!HTMLDetailsElement} */ (
+			dom.createDom(
+				"details",
+				{ "class": "bes-test-outputs", "data-test-key": key },
+				dom.createDom(
+					"summary",
+					null,
+					outputs.length +
+						(outputs.length === 1 ? " output file" : " output files"),
+				),
+			)
+		);
+		const renderOutputs = () => {
+			if (!details.open || details.lastElementChild?.tagName === "UL") return;
+			const list = dom.createDom("ul", "bes-test-output-list");
+			for (const output of outputs) {
+				list.appendChild(
+					dom.createDom(
+						"li",
+						null,
+						dom.createDom(
+							"code",
+							{
+								"class": "bes-test-detail-preview",
+								"title": fileSummary(output),
+							},
+							output.getName() ||
+								output.getPathPrefixList().join("/") ||
+								"Unnamed file",
+						),
+					),
+				);
+			}
+			details.appendChild(list);
+		};
+		details.open = open;
+		renderOutputs();
+		details.addEventListener("toggle", renderOutputs);
+		cell.appendChild(details);
 	}
 
 	/**
@@ -1217,8 +1866,6 @@ class BuildEventViewerComponent extends Component {
 			dom.removeChildren(icon);
 			icon.appendChild(renderInvocationStatusIcon(status));
 		}
-		const elapsed = this.getElement_(goog.getCssName("bes-heading-elapsed"));
-		elapsed.hidden = false;
 		overview.appendChild(
 			dom.createDom("div", "bes-invocation-command-block", command, toggle),
 		);
@@ -1276,54 +1923,6 @@ class BuildEventViewerComponent extends Component {
 		this.commandObserver_.observe(command);
 		if (restoreCommandFocus && !toggle.hidden)
 			toggle.focus({ preventScroll: true });
-
-		clearInterval(this.clockTimer_);
-		this.clockTimer_ = 0;
-		const finish =
-			(finishedEvent ? eventTimestampMillis(finishedEvent) : null) ??
-			summaryTime(this.cacheSummary_, "finishedAt");
-		const observedEnd = this.progress_.collectionEndedAt;
-		const observedStart =
-			observedEnd === null
-				? null
-				: summaryTime(this.cacheSummary_, "createdAt");
-		const active =
-			finish === null &&
-			!finishedEvent &&
-			!this.progress_.collectionEnded() &&
-			!file &&
-			this.connected_;
-		const updateClock = () => {
-			const end =
-				finish ??
-				observedEnd ??
-				(finishedEvent || this.progress_.collectionEnded() || file
-					? null
-					: active
-						? Date.now()
-						: this.clockStoppedAt_);
-			const beginning = finish === null ? (observedStart ?? start) : start;
-			if (beginning === null || end === null) {
-				elapsed.textContent = "—";
-				elapsed.removeAttribute("datetime");
-				elapsed.removeAttribute("title");
-				return;
-			}
-			const duration = Math.max(0, end - beginning);
-			const minutes = Math.floor(duration / 60000);
-			const seconds = ((duration % 60000) / 1000).toFixed(3);
-			elapsed.textContent = minutes
-				? minutes + "m " + seconds.padStart(6, "0") + "s"
-				: seconds + "s";
-			elapsed.setAttribute("datetime", "PT" + duration / 1000 + "S");
-			elapsed.title =
-				finish === null && observedStart !== null
-					? "From the first to the last received event"
-					: "";
-		};
-		updateClock();
-		if (active && start !== null)
-			this.clockTimer_ = setInterval(updateClock, 250);
 	}
 
 	/** @private */
@@ -1366,7 +1965,9 @@ class BuildEventViewerComponent extends Component {
 			);
 			button.onclick = () => {
 				this.selectTab_(1);
-				const tab = this.getElementStrict().querySelector("#bes-tab-terminal");
+				const tab = this.getDomHelper().getElement(
+					this.getId() + "-bes-tab-terminal",
+				);
 				if (tab) /** @type {!HTMLElement} */ (tab).focus();
 			};
 			summary.appendChild(button);

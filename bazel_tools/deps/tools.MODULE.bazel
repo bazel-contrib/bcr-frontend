@@ -63,3 +63,39 @@ http_jar(
     sha256 = "fd0356772c61dcb3fb167ed020c417af4cbb5ba23247bdcb0dfa36838b77528d",
     urls = ["https://github.com/pcj/bazel/releases/download/constellate-v0.5.0/constellate-server.jar"],
 )
+
+# Browser remote execution assets, kept out of the main JavaScript bundle.
+bazel_dep(name = "rules_nodejs", version = "6.5.2")
+
+http_archive(
+    name = "browser_worker_unkernel",
+    build_file_content = """
+filegroup(
+    name = "sdk",
+    srcs = glob(["dist/**", "LICENSE*"]) + ["package.json"],
+    visibility = ["//visibility:public"],
+)
+""",
+    integrity = "sha512-GoHaEnhdJkK9JNU2q8uy1VYjhdnZrolQxPPpQIPr4wQQzK0PjICIOkvwSBo/PuEj8J0r4ygMHTKFEvJKsTRi8A==",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/unkernel/-/unkernel-0.2.0-261127-3b71fa5.tgz"],
+)
+
+http_archive(
+    name = "browser_worker_typescript",
+    build_file_content = """
+exports_files(["lib/tsc.js"])
+filegroup(name = "compiler_files", srcs = glob(["lib/**"]), visibility = ["//visibility:public"])
+""",
+    integrity = "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz"],
+)
+
+http_archive(
+    name = "browser_worker_qrcode",
+    build_file_content = 'exports_files(["dist/qrcode.mjs"])',
+    integrity = "sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz"],
+)

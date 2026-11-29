@@ -1,0 +1,293 @@
+{namespace soy.bcrfrontend.settingsSetup}
+
+import {copyToClipboardButton} from 'app/bcr/registry.soy';
+
+{template setupCode visibility="private"}
+  {@param command: string}
+  <div class="tool-settings-code">
+    <pre><code>{$command}</code></pre>
+    {copyToClipboardButton(content: $command)}
+  </div>
+{/template}
+
+{template toolSetupNav}
+  <nav class="UnderlineNav bes-events-nav" aria-label="Setup components">
+    <div class="UnderlineNav-body">
+      <a class="UnderlineNav-item" data-tool-setup-tab="frontend" href="/settings/tools/frontend">Frontend</a>
+      <a class="UnderlineNav-item" data-tool-setup-tab="backend" href="/settings/tools/backend">Backend</a>
+      <a class="UnderlineNav-item" data-tool-setup-tab="build-event-stream" href="/settings/tools/build-event-stream">Build Event Stream</a>
+      <a class="UnderlineNav-item" data-tool-setup-tab="remote-cache" href="/settings/tools/remote-cache">Remote Cache</a>
+      <a class="UnderlineNav-item" data-tool-setup-tab="remote-execution" href="/settings/tools/remote-execution">Remote Execution</a>
+      <a class="UnderlineNav-item" data-tool-setup-tab="iroh-companion" href="/settings/tools/iroh-companion">Iroh Companion</a>
+      <a class="UnderlineNav-item" data-tool-setup-tab="local-files" href="/settings/tools/local-files">Local Files</a>
+    </div>
+  </nav>
+{/template}
+
+{template toolSetupPane}
+  {@param name: string}
+  <div class="tool-settings-usage">
+    {switch $name}
+      {case 'frontend'}{frontendSetup()}
+      {case 'backend'}{backendSetup()}
+      {case 'build-event-stream'}{buildEventSetup()}
+      {case 'remote-cache'}{remoteCacheSetup()}
+      {case 'remote-execution'}{remoteExecutionSetup()}
+      {case 'iroh-companion'}{irohSetup()}
+      {case 'local-files'}{localFilesSetup()}
+    {/switch}
+  </div>
+{/template}
+
+{template frontendSetup visibility="private"}
+  <section aria-label="Frontend setup">
+    <h3 class="h4">Build the Bazel launcher</h3>
+    <p>From the source checkout, build the Bazelisk-based launcher. Save its absolute path before switching to the workspace you want to control.</p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //cmd/bazel_frontend'}{\n}
+        {'launcher="$(bazel info bazel-bin)/cmd/bazel_frontend/bazel_frontend_/bazel_frontend"'}
+      {/param}
+    {/call}
+    <h3 class="h4">Configure remote control</h3>
+    <p>The frontend needs an agent token to register. The browser uses a separate control token to run commands in the registered workspace. Create both files on the backend host.</p>
+    {call setupCode}
+      {param command kind="text"}
+        umask 077{\n}
+        {'openssl rand -hex 32 > frontend-agent.token'}{\n}
+        {'openssl rand -hex 32 > frontend-control.token'}
+      {/param}
+    {/call}
+    <p>Add the token files to the backend command. A dedicated gRPC listener is recommended. Without one, the frontend service shares the BES listener.</p>
+    {call setupCode}
+      {param command kind="text"}
+        --bazel_frontend_agent_token_file=/path/to/frontend-agent.token \{\n}
+        {'  '}--bazel_frontend_control_token_file=/path/to/frontend-control.token \{\n}
+        {'  '}--bazel_frontend_grpc_listen=127.0.0.1:1975
+      {/param}
+    {/call}
+    <h3 class="h4">Run in a workspace</h3>
+    <p>Open the workspace you want to control and point the launcher at the backend. Use a <code>grpcs://</code> address when connecting through a TLS proxy.</p>
+    {call setupCode}
+      {param command kind="text"}
+        BAZEL_FRONTEND_BACKEND=grpc://localhost:1975 \{\n}
+        {'  '}BAZEL_FRONTEND_AGENT_TOKEN_FILE=/path/to/frontend-agent.token \{\n}
+        {'  "$launcher" frontend'}
+      {/param}
+    {/call}
+    <p>Set the frontend HTTP origin and control token above, then choose the workspace in <a href="/tools/bazel-frontend">Bazel Frontend</a>.</p>
+    <h3 class="h4">Forward commands from a terminal</h3>
+    <p>On the client machine, put the launcher on your path as <code>bazel</code>. Use the ID printed by the persistent frontend and the control token file. Commands run in the registered workspace, stream stdout and stderr, and return the remote exit code. Press Ctrl-C to cancel.</p>
+    {call setupCode}
+      {param command kind="text"}
+        export BAZEL_FRONTEND_BACKEND=grpc://localhost:1975{\n}
+        {'export BAZEL_FRONTEND_ID="replace-with-id-printed-by-agent"'}{\n}
+        export BAZEL_FRONTEND_CONTROL_TOKEN_FILE=/path/to/frontend-control.token{\n}
+        {'bazel build //path:target'}
+      {/param}
+    {/call}
+    <h3 class="h4">Optional capture</h3>
+    <p>Run <code>invoke build</code> to capture an action query before Bazel starts and attach the execution log and command profile afterward. Use <code>BCR_INVOKE_TOKEN</code> on both the launcher and backend when accepting authenticated uploads from another host.</p>
+    {call setupCode}
+      {param command kind="text"}
+        BCR_INVOKE_BES=grpc://localhost:1973 \{\n}
+        {'  '}BCR_INVOKE_URL=http://localhost:1974 \{\n}
+        {'  "$launcher" invoke build //path:target'}
+      {/param}
+    {/call}
+  </section>
+{/template}
+
+{template backendSetup visibility="private"}
+  <section aria-label="Backend setup">
+    <h3 class="h4">Build the backend</h3>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //cmd/bazel_backend'}
+      {/param}
+    {/call}
+    <h3 class="h4">Configure and run</h3>
+    <p>The backend defaults to local listeners on ports 1973 and 1974 and stores invocations in <code>invocations.sqlite</code>. Set an explicit database path for a persistent deployment. Set <code>--http_allow_origin</code> to the exact scheme, host, and port of each viewer. Repeat the flag to allow more than one origin.</p>
+    {call setupCode}
+      {param command kind="text"}
+        bazel-bin/cmd/bazel_backend/bazel_backend_/bazel_backend \{\n}
+        {'  '}--bes_backend_grpc_listen=127.0.0.1:1973 \{\n}
+        {'  '}--http_listen=127.0.0.1:1974 \{\n}
+        {'  '}--http_allow_origin=http://localhost:8081 \{\n}
+        {'  '}--bes_backend_sqlite=invocations.sqlite
+      {/param}
+    {/call}
+    <p>Add the flags from the other Setup tabs to enable more services on this process. To forward build events to another BES endpoint while recording them locally, add the backend flag <code>--bes_backend=grpcs://bes.example.com:443</code>.</p>
+    <h3 class="h4">Optional local browser UI</h3>
+    <p>Run this command from the source checkout to serve the viewer at <code>http://localhost:8081</code>.</p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel run //app/bcr:release --//app/bcr:release_type=dummy -- --port=8081'}
+      {/param}
+    {/call}
+  </section>
+{/template}
+
+{template buildEventSetup visibility="private"}
+  <section aria-label="Build Event Stream setup">
+    <h3 class="h4">Build and run the receiver</h3>
+    <p>Use the <a href="/settings/tools/backend">Backend</a> instructions to build and start the BES receiver. Bazel also supports writing events to disk with <code>--build_event_binary_file=events.pb</code> for later upload in the UI.</p>
+    <h3 class="h4">Configure Bazel and publish</h3>
+    <p>For live builds, point <code>--bes_backend</code> at the receiver’s gRPC address. Add <code>--build_metadata=igroup=NAME</code> to group related builds. The results URL is optional. When using a group, match its name in the URL and leave the trailing slash so Bazel can append the invocation ID.</p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //path:target'} \{\n}
+        {'  '}--bes_backend=grpc://localhost:1973 \{\n}
+        {'  '}--build_metadata=igroup=release \{\n}
+        {'  '}--bes_results_url=https://registry.bazel.build/tools/invocations/release/ \{\n}
+        {'  '}--build_event_publish_all_actions
+      {/param}
+    {/call}
+    <p><code>--build_event_publish_all_actions</code> includes successful actions in the event graph. Add <code>--bes_upload_mode=wait_for_upload_complete</code> when Bazel should wait for uploads before exiting.</p>
+    <p>Set the backend HTTP origin or Iroh ticket above and open <a href="/tools/invocations">Build Events</a>.</p>
+  </section>
+{/template}
+
+{template remoteCacheSetup visibility="private"}
+  <section aria-label="Remote Cache setup">
+    <h3 class="h4">Build and configure the cache</h3>
+    <p>Build <code>bazel_backend</code> as shown in <a href="/settings/tools/backend">Backend</a>. Add a cache listener and a storage directory to its run command.</p>
+    {call setupCode}
+      {param command kind="text"}
+        --remote_cache_grpc_listen=127.0.0.1:1972 \{\n}
+        {'  '}--remote_cache_dir=./remote-cache \{\n}
+        {'  '}--remote_cache_max_bytes=10737418240
+      {/param}
+    {/call}
+    <p><code>--remote_cache_max_bytes</code> is optional and enables eviction at the configured byte limit. To proxy an existing cache, replace the directory and disk limit flags with <code>--remote_cache_backend=grpcs://cache.example.com:443</code>.</p>
+    <h3 class="h4">Run a cached build</h3>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //path:target --remote_cache=grpc://localhost:1972'}
+      {/param}
+    {/call}
+    <p>Use <code>--remote_upload_local_results=false</code> for read-only use by this Bazel client. Set the backend HTTP origin above and open <a href="/tools/remote-cache">Remote Cache</a> for transfer and storage metrics.</p>
+  </section>
+{/template}
+
+{template remoteExecutionSetup visibility="private"}
+  <section aria-label="Remote Execution setup">
+    <h3 class="h4">Build the scheduler and native worker tools</h3>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //cmd/bazel_backend //tools/remote-execution-worker/...'}
+      {/param}
+    {/call}
+    <h3 class="h4">Configure and run the scheduler</h3>
+    <p>Create separate client, viewer, and admin tokens. Add these flags to the backend run command. Set <code>--remote_execution_cache_dir</code> optionally to choose a separate location for execution cache data.</p>
+    {call setupCode}
+      {param command kind="text"}
+        umask 077{\n}
+        {'for role in client viewer admin; do openssl rand -hex 32 > "$role-token"; done'}
+      {/param}
+    {/call}
+    {call setupCode}
+      {param command kind="text"}
+        --remote_execution_grpc_listen=127.0.0.1:1971 \{\n}
+        {'  '}--remote_execution_client_token_file=client-token \{\n}
+        {'  '}--remote_execution_viewer_token_file=viewer-token \{\n}
+        {'  '}--remote_execution_admin_token_file=admin-token \{\n}
+        {'  '}--remote_execution_sqlite=execution.sqlite
+      {/param}
+    {/call}
+    <h3 class="h4">Create a pool and start workers</h3>
+    <p>Set the scheduler HTTP origin and admin token above. In <a href="/tools/remote-execution">Remote Execution</a>, open <strong>Manage pools and instances</strong>. For a native <code>linux</code> pool, create the <code>builds</code> instance and use the platform property <code>OSFamily=Linux</code>. For a browser pool, let the UI create its dedicated Linux ARM64 instance, then send the pool's invite link to a <a href="/tools/remote-worker">Browser Tab Worker</a>.</p>
+    <details>
+      <summary>Run native workers through the Iroh gateway</summary>
+      <p>Add <code>--remote_execution_http_listen=127.0.0.1:2976</code> to the backend command for the dedicated worker listener. Set <code>IROH_RELAY</code> to your relay URL. Run the gateway, then use <code>tickets/gateway.id</code> when configuring the native pool. Share its pool ticket with Linux x86-64 workers that have Bubblewrap and <code>prlimit</code>.</p>
+      {call setupCode}
+        {param command kind="text"}
+          umask 077{\n}
+          {'openssl rand -hex 32 > linux-enrollment-token'}{\n}
+          bazel-bin/tools/remote-execution-worker/remote-execution-gateway \{\n}
+          {'  --backend=127.0.0.1:2976 --relay="$IROH_RELAY" --key-file=gateway.key'} \{\n}
+          {'  '}--ticket-dir=tickets --pool-token=linux=linux-enrollment-token
+        {/param}
+      {/call}
+      {call setupCode}
+        {param command kind="text"}
+          bazel-bin/tools/remote-execution-worker/remote-execution-worker \{\n}
+          {'  '}--ticket-file=tickets/pool-linux.ticket --identity-file=worker-01.key --name=worker-01
+        {/param}
+      {/call}
+    </details>
+    <h3 class="h4">Submit a build</h3>
+    <p>Set <code>EXECUTION_CLIENT_TOKEN</code> to the client token. Use the same execution gRPC address for the executor and cache. Match the instance and platform to the pool.</p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //path:target'} \{\n}
+        {'  '}--remote_executor=grpc://localhost:1971 --remote_cache=grpc://localhost:1971 \{\n}
+        {'  '}--remote_instance_name=builds --remote_default_exec_properties=OSFamily=Linux \{\n}
+        {'  --remote_header="authorization=Bearer $EXECUTION_CLIENT_TOKEN"'} \{\n}
+        {'  '}--spawn_strategy=remote --remote_local_fallback=false
+      {/param}
+    {/call}
+    <p>Add <code>--remote_accept_cached=false</code> to exercise workers without remote cache hits. Set the viewer token above to inspect the scheduler and pools.</p>
+    <h3 class="h4">Proxy an existing provider</h3>
+    <p>Add these flags to the <a href="/settings/tools/backend">Backend</a> run command in place of the local scheduler configuration. The proxy forwards execution and CAS requests to the upstream provider.</p>
+    {call setupCode}
+      {param command kind="text"}
+        --remote_execution_grpc_listen=127.0.0.1:1971 \{\n}
+        {'  '}--remote_execution_backend=grpcs://execution.example.com:443
+      {/param}
+    {/call}
+    <p>Point Bazel at the proxy listener and use the upstream provider’s credentials and instance name. If the upstream exposes a compatible scheduler HTTP API, add <code>--remote_execution_http_backend=https://scheduler.example.com</code> for the viewer and worker APIs.</p>
+  </section>
+{/template}
+
+{template irohSetup visibility="private"}
+  <section aria-label="Iroh Companion setup">
+    <h3 class="h4">Build the companion</h3>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build -c opt //tools/invocation-iroh'}
+      {/param}
+    {/call}
+    <h3 class="h4">Configure and run</h3>
+    <p>On the backend host, pass a private key path with <code>--key-file</code>. The companion creates the key if it is missing. Reuse it to keep the same Iroh address. Set <code>--backend-port</code> if the local HTTP port is different from 1974.</p>
+    {call setupCode}
+      {param command kind="text"}
+        bazel-bin/tools/invocation-iroh/invocation-iroh --backend-port=1974 --key-file=./iroh.key
+      {/param}
+    {/call}
+    <p>Optional flags include <code>--relay=https://relay.example.com</code> for a custom relay, <code>--ttl-seconds=3600</code> for ticket lifetime, and <code>--invocation=ID</code> to limit a ticket to one build. For a scheduler viewer ticket, run a separate companion with <code>--execution-viewer-token-file=viewer-token</code> and paste its ticket into <strong>Remote Executor Scheduler</strong> above.</p>
+    <h3 class="h4">Connect from the browser</h3>
+    <p>Paste the printed Iroh ticket, for example <code>bcr-iroh-v1:eyJlbmRwb2ludCI6…</code>, into <strong>Build Event Backend</strong> above. The browser reaches the companion through the relay in the ticket. The companion reads and streams data from the backend’s local HTTP API. A companion restart revokes previously issued tickets.</p>
+  </section>
+{/template}
+
+{template localFilesSetup visibility="private"}
+  <section aria-label="Local file tools">
+    <p>Run these commands in your workspace, then drop the generated file into the corresponding tool.</p>
+    <p><a href="/tools/query">Query</a></p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel query "deps(//absl/strings)" --output=proto > query.pb'}
+      {/param}
+    {/call}
+    <p><a href="/tools/action-query">Action Query</a></p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel aquery "deps(//pkg:target)" --output=proto > actions.pb'}
+      {/param}
+    {/call}
+    <p><a href="/tools/execution-log">Execution Log</a></p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //pkg:target --execution_log_compact_file=execution.log.zst'}
+      {/param}
+    {/call}
+    <p><a href="/tools/command-profile">Command Profile</a></p>
+    {call setupCode}
+      {param command kind="text"}
+        {'bazel build //pkg:target --profile=command.profile.gz'}
+      {/param}
+    {/call}
+    <p>Bazel also keeps the latest trace at <code>{'$(bazel info output_base)/command.profile.gz'}</code>.</p>
+  </section>
+{/template}

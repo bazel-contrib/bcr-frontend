@@ -25,6 +25,14 @@ function timestampMillis(timestamp) {
 }
 
 /**
+ * @param {string} path
+ * @return {string}
+ */
+function invocationOutputPath(path) {
+	return path.replace(/^\.\//, "").replace(/^\/.*\/execroot\/[^/]+\//, "");
+}
+
+/**
  * @param {number} millis
  * @return {string}
  */
@@ -84,6 +92,7 @@ function summaryTime(summary, field) {
 }
 
 exports.timestampMillis = timestampMillis;
+exports.invocationOutputPath = invocationOutputPath;
 exports.validDateMillis = validDateMillis;
 exports.formatElapsed = formatElapsed;
 exports.formatTimestamp = formatTimestamp;

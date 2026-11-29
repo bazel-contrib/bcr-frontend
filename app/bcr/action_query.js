@@ -13,16 +13,21 @@ const events = goog.requireType("goog.events");
 const soy = goog.require("goog.soy");
 const { Component } = goog.require("stack.ui");
 const { actionQuery } = goog.require("soy.bcrfrontend.actionQuery");
+const { forcePositions } = goog.require("bcrfrontend.forceGraph");
 const { mnemonicColor } = goog.require("bcrfrontend.actionColors");
 const { renderMnemonicFilters } = goog.require("bcrfrontend.mnemonicFilters");
 
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
-const NODE_WIDTH = 186;
-const NODE_HEIGHT = 50;
-const DOT_RADIUS = 6;
-const COLUMN_GAP = 62;
-const ROW_GAP = 20;
-const PADDING = 24;
+const {
+	NODE_WIDTH,
+	NODE_HEIGHT,
+	DOT_RADIUS,
+	COLUMN_GAP,
+	PADDING,
+	topologicalRanks,
+	rankConnectedComponents,
+	placeRanks,
+} = goog.require("bcrfrontend.rankedGraph");
 const TITLE_SCALE = 0.35;
 const DETAILS_SCALE = 0.5;
 const SUBGRAPH_INSET = 20;
@@ -75,9 +80,9 @@ let ActionGraph;
  * the producers of some inputs. Those inputs contribute no edges.
  *
  * @param {!ActionGraphContainer} container
- * @return {?ActionGraph}
+ * @return {{nodes: !Array<!ActionNode>, artifactPath: function(number):string}}
  */
-function layoutActionGraph(container) {
+function resolveActionGraph(container) {
 	/** @type {!Map<number, string>} */
 	const labels = new Map();
 	for (const target of container.getTargetsList())
@@ -165,30 +170,16 @@ function layoutActionGraph(container) {
 		const primary = node.action.getPrimaryOutputId();
 		if (primary) node.output = artifactPath(primary);
 	}
-	return positionActionNodes(nodes, artifactPath);
+	return { nodes, artifactPath };
 }
 
 /**
- * @param {!Array<number>} remaining
- * @param {!Array<!Array<number>>} consumers
- * @return {?Array<number>}
+ * @param {!ActionGraphContainer} container
+ * @return {?ActionGraph}
  */
-function topologicalRanks(remaining, consumers) {
-	/** @type {!Array<number>} */
-	const ranks = Array.from({ length: remaining.length }, () => 0);
-	/** @type {!Array<number>} */
-	const ready = [];
-	for (let i = 0; i < remaining.length; i++) {
-		if (remaining[i] === 0) ready.push(i);
-	}
-	for (let i = 0; i < ready.length; i++) {
-		const producer = ready[i];
-		for (const index of consumers[producer]) {
-			ranks[index] = Math.max(ranks[index], ranks[producer] + 1);
-			if (--remaining[index] === 0) ready.push(index);
-		}
-	}
-	return ready.length === remaining.length ? ranks : null;
+function layoutActionGraph(container) {
+	const { nodes, artifactPath } = resolveActionGraph(container);
+	return positionActionNodes(nodes, artifactPath);
 }
 
 /**
@@ -206,49 +197,24 @@ function positionActionNodes(nodes, artifactPath, packageView = false) {
 		topologicalRanks(
 			indegrees,
 			nodes.map((node) => node.consumers),
-		) || (packageView ? rankPackageComponents(nodes) : null);
+		) ||
+		(packageView
+			? rankConnectedComponents(
+					nodes.map((node) => node.consumers),
+					nodes.map((node) => Array.from(node.inputs)),
+				)
+			: null);
 	if (!ranks) return null;
-	/** @type {!Array<!Array<!ActionNode>>} */
-	const layers = [];
-	let maxLayerSize = 0;
-	for (let i = 0; i < nodes.length; i++) {
-		const node = nodes[i];
-		node.rank = ranks[i];
-		const layer = layers[node.rank] ?? (layers[node.rank] = []);
-		layer.push(node);
-		maxLayerSize = Math.max(maxLayerSize, layer.length);
-	}
-	// Wrap wide layers into several columns, preserving the order of layers.
-	const rowLimit = Math.max(
-		8,
-		Math.ceil(
-			Math.sqrt(
-				(maxLayerSize * (NODE_WIDTH + COLUMN_GAP)) / (NODE_HEIGHT + ROW_GAP),
-			),
-		),
+	const { positions, width, height } = placeRanks(
+		ranks,
+		nodes.map((node) => node.compact),
 	);
-	/** @type {number} */
-	let columnLeft = PADDING;
-	let height = 0;
-	for (const layer of layers) {
-		for (let start = 0; start < layer.length; start += rowLimit) {
-			const column = layer.slice(start, start + rowLimit);
-			const columnWidth = column.every((node) => node.compact)
-				? DOT_RADIUS * 2
-				: NODE_WIDTH;
-			let rowTop = PADDING;
-			for (const node of column) {
-				const rowHeight = node.compact ? DOT_RADIUS * 2 : NODE_HEIGHT;
-				node.x = columnLeft + columnWidth / 2;
-				node.y = rowTop + rowHeight / 2;
-				rowTop += rowHeight + ROW_GAP;
-			}
-			columnLeft += columnWidth + COLUMN_GAP;
-			height = Math.max(height, rowTop - ROW_GAP + PADDING);
-		}
-	}
-	const width = nodes.length ? columnLeft - COLUMN_GAP + PADDING : 0;
-	for (const node of nodes) node.x = width - node.x;
+	nodes.forEach((node, index) => {
+		const position = positions[index];
+		node.rank = position.rank;
+		node.x = width - position.x;
+		node.y = position.y;
+	});
 	return {
 		nodes,
 		edgeCount,
@@ -303,111 +269,17 @@ async function forceLayout(graph, current) {
 	if (count < 2) return graph;
 	const stepX = NODE_WIDTH + 32;
 	const stepY = NODE_HEIGHT + 32;
-	const columns = Math.max(2, Math.ceil(Math.sqrt((count * stepY) / stepX)));
-	const rows = Math.ceil(count / columns);
-	const stride = Math.ceil(columns / 2) + 4;
-	const x = new Float64Array(count);
-	const y = new Float64Array(count);
-	const vx = new Float64Array(count);
-	const vy = new Float64Array(count);
-	const fx = new Float64Array(count);
-	const fy = new Float64Array(count);
-	const degree = graph.nodes.map((node) =>
-		Math.max(1, node.inputs.size + node.consumers.length),
+	const positions = await forcePositions(
+		graph.nodes.map((node) => node.inputs),
+		graph.nodes.map((node) => node.consumers),
+		graph.edgeCount,
+		stepX,
+		stepY,
+		current,
 	);
-
-	// Seed with connected actions close to one another, with reproducible offsets.
-	const seen = new Uint8Array(count);
-	/** @type {!Array<number>} */
-	const order = [];
-	const enqueue = (/** number */ neighbor) => {
-		if (seen[neighbor]) return;
-		seen[neighbor] = 1;
-		order.push(neighbor);
-	};
-	for (let i = 0; i < count; i++) {
-		if (seen[i]) continue;
-		seen[i] = 1;
-		let position = order.length;
-		order.push(i);
-		for (; position < order.length; position++) {
-			const node = graph.nodes[order[position]];
-			node.inputs.forEach(enqueue);
-			node.consumers.forEach(enqueue);
-		}
-	}
-	order.forEach((index, slot) => {
-		x[index] = (slot % columns) + 0.18 * Math.sin(index * 2.4);
-		y[index] = Math.floor(slot / columns) + 0.18 * Math.cos(index * 2.4);
-	});
-
-	const passes = Math.max(
-		8,
-		Math.min(72, Math.floor(650000 / (count + graph.edgeCount))),
-	);
+	if (!positions) return null;
+	const { x, y, columns, rows } = positions;
 	let sliceStart = performance.now();
-	for (let pass = 0; pass < passes; pass++) {
-		/** @type {!Map<number, {x: number, y: number, count: number}>} */
-		const cells = new Map();
-		for (let i = 0; i < count; i++) {
-			const key =
-				Math.floor((x[i] + 2) / 2) + stride * Math.floor((y[i] + 2) / 2);
-			const cell = cells.get(key) || { x: 0, y: 0, count: 0 };
-			cell.x += x[i];
-			cell.y += y[i];
-			cell.count++;
-			cells.set(key, cell);
-			fx[i] = ((columns - 1) / 2 - x[i]) * 0.006;
-			fy[i] = ((rows - 1) / 2 - y[i]) * 0.006;
-		}
-		for (let i = 0; i < count; i++) {
-			const key =
-				Math.floor((x[i] + 2) / 2) + stride * Math.floor((y[i] + 2) / 2);
-			for (let row = -1; row <= 1; row++) {
-				for (let col = -1; col <= 1; col++) {
-					const cell = cells.get(key + row * stride + col);
-					if (!cell) continue;
-					const self = row === 0 && col === 0 ? 1 : 0;
-					const neighbors = cell.count - self;
-					if (!neighbors) continue;
-					const dx = (x[i] * cell.count - cell.x) / neighbors;
-					const dy = (y[i] * cell.count - cell.y) / neighbors;
-					const distance = Math.max(0.12, Math.hypot(dx, dy));
-					const repulsion =
-						(0.16 * Math.min(neighbors, 6) * Math.max(0, 1.65 - distance)) /
-						distance;
-					fx[i] += dx * repulsion;
-					fy[i] += dy * repulsion;
-				}
-			}
-			for (const j of graph.nodes[i].consumers) {
-				const dx = x[j] - x[i];
-				const dy = y[j] - y[i];
-				const distance = Math.max(0.12, Math.hypot(dx, dy));
-				const spring =
-					(0.28 * (distance - 1.3)) /
-					(distance * Math.sqrt(Math.max(degree[i], degree[j])));
-				fx[i] += dx * spring;
-				fy[i] += dy * spring;
-				fx[j] -= dx * spring;
-				fy[j] -= dy * spring;
-			}
-		}
-		const cooling = 0.1 + 0.4 * (1 - pass / passes);
-		for (let i = 0; i < count; i++) {
-			vx[i] = Math.max(-cooling, Math.min(cooling, (vx[i] + fx[i]) * 0.58));
-			vy[i] = Math.max(-cooling, Math.min(cooling, (vy[i] + fy[i]) * 0.58));
-			x[i] = Math.max(-1, Math.min(columns, x[i] + vx[i]));
-			y[i] = Math.max(-1, Math.min(rows, y[i] + vy[i]));
-		}
-		if (performance.now() - sliceStart >= 10) {
-			await new Promise((/** function(number):void */ resolve) =>
-				requestAnimationFrame(resolve),
-			);
-			if (!current()) return null;
-			sliceStart = performance.now();
-		}
-	}
 
 	let left = Infinity;
 	let top = Infinity;
@@ -476,70 +348,6 @@ async function forceLayout(graph, current) {
 		height: bottom - top + 2 * PADDING,
 		forceDirected: true,
 	};
-}
-
-/**
- * A package can both produce for and consume from another package, even when
- * the action graph is acyclic. Rank strongly connected components together.
- * @param {!Array<!ActionNode>} nodes
- * @return {!Array<number>}
- */
-function rankPackageComponents(nodes) {
-	const visited = new Uint8Array(nodes.length);
-	/** @type {!Array<number>} */
-	const finished = [];
-	for (let start = 0; start < nodes.length; start++) {
-		/** @type {!Array<number>} */
-		const pending = [start];
-		while (pending.length) {
-			const node = /** @type {number} */ (pending.pop());
-			if (node < 0) {
-				finished.push(~node);
-			} else if (!visited[node]) {
-				visited[node] = 1;
-				pending.push(~node);
-				for (const consumer of nodes[node].consumers) pending.push(consumer);
-			}
-		}
-	}
-	const component = new Int32Array(nodes.length).fill(-1);
-	let count = 0;
-	for (let i = finished.length - 1; i >= 0; i--) {
-		const start = finished[i];
-		if (component[start] >= 0) continue;
-		/** @type {!Array<number>} */
-		const pending = [start];
-		component[start] = count;
-		while (pending.length) {
-			const node = /** @type {number} */ (pending.pop());
-			for (const input of nodes[node].inputs) {
-				if (component[input] >= 0) continue;
-				component[input] = count;
-				pending.push(input);
-			}
-		}
-		count++;
-	}
-	/** @type {!Array<!Set<number>>} */
-	const links = Array.from({ length: count }, () => new Set());
-	/** @type {!Array<number>} */
-	const indegrees = Array.from({ length: count }, () => 0);
-	nodes.forEach((node, index) => {
-		const from = component[index];
-		for (const consumer of node.consumers) {
-			const to = component[consumer];
-			if (from === to || links[from].has(to)) continue;
-			links[from].add(to);
-			indegrees[to]++;
-		}
-	});
-	const ranks = /** @type {!Array<number>} */ (
-		topologicalRanks(
-			indegrees,
-			links.map((link) => Array.from(link)),
-		)
-	);
-	return nodes.map((_, index) => ranks[component[index]]);
 }
 
 /**
@@ -666,6 +474,14 @@ function suppressActions(graph, suppressed) {
 }
 
 class ActionQuery extends Component {
+	/**
+	 * @param {!Uint8Array} bytes
+	 * @return {{nodes: !Array<!ActionNode>, artifactPath: function(number):string}}
+	 */
+	static resolve(bytes) {
+		return resolveActionGraph(ActionGraphContainer.deserializeBinary(bytes));
+	}
+
 	/** @param {?dom.DomHelper=} opt_domHelper */
 	constructor(opt_domHelper) {
 		super(opt_domHelper);
