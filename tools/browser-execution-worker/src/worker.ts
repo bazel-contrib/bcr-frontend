@@ -1,4 +1,5 @@
 import { signalWithTimeout } from "./abort.js";
+import { encodeDirectory, encodeTree, maxOutputBytes, type GuestOutputNode } from "./output-tree.js";
 import { BrowserBlobCache } from "./blob-cache.js";
 import type { GuestAction, GuestMemory, GuestPhase } from "./guest.js";
 import { runAction } from "./runner.js";
@@ -51,7 +52,6 @@ export interface WorkerStats {
 
 const bytesPerMiB = 1024 * 1024;
 export const defaultInputLimitMiB = 64;
-const maxOutputBytes = 32 * 1024 * 1024;
 const maxInputTreeBytes = 8 * 1024 * 1024;
 const inputCacheBatchSize = 32;
 const inputFetchConcurrency = 8;
@@ -357,9 +357,40 @@ export class BrowserWorker {
     for (const file of actionResult.outputs) {
       outputFiles.push({ path: file.path, digest: await put(file.bytes), isExecutable: file.executable });
     }
+
+    const outputDirectories = [];
+    for (const { path, children } of actionResult.outputDirectories ?? []) {
+      const directories: Uint8Array[] = [];
+      const known = new Set<string>();
+      const archive = async (entries: GuestOutputNode[]): Promise<Uint8Array<ArrayBuffer>> => {
+        const files = [], subdirectories = [], symlinks = [];
+        for (const entry of entries) {
+          if (entry.type === "file") {
+            files.push({ name: entry.name, digest: await put(entry.bytes), executable: entry.executable });
+          } else if (entry.type === "directory") {
+            const bytes = await archive(entry.children);
+            const hash = await sha256(bytes);
+            if (!known.has(hash)) {
+              known.add(hash);
+              directories.push(bytes);
+            }
+            subdirectories.push({ name: entry.name, digest: { hash, sizeBytes: String(bytes.length) } });
+          } else {
+            symlinks.push({ name: entry.name, target: entry.target });
+          }
+        }
+        return encodeDirectory(files, subdirectories, symlinks);
+      };
+      const root = await archive(children);
+      outputDirectories.push({ path, treeDigest: await put(encodeTree(root, directories)) });
+    }
+
     const stdoutDigest = actionResult.stdout.length ? await put(actionResult.stdout) : undefined;
     const stderrDigest = actionResult.stderr.length ? await put(actionResult.stderr) : undefined;
-    return { exitCode: actionResult.exitCode, outputFiles, stdoutDigest, stderrDigest };
+    return {
+      exitCode: actionResult.exitCode, outputFiles, outputDirectories, outputSymlinks: actionResult.outputSymlinks,
+      stdoutDigest, stderrDigest,
+    };
   }
 
   async run() {
