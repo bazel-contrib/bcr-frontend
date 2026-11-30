@@ -215,9 +215,8 @@ export class BrowserWorker {
     let nodes = 0;
     const files: { path: string; executable: boolean; digest: Digest; size: number; key: string }[] = [];
 
-    const stage = async (digest: Digest, base: string, depth: number) => {
-      if (depth > 64) throw new Error("Action input directory is nested too deeply");
-      const directory = decodeDirectory(await fetchBlob(digest));
+    const pendingDirectories = [{ digest: action.inputs, base: "", depth: 0 }];
+    const stage = (directory: ReturnType<typeof decodeDirectory>, base: string, depth: number) => {
       nodes += directory.files.length + directory.directories.length + directory.symlinks.length;
       if (nodes > 10_000) throw new Error("Action has too many inputs for a browser worker");
       const names = new Set<string>();
@@ -238,10 +237,22 @@ export class BrowserWorker {
       for (const subdirectory of directory.directories) {
         const path = child(subdirectory.name);
         directories.push(path);
-        await stage(subdirectory.digest, `${path}/`, depth + 1);
+        if (depth === 64) throw new Error("Action input directory is nested too deeply");
+        pendingDirectories.push({ digest: subdirectory.digest, base: `${path}/`, depth: depth + 1 });
       }
     };
-    await stage(action.inputs, "", 0);
+    for (let start = 0; start < pendingDirectories.length;) {
+      const batch = pendingDirectories.slice(start, start + inputFetchConcurrency);
+      const results = await Promise.allSettled(batch.map(async ({ digest }) => {
+        return decodeDirectory(await fetchBlob(digest));
+      }));
+      for (const [index, result] of results.entries()) {
+        if (result.status === "rejected") throw result.reason;
+        const { base, depth } = batch[index];
+        stage(result.value, base, depth);
+      }
+      start += batch.length;
+    }
     actionStats.inputBytes = inputBytes;
     for (let start = 0; start < files.length; start += inputCacheBatchSize) {
       signal.throwIfAborted();
