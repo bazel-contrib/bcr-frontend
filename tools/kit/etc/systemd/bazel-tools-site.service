@@ -1,0 +1,10 @@
+[Unit]
+Description=Bazel Tools frontend
+
+[Service]
+ExecStart="@KIT@/bin/run-service" site
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

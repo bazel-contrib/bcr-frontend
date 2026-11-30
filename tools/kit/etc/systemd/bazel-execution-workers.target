@@ -1,0 +1,5 @@
+[Unit]
+Description=Bazel remote execution workers
+
+[Install]
+WantedBy=default.target

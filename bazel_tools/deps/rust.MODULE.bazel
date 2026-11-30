@@ -12,6 +12,8 @@ crate.from_cargo(
     cargo_toml = "//:Cargo.toml",
     platform_triples = [
         "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
         "x86_64-unknown-linux-gnu",
     ],
 )
@@ -38,7 +40,12 @@ crate.from_cargo(
     name = "remote_execution_worker_crates",
     cargo_lock = "//tools/remote-execution-worker:Cargo.lock",
     cargo_toml = "//tools/remote-execution-worker:Cargo.toml",
-    platform_triples = ["x86_64-unknown-linux-gnu"],
+    platform_triples = [
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+    ],
 )
 use_repo(crate, "crates", "invocation_iroh_crates", "remote_execution_worker_crates")
 

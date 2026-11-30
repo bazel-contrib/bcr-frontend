@@ -1,0 +1,11 @@
+[Unit]
+Description=Bazel backend
+
+[Service]
+ExecStart="@KIT@/bin/run-service" backend
+UMask=0077
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

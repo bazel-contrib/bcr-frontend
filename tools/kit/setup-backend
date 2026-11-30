@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/setup-common.sh"
+source "$kit/etc/install-services.sh"
+
+require_user
+need openssl
+
+# Restore previous choices when reconfiguring an existing installation.
+if [[ -f "$kit/etc/backend.conf" ]]; then source "$kit/etc/backend.conf"; fi
+hostname "Frontend hostname" "${site_host:-bazel.example.com}"; site_host=$answer
+hostname "HTTP APIs hostname" "${http_host:-invoke.$site_host}"; http_host=$answer
+hostname "Build Events gRPC hostname" "${bes_host:-build-events.$site_host}"; bes_host=$answer
+hostname "Remote Cache gRPC hostname" "${cache_host:-remote-cache.$site_host}"; cache_host=$answer
+hostname "Remote Execution gRPC hostname" "${execution_host:-remote-execution.$site_host}"; execution_host=$answer
+hostname "Bazel Frontend agent gRPC hostname" "${agent_host:-agent.$site_host}"; agent_host=$answer
+
+port "Frontend loopback port" "${site_port:-8081}"; site_port=$answer
+port "Shared HTTP APIs loopback port" "${http_port:-1974}"; http_port=$answer
+port "Build Events loopback port" "${bes_port:-1973}"; bes_port=$answer
+port "Remote Cache loopback port" "${cache_port:-1972}"; cache_port=$answer
+port "Remote Execution loopback port" "${execution_port:-1971}"; execution_port=$answer
+port "Iroh gateway's worker API loopback port" "${gateway_port:-2976}"; gateway_port=$answer
+port "Bazel Frontend agent loopback port" "${agent_port:-1975}"; agent_port=$answer
+
+unique_values() {
+  local kind=$1 item seen=' '
+  shift
+  for item in "$@"; do
+    [[ $seen != *" $item "* ]] || die "$kind must be distinct: $item"
+    seen="$seen$item "
+  done
+}
+unique_values Hostnames "$site_host" "$http_host" "$bes_host" "$cache_host" "$execution_host" "$agent_host"
+unique_values Ports "$site_port" "$http_port" "$bes_port" "$cache_port" "$execution_port" "$gateway_port" "$agent_port"
+
+prompt "SQLite and frontend agent state directory" "${db_dir:-$kit/var/db}"; db_dir=$answer
+prompt "Standalone cache directory" "${cache_dir:-$kit/var/cache}"; cache_dir=$answer
+prompt "Remote Execution cache directory" "${execution_cache_dir:-$kit/var/execution-cache}"; execution_cache_dir=$answer
+prompt "Iroh relay URL" "${relay:-}"; relay=$answer
+[[ $relay =~ ^https://[^[:space:]]+$ || $relay =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]] ||
+  die "Enter an HTTPS Iroh relay or a loopback HTTP test relay."
+prompt "REAPI instance name" "${instance:-builds}"; instance=$answer
+prompt "Native Linux pool ID" "${pool:-linux}"; pool=$answer
+for id in "$instance" "$pool"; do
+  [[ $id =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$ ]] || die "Use an alphanumeric instance name and pool ID (dots, underscores, and dashes are accepted)."
+done
+
+case $(uname -m) in
+  arm64|aarch64) default_arch=aarch64 ;;
+  *) default_arch=x86_64 ;;
+esac
+prompt "Linux worker architecture (x86_64/aarch64)" "${worker_arch:-$default_arch}"; worker_arch=$answer
+case $worker_arch in
+  x86_64|aarch64) ;;
+  *) die "Choose x86_64 or aarch64 for this pool." ;;
+esac
+
+for directory in "$db_dir" "$cache_dir" "$execution_cache_dir"; do
+  absolute_path "$directory"
+  mkdir -p -- "$directory"
+done
+[[ $(cd "$cache_dir" && pwd -P) != "$(cd "$execution_cache_dir" && pwd -P)" ]] ||
+  die "Use different directories for the standalone cache and execution cache."
+
+tokens="$kit/etc/tokens"
+private_directory "$tokens"
+private_directory "$kit/etc/tickets"
+for role in bes-client cache-client execution-client execution-viewer execution-admin frontend-agent frontend-control iroh-enrollment; do
+  file="$tokens/$role"
+  [[ ! -L $file ]] || die "Expected a regular token file: $file"
+  if [[ ! -e $file ]]; then
+    temporary=$(mktemp "$tokens/.token.XXXXXXXX")
+    openssl rand -hex 32 > "$temporary"
+    mv -- "$temporary" "$file"
+  fi
+  [[ -f $file && $(cat "$file") =~ ^[0-9a-f]{64}$ ]] || die "Expected a 32-byte hexadecimal token in $file"
+  chmod 600 -- "$file"
+done
+
+config=$(mktemp "$kit/etc/.backend.XXXXXXXX")
+for key in site_host http_host bes_host cache_host execution_host agent_host site_port http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_arch; do
+  printf '%s=%q\n' "$key" "${!key}"
+done > "$config"
+mv -- "$config" "$kit/etc/backend.conf"
+
+# Caddy provides authentication for the standalone BES and cache listeners.
+# The scheduler and Bazel Frontend agent authenticate their own RPCs.
+caddy=$(mktemp "$kit/etc/.Caddyfile.XXXXXXXX")
+cat > "$caddy" <<CADDY
+{
+	auto_https disable_redirects
+	cert_issuer acme {
+		disable_http_challenge
+	}
+}
+
+$site_host {
+	reverse_proxy 127.0.0.1:$site_port
+}
+
+$http_host {
+	reverse_proxy 127.0.0.1:$http_port
+}
+
+$bes_host {
+	@client header Authorization "Bearer $(cat "$tokens/bes-client")"
+	handle @client {
+		reverse_proxy h2c://127.0.0.1:$bes_port
+	}
+	respond 401
+}
+
+$cache_host {
+	@client header Authorization "Bearer $(cat "$tokens/cache-client")"
+	handle @client {
+		reverse_proxy h2c://127.0.0.1:$cache_port
+	}
+	respond 401
+}
+
+$execution_host {
+	reverse_proxy h2c://127.0.0.1:$execution_port
+}
+
+$agent_host {
+	reverse_proxy h2c://127.0.0.1:$agent_port
+}
+CADDY
+mv -- "$caddy" "$kit/etc/Caddyfile"
+
+bazelrc=$(mktemp "$kit/etc/.client-bazelrc.XXXXXXXX")
+cat > "$bazelrc" <<BAZELRC
+build:kit-bes --bes_backend=grpcs://$bes_host
+build:kit-bes --bes_header="authorization=Bearer $(cat "$tokens/bes-client")"
+build:kit-cache --remote_cache=grpcs://$cache_host
+build:kit-cache --remote_cache_header="authorization=Bearer $(cat "$tokens/cache-client")"
+build:kit-exec --remote_executor=grpcs://$execution_host
+build:kit-exec --remote_cache=grpcs://$execution_host
+build:kit-exec --remote_instance_name=$instance
+build:kit-exec --remote_header="authorization=Bearer $(cat "$tokens/execution-client")"
+build:kit-exec --remote_default_exec_properties=OSFamily=Linux
+build:kit-exec --remote_default_exec_properties=Arch=$worker_arch
+BAZELRC
+mv -- "$bazelrc" "$kit/etc/client.bazelrc"
+
+admin_request() {
+  printf 'header = "Authorization: Bearer %s"\n' "$(cat "$tokens/execution-admin")" |
+    curl -q --noproxy '*' --fail --silent --show-error --max-time 5 --config - \
+      "http://127.0.0.1:$http_port/api/remote-execution/admin/$1" "${@:2}"
+}
+
+bootstrap_pool() {
+  local attempt pools instances gateway_id
+  local id_file="$kit/etc/tickets/gateway.id"
+  for ((attempt=0; attempt<40; attempt++)); do
+    if [[ -s $id_file && -s "$kit/etc/tickets/pool-$pool.ticket" ]] &&
+       instances=$(admin_request instances 2>/dev/null); then
+      break
+    fi
+    sleep 1
+  done
+  ((attempt < 40)) || die "Backend or Iroh gateway did not become ready. Check the service logs and rerun setup."
+  read -r gateway_id < "$id_file"
+  if ! jq -e --arg name "$instance" '.instances // [] | any(.name == $name)' <<< "$instances" >/dev/null; then
+    admin_request instances -X PUT -H "Content-Type: application/json" --data-binary "$(jq -nc --arg name "$instance" '{name: $name, displayName: $name}')"
+  fi
+  pools=$(admin_request pools)
+  if jq -e --arg id "$pool" '.pools // [] | any(.id == $id)' <<< "$pools" >/dev/null; then
+    jq -e --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --arg arch "$worker_arch" \
+      '.pools | any(.id == $id and .instance == $instance and .iroh_gateway_id == $gateway and .platform.Arch == $arch and (.browser | not))' \
+      <<< "$pools" >/dev/null || die "Pool $pool already exists with different settings. Choose another pool ID or update the pool in the UI."
+  else
+    admin_request pools -X POST -H "Content-Type: application/json" --data-binary "$(jq -nc --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --arg arch "$worker_arch" \
+      '{id: $id, name: $id, instance: $instance, iroh_gateway_id: $gateway, platform: {OSFamily: "Linux", Arch: $arch}}')"
+  fi
+  printf 'Worker pool ready. Ticket: %s\n' "$kit/etc/tickets/pool-$pool.ticket"
+}
+
+printf 'Generated %s and %s\n' "$kit/etc/Caddyfile" "$kit/etc/client.bazelrc"
+prompt "Install and start backend services now? (y/n)" y
+case $answer in
+  y|Y|yes|YES)
+    need curl
+    need jq
+    start_services
+    bootstrap_pool
+    ;;
+  n|N|no|NO) ;;
+  *) die "Enter y or n." ;;
+esac
+printf 'Tools UI: https://%s\nScheduler HTTP: https://%s\n' "$site_host" "$http_host"

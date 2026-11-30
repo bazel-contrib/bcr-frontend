@@ -1,0 +1,9 @@
+[Unit]
+Description=Bazel remote execution worker %i
+PartOf=bazel-execution-workers.target
+
+[Service]
+ExecStart="@KIT@/bin/run-service" worker %i
+UMask=0077
+Restart=on-failure
+RestartSec=3s

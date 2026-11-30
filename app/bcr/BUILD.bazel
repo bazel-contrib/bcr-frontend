@@ -576,6 +576,7 @@ prerender_pages(
 # ProTip: bazel run //app/bcr:release for development server
 release_archive(
     name = "release",
+    visibility = ["//tools/kit:__pkg__"],
     srcs = RELEASE_SRCS,
     asset_trees = ["//tools/browser-execution-worker:site_assets"],
     bazel_flag_db_file = ":bazel_flag_db",
