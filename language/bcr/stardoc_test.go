@@ -1,10 +1,72 @@
 package bcr
 
 import (
+	"flag"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	bzpb "github.com/bazel-contrib/bcr-frontend/build/stack/bazel/registry/v1"
 )
+
+func TestPrepareBzlRepositoriesRefreshSourceURLs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead {
+			t.Errorf("request method = %s, want HEAD", r.Method)
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		wantRepos int
+		wantCode  int32
+	}{
+		{name: "cached", wantRepos: 2, wantCode: http.StatusOK},
+		{name: "refresh", args: []string{"--refresh-source-urls"}, wantRepos: 0, wantCode: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ext := NewLanguage().(*bcrExtension)
+			flags := flag.NewFlagSet("bcr", flag.ContinueOnError)
+			ext.RegisterFlags(flags, "update", nil)
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+
+			localURL := server.URL + "/local.tar.gz"
+			backupURL := server.URL + "/snapshot.tar.gz"
+			for name, url := range map[string]string{"local": localURL, "snapshot": backupURL} {
+				id := newModuleID(name, "1.0.0")
+				version := &bzpb.ModuleVersion{Name: name, Version: "1.0.0"}
+				source := &bzpb.ModuleSource{Url: url}
+				ext.moduleIDsBySourceUrl[url] = []moduleID{id}
+				ext.moduleSourceRules[id] = newProtoRule(makeModuleSourceRule(version, source, "source.json"), source)
+			}
+			ext.resourceStatusByUrl[localURL] = &bzpb.ResourceStatus{Url: localURL, Code: http.StatusOK}
+			ext.backupRegistry = &bzpb.Registry{Modules: []*bzpb.Module{{
+				Name: "snapshot",
+				Versions: []*bzpb.ModuleVersion{{
+					Version: "1.0.0",
+					Source: &bzpb.ModuleSource{
+						Url:       backupURL,
+						UrlStatus: &bzpb.ResourceStatus{Url: backupURL, Code: http.StatusOK},
+					},
+				}},
+			}}}
+
+			if repos := ext.prepareBzlRepositories(); len(repos) != tc.wantRepos {
+				t.Errorf("generated %d repositories, want %d", len(repos), tc.wantRepos)
+			}
+			for _, url := range []string{localURL, backupURL} {
+				if got := ext.resourceStatusByUrl[url].GetCode(); got != tc.wantCode {
+					t.Errorf("status for %s = %d, want %d", url, got, tc.wantCode)
+				}
+			}
+		})
+	}
+}
 
 func TestMakeOverlayBzlRepository(t *testing.T) {
 	const (

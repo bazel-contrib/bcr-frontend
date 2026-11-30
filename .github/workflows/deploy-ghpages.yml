@@ -32,6 +32,10 @@ on:
         description: "Comma-separated module name prefixes (e.g. 'rules_,bazel_')"
         required: false
         type: string
+      refresh_source_urls:
+        description: "Recheck source archive URLs instead of using cached statuses"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       bcr_commit:
@@ -44,6 +48,9 @@ on:
       docs_module_filter:
         required: false
         type: string
+      refresh_source_urls:
+        type: boolean
+        default: false
     secrets:
       BCR_AUTOMATION_TOKEN:
         required: true
@@ -106,6 +113,9 @@ jobs:
           fi
           if [ -n "${{ inputs.docs_module_filter }}" ]; then
             EXTRA_FLAGS="$EXTRA_FLAGS --docs-module-filter=${{ inputs.docs_module_filter }}"
+          fi
+          if [ "${{ inputs.refresh_source_urls }}" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --refresh-source-urls"
           fi
           echo "extra_flags=$EXTRA_FLAGS" >> $GITHUB_OUTPUT
 

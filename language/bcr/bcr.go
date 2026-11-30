@@ -61,6 +61,7 @@ type bcrExtension struct {
 	repoRoot                  string // copy of config.RepoRoot
 	modulesRoot               string
 	resourceStatusSetFile     string
+	refreshSourceURLs         bool
 	repositoryMetadataSetFile string
 	bazelReleaseSetFile       string
 	githubToken               string
@@ -119,6 +120,8 @@ func (ext *bcrExtension) RegisterFlags(fs *flag.FlagSet, cmd string, c *config.C
 		"registry-source-url", "https://registry.bazel.build/registry.pb.gz", "URL to fetch backup registry data from (for repository metadata fallback)")
 	fs.StringVar(&ext.resourceStatusSetFile,
 		"resource-status-set-file", "", "path to resource-status.json file containing cached http statuses for the registry URLs (helpful for development)")
+	fs.BoolVar(&ext.refreshSourceURLs,
+		"refresh-source-urls", false, "recheck source archive URLs without using statuses from the local cache or backup registry")
 	fs.StringVar(&ext.repositoryMetadataSetFile,
 		"repository-metadata-set-file", "", "path to repository-metadata.json file containing cached repository metadata (helpful for development)")
 	fs.StringVar(&ext.bazelReleaseSetFile,
