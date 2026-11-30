@@ -1,7 +1,7 @@
 load(":zip.bzl", "kit_zip")
 
 kit_zip(
-    name = "linux",
+    name = "systemd",
     os = "linux",
     files = {
         "//tools/kit:etc/systemd/bazel-backend.service": "etc/systemd/bazel-backend.service",
@@ -16,7 +16,7 @@ kit_zip(
 )
 
 kit_zip(
-    name = "macos",
+    name = "launchd",
     os = "osx",
     files = {
         "//tools/kit:etc/launchd/install.sh": "etc/install-services.sh",

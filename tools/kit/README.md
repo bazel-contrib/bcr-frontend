@@ -12,9 +12,9 @@ with the same OS and architecture as the destination.
 
 | Destination | Build on | Command |
 | --- | --- | --- |
-| Linux x86-64 | Linux x86-64 | `bazel build //tools/kit:linux --//app/bcr:release_type=dummy` |
-| Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/kit:linux --//app/bcr:release_type=dummy` |
-| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/kit:macos --//app/bcr:release_type=dummy` |
+| Linux x86-64 | Linux x86-64 | `bazel build //tools/kit:systemd --//app/bcr:release_type=dummy` |
+| Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/kit:systemd --//app/bcr:release_type=dummy` |
+| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/kit:launchd --//app/bcr:release_type=dummy` |
 
 On an Apple silicon Mac building for Linux ARM64, run the Linux command inside
 an ARM64 Linux VM. For Linux x86-64 from macOS, use an x86-64 Linux VM or builder.
@@ -23,8 +23,8 @@ package the full registry, initialize the registry submodule with
 `git submodule update --init data/bazel-central-registry` and omit the
 `release_type=dummy` flag.
 
-The output is `bazel-bin/tools/kit/bazel-kit-linux.zip` or
-`bazel-bin/tools/kit/bazel-kit-macos.zip`. The architecture follows the build
+The output is `bazel-bin/tools/kit/bazel-kit-systemd.zip` or
+`bazel-bin/tools/kit/bazel-kit-launchd.zip`. The architecture follows the build
 host, so include it in the filename if publishing multiple Linux or macOS ZIPs.
 Use a build environment with a compatible system C library for the Linux VM.
 
@@ -36,7 +36,7 @@ LaunchAgents, from a logged-in session. On Linux, use a systemd user session.
 Choose DNS names for the UI, shared HTTP APIs, and four public gRPC endpoints.
 
 ```sh
-unzip bazel-kit-linux.zip -d ~/bazel-kit  # use bazel-kit-macos.zip on macOS
+unzip bazel-kit-systemd.zip -d ~/bazel-kit  # use bazel-kit-launchd.zip on macOS
 cd ~/bazel-kit
 ./setup-backend
 ```

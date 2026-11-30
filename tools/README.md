@@ -4,7 +4,7 @@ This directory provides convenient aliases for running protocol buffer code gene
 
 ## Deployment kit
 
-Build `//tools/kit:linux` or `//tools/kit:macos` to package the backend,
+Build `//tools/kit:systemd` or `//tools/kit:launchd` to package the backend,
 Tools UI, and service installers. See the [kit guide](kit/README.md) for
 Linux x86-64, Linux ARM64, and macOS builds and setup.
 
