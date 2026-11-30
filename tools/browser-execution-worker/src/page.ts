@@ -1,3 +1,4 @@
+import { signalWithTimeout } from "./abort.js";
 import { maxCacheBytes } from "./blob-cache.js";
 import { runAction } from "./runner.js";
 import {
@@ -201,7 +202,7 @@ export async function mountRemoteWorker(root: HTMLElement, lifetime?: AbortSigna
     });
     status.textContent = "Checking guest support…";
     try {
-      const signal = AbortSignal.any([connection.signal, AbortSignal.timeout(30_000)]);
+      const signal = signalWithTimeout(connection.signal, 30_000);
       const distro = await guestImage(signal);
       const check = await runAction({ argv: ["/bin/uname", "-m"], inputs: [], outputs: [] }, signal, distro);
       if (check.exitCode || new TextDecoder().decode(check.stdout).trim() !== "aarch64") {
@@ -216,7 +217,7 @@ export async function mountRemoteWorker(root: HTMLElement, lifetime?: AbortSigna
         const attemptStarted = performance.now();
         try {
           credentials ??= invite
-            ? await enroll(invite, AbortSignal.any([connection.signal, AbortSignal.timeout(20_000)]))
+            ? await enroll(invite, signalWithTimeout(connection.signal, 20_000))
             : {
               origin: String(fields.get("origin")), workerId: String(fields.get("workerId")).trim(),
               token: String(fields.get("token")),
@@ -242,8 +243,8 @@ export async function mountRemoteWorker(root: HTMLElement, lifetime?: AbortSigna
           if (performance.now() - attemptStarted >= 30_000) retryDelay = 1000;
           status.textContent = `${error.message}. Rejoining in ${retryDelay / 1000} s…`;
           const jitter = Math.floor(Math.random() * 250);
-          const wait = AbortSignal.any([connection.signal, AbortSignal.timeout(retryDelay + jitter)]);
-          await new Promise<void>(resolve => wait.addEventListener("abort", () => resolve(), { once: true }));
+          const wait = signalWithTimeout(connection.signal, retryDelay + jitter);
+          if (!wait.aborted) await new Promise<void>(resolve => wait.addEventListener("abort", () => resolve(), { once: true }));
           retryDelay = Math.min(retryDelay * 2, 30_000);
         }
       }
@@ -274,7 +275,7 @@ export async function mountRemoteWorker(root: HTMLElement, lifetime?: AbortSigna
         ],
         symlinks: [{ path: "sub/alias", target: "input" }],
         outputs: ["result"],
-      }, AbortSignal.any([active.signal, AbortSignal.timeout(45_000)]), undefined, ({ message }) => {
+      }, signalWithTimeout(active.signal, 45_000), undefined, ({ message }) => {
         status.textContent = message + "…";
       });
       const decoder = new TextDecoder();
