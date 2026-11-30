@@ -60,6 +60,15 @@ function checkSymlink(path: string, target: string) {
   }
 }
 
+// Leave room in the 64 KiB kwtty OPEN frame for the session headers.
+const guestCommandFrameLimit = 48 * 1024;
+const actionCommandLimit = 2 * 1024 * 1024;
+
+function shellArgument(value: string) {
+  if (value.includes("\0")) throw new Error("Invalid action argument");
+  return "'" + value.replaceAll("'", "'\"'\"'") + "'";
+}
+
 export async function runGuestAction(
   action: GuestAction,
   signal: AbortSignal,
@@ -128,13 +137,31 @@ export async function runGuestAction(
       return `${name}=${value}`;
     });
     // The SDK supplies guest login defaults. env -i gives the action its declared environment.
+    const args = [...environment, ...action.argv];
+    const encoder = new TextEncoder();
+    const bytes = args.reduce((total, value) => {
+      if (value.includes("\0")) throw new Error("Invalid action argument");
+      // Include per-value kwtty framing and space for quoting large values.
+      return total + encoder.encode(value).length + 8;
+    }, 0);
+    if (bytes > actionCommandLimit) throw new Error("Action arguments and environment exceed the guest limit");
+    let executable = "env";
+    let argumentsToRun = ["-i", ...args];
+    if (bytes > guestCommandFrameLimit) {
+      const control = new MemoryFs();
+      const launch = "exec env -i " + args.map(shellArgument).join(" ") + "\n";
+      control.writeFile("/launch", launch, { mode: 0o400 });
+      await vm.mount("/.bcr-action", control, { timeout: 20_000 });
+      executable = "/bin/sh";
+      argumentsToRun = ["/.bcr-action/launch"];
+    }
     progress?.({ message: "Running guest command", phase: "execute" });
     if (memory) {
       sample();
       timer = setInterval(sample, 2000);
     }
     const commandSignal = executionTimeoutMs === undefined ? signal : signalWithTimeout(signal, executionTimeoutMs);
-    const result = await vm.exec("env", ["-i", ...environment, ...action.argv], {
+    const result = await vm.exec(executable, argumentsToRun, {
       cwd: `/work${cwd}`,
       user: "root",
       encoding: "buffer",
