@@ -37,8 +37,23 @@ prompt "Remote Execution cache directory" "${execution_cache_dir:-$kit/var/execu
 prompt "Iroh relay URL" "${relay:-}"; relay=$answer
 [[ $relay =~ ^https://[^[:space:]]+$ || $relay =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]] ||
   die "Enter an HTTPS Iroh relay or a loopback HTTP test relay."
-prompt "REAPI instance name" "${instance:-builds}"; instance=$answer
-prompt "Native Linux pool ID" "${pool:-linux}"; pool=$answer
+previous_worker_os=${worker_os:-Linux}
+case $(uname -s) in
+  Darwin)
+    worker_os=Darwin
+    default_instance=darwin-builds
+    default_pool=darwin
+    ;;
+  Linux)
+    worker_os=Linux
+    default_instance=builds
+    default_pool=linux
+    ;;
+  *) die "The backend kit requires Linux or macOS." ;;
+esac
+if [[ $worker_os != "$previous_worker_os" ]]; then unset instance pool xcode_build; fi
+prompt "REAPI instance name" "${instance:-$default_instance}"; instance=$answer
+prompt "$worker_os worker pool ID" "${pool:-$default_pool}"; pool=$answer
 for id in "$instance" "$pool"; do
   [[ $id =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$ ]] || die "Use an alphanumeric instance name and pool ID (dots, underscores, and dashes are accepted)."
 done
@@ -47,11 +62,19 @@ case $(uname -m) in
   arm64|aarch64) default_arch=aarch64 ;;
   *) default_arch=x86_64 ;;
 esac
-prompt "Linux worker architecture (x86_64/aarch64)" "${worker_arch:-$default_arch}"; worker_arch=$answer
+prompt "$worker_os worker architecture (x86_64/aarch64)" "${worker_arch:-$default_arch}"; worker_arch=$answer
 case $worker_arch in
   x86_64|aarch64) ;;
   *) die "Choose x86_64 or aarch64 for this pool." ;;
 esac
+
+if [[ $worker_os = Darwin ]]; then
+  detected_build=$(/usr/bin/xcodebuild -version 2>/dev/null | awk '/^Build version / {print $3}' || true)
+  prompt "Xcode build ID for the pool" "${xcode_build:-$detected_build}"; xcode_build=$answer
+  [[ $xcode_build =~ ^[a-zA-Z0-9]+$ ]] || die "Enter the Xcode build ID from xcodebuild -version."
+else
+  xcode_build=
+fi
 
 for directory in "$db_dir" "$cache_dir" "$execution_cache_dir"; do
   absolute_path "$directory"
@@ -76,7 +99,7 @@ for role in bes-client cache-client execution-client execution-viewer execution-
 done
 
 config=$(mktemp "$kit/etc/.backend.XXXXXXXX")
-for key in site_host bes_host cache_host execution_host agent_host http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_arch; do
+for key in site_host bes_host cache_host execution_host agent_host http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_os worker_arch xcode_build; do
   printf '%s=%q\n' "$key" "${!key}"
 done > "$config"
 mv -- "$config" "$kit/etc/backend.conf"
@@ -132,9 +155,12 @@ build:kit-exec --remote_executor=grpcs://$execution_host
 build:kit-exec --remote_cache=grpcs://$execution_host
 build:kit-exec --remote_instance_name=$instance
 build:kit-exec --remote_header="authorization=Bearer $(cat "$tokens/execution-client")"
-build:kit-exec --remote_default_exec_properties=OSFamily=Linux
+build:kit-exec --remote_default_exec_properties=OSFamily=$worker_os
 build:kit-exec --remote_default_exec_properties=Arch=$worker_arch
 BAZELRC
+if [[ -n $xcode_build ]]; then
+  printf 'build:kit-exec --remote_default_exec_properties=XcodeBuild=%s\n' "$xcode_build" >> "$bazelrc"
+fi
 mv -- "$bazelrc" "$kit/etc/client.bazelrc"
 
 admin_request() {
@@ -144,7 +170,9 @@ admin_request() {
 }
 
 bootstrap_pool() {
-  local attempt pools instances gateway_id
+  local attempt pools instances gateway_id platform
+  platform=$(jq -nc --arg os "$worker_os" --arg arch "$worker_arch" --arg xcode "$xcode_build" '
+    {OSFamily: $os, Arch: $arch} + (if $xcode == "" then {} else {XcodeBuild: $xcode} end)')
   local id_file="$kit/etc/tickets/gateway.id"
   for ((attempt=0; attempt<40; attempt++)); do
     if [[ -s $id_file && -s "$kit/etc/tickets/pool-$pool.ticket" ]] &&
@@ -160,12 +188,12 @@ bootstrap_pool() {
   fi
   pools=$(admin_request pools)
   if jq -e --arg id "$pool" '.pools // [] | any(.id == $id)' <<< "$pools" >/dev/null; then
-    jq -e --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --arg arch "$worker_arch" \
-      '.pools | any(.id == $id and .instance == $instance and .iroh_gateway_id == $gateway and .platform.Arch == $arch and (.browser | not))' \
+    jq -e --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --argjson platform "$platform" \
+      '.pools | any(.id == $id and .instance == $instance and .iroh_gateway_id == $gateway and .platform == $platform and (.browser | not))' \
       <<< "$pools" >/dev/null || die "Pool $pool already exists with different settings. Choose another pool ID or update the pool in the UI."
   else
-    admin_request pools -X POST -H "Content-Type: application/json" --data-binary "$(jq -nc --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --arg arch "$worker_arch" \
-      '{id: $id, name: $id, instance: $instance, iroh_gateway_id: $gateway, platform: {OSFamily: "Linux", Arch: $arch}}')"
+    admin_request pools -X POST -H "Content-Type: application/json" --data-binary "$(jq -nc --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --argjson platform "$platform" \
+      '{id: $id, name: $id, instance: $instance, iroh_gateway_id: $gateway, platform: $platform}')"
   fi
   printf 'Worker pool ready. Ticket: %s\n' "$kit/etc/tickets/pool-$pool.ticket"
 }

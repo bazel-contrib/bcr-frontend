@@ -1,0 +1,36 @@
+(version 1)
+(allow default)
+
+; Read action data, the selected developer tools, and the macOS system tools.
+(deny file-read-data file-map-executable)
+(allow file-read-data file-map-executable
+    (subpath "/System/Library")
+    (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+    (subpath "/private/preboot/Cryptexes/OS/System/Library/dyld")
+    (subpath "/System/Cryptexes/OS/System/Library/dyld")
+    (subpath "/usr/bin")
+    (subpath "/usr/sbin")
+    (subpath "/usr/lib")
+    (subpath "/usr/libexec")
+    (subpath "/usr/share")
+    (subpath "/bin")
+    (subpath "/sbin")
+    (subpath (param "WORK"))
+    (subpath (param "SCRATCH"))
+    (subpath (param "XCODE"))
+    (literal "/Library/Preferences/com.apple.dt.Xcode.plist")
+    (subpath "/private/var/db/timezone")
+    (literal "/private/var/select/sh")
+    (literal "/dev/null")
+    (literal "/dev/random")
+    (literal "/dev/urandom"))
+
+(deny file-write* network* mach-lookup signal)
+(allow file-write*
+    (subpath (param "WORK"))
+    (subpath (param "SCRATCH"))
+    (literal "/dev/null"))
+(allow signal (target self))
+(allow mach-lookup
+    (global-name "com.apple.system.logger")
+    (global-name "com.apple.logd"))

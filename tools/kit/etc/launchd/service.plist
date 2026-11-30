@@ -7,7 +7,8 @@
   <key>ProgramArguments</key>
   <array>
     <string>@KIT@/bin/run-service</string>
-    <string>@SERVICE@</string>
+    <string>@COMMAND@</string>
+    @ARGUMENT@
   </array>
   <key>KeepAlive</key>
   <true/>

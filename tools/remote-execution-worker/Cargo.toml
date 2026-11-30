@@ -23,6 +23,7 @@ anyhow = "1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
 iroh = { version = "=1.4.1", default-features = false, features = ["tls-ring"] }
+libc = "0.2"
 prost = "0.14"
 prost-types = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }

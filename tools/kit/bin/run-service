@@ -37,8 +37,9 @@ case $1 in
     ;;
   worker)
     [[ ${2:-} =~ ^[0-9]+$ ]] || exit 2
-    exec "$kit/bin/remote-execution-worker" \
-      --ticket-file="$ticket_file" --identity-file="$identity_dir/worker-$2.key" \
-      --runner="$runner_path" --name="${HOSTNAME:-worker}-$2"
+    args=(--ticket-file="$ticket_file" --identity-file="$identity_dir/worker-$2.key"
+          --runner="$runner_path" --name="${HOSTNAME:-worker}-$2")
+    if [[ -n ${developer_dir:-} ]]; then args+=(--developer-dir="$developer_dir"); fi
+    exec "$kit/bin/remote-execution-worker" "${args[@]}"
     ;;
 esac

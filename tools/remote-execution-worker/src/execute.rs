@@ -4,17 +4,12 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
     pin::Pin,
-    process::{ExitStatus, Stdio},
     time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
 use prost::Message;
-use tokio::{
-    fs,
-    io::{AsyncRead, AsyncReadExt},
-    process::Command as Process,
-};
+use tokio::fs;
 use worker_protocol::{
     google::rpc::Status,
     reapi,
@@ -24,10 +19,12 @@ use worker_protocol::{
     },
 };
 
-use crate::api::{Blobs, digest_bytes};
+use crate::{
+    api::{Blobs, digest_bytes},
+    runner::Runner,
+};
 
 const MAX_DEPTH: usize = 128;
-const MAX_LOG_BYTES: usize = 1 << 20;
 
 type Task<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
@@ -282,79 +279,6 @@ async fn collect_outputs(
     Ok(())
 }
 
-async fn capped_log(mut source: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
-    let mut captured = Vec::new();
-    let mut buffer = [0; 8192];
-    loop {
-        let size = source.read(&mut buffer).await?;
-        if size == 0 {
-            return Ok(captured);
-        }
-        let kept = size.min(MAX_LOG_BYTES - captured.len());
-        captured.extend_from_slice(&buffer[..kept]);
-    }
-}
-
-async fn sandbox(
-    runner: &Path,
-    command: &reapi::Command,
-    root: &Path,
-    working: &Path,
-) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
-    ensure!(!command.arguments.is_empty(), "action has no command");
-    let mut process = Process::new(runner);
-    process
-        .env_clear()
-        .args(["--unshare-all", "--die-with-parent", "--new-session"])
-        .args(["--ro-bind", "/usr", "/usr"])
-        .args(["--ro-bind-try", "/bin", "/bin"])
-        .args(["--ro-bind-try", "/lib", "/lib"])
-        .args(["--ro-bind-try", "/lib64", "/lib64"])
-        .args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"])
-        .arg("--bind")
-        .arg(root)
-        .arg("/work")
-        .arg("--chdir")
-        .arg(Path::new("/work").join(working))
-        .args([
-            "--setenv",
-            "PATH",
-            "/usr/bin:/bin",
-            "--setenv",
-            "HOME",
-            "/tmp",
-        ])
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    for variable in &command.environment_variables {
-        process
-            .arg("--setenv")
-            .arg(&variable.name)
-            .arg(&variable.value);
-    }
-    let mut child = process
-        .args([
-            "--",
-            "/usr/bin/prlimit",
-            "--core=0",
-            "--fsize=4294967296",
-            "--as=8589934592",
-            "--",
-        ])
-        .args(&command.arguments)
-        .spawn()
-        .context("start execution sandbox")?;
-    let stdout = child.stdout.take().context("take sandbox stdout")?;
-    let stderr = child.stderr.take().context("take sandbox stderr")?;
-    let (status, stdout, stderr) =
-        tokio::join!(child.wait(), capped_log(stdout), capped_log(stderr));
-    let stderr = stderr?;
-    ensure!(!stderr.starts_with(b"bwrap: "), "sandbox startup failed");
-    Ok((status?, stdout?, stderr))
-}
-
 fn failed(kind: WorkerFailureKind, error: anyhow::Error) -> Outcome {
     Outcome::WorkerFailure(WorkerFailure {
         kind: kind as i32,
@@ -365,7 +289,7 @@ fn failed(kind: WorkerFailureKind, error: anyhow::Error) -> Outcome {
 pub async fn execute(
     blobs: &Blobs<'_>,
     offer: &LeaseOffer,
-    runner: &Path,
+    runner: &Runner,
     worker_id: &str,
 ) -> Outcome {
     let staged: Result<_> = async {
@@ -419,7 +343,7 @@ pub async fn execute(
         .and_then(|value| Duration::try_from(value.clone()).ok())
         .unwrap_or(Duration::from_secs(600));
     let (status, stdout, stderr) =
-        match tokio::time::timeout(timeout, sandbox(runner, &command, &root, working)).await {
+        match tokio::time::timeout(timeout, runner.run(&command, &root, working)).await {
             Ok(Ok(value)) => value,
             Ok(Err(error)) => return failed(WorkerFailureKind::Runner, error),
             Err(_) => {

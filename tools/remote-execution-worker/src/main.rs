@@ -21,16 +21,18 @@ use worker_protocol::{
 
 mod api;
 mod execute;
+mod runner;
 use api::Scheduler;
 use remote_execution_tunnel as tunnel;
+use runner::Runner;
 
 #[derive(Parser)]
-#[command(about = "Run Bazel Remote Execution actions in a Linux sandbox")]
+#[command(about = "Run Bazel Remote Execution actions in an OS sandbox")]
 struct Options {
     /// HTTPS scheduler origin, or an HTTP origin on loopback.
     #[arg(
         long,
-        required_unless_present = "ticket_file",
+        required_unless_present_any = ["ticket_file", "check_runner"],
         requires = "token_file",
         conflicts_with = "ticket_file"
     )]
@@ -51,16 +53,25 @@ struct Options {
     /// Worker platform property, such as OSFamily=Linux. Repeat as needed.
     #[arg(long = "property")]
     properties: Vec<String>,
-    /// Path to the bubblewrap executable.
-    #[arg(long, default_value = "/usr/bin/bwrap")]
-    runner: PathBuf,
+    /// Path to bubblewrap on Linux or sandbox-exec on macOS.
+    #[arg(long)]
+    runner: Option<PathBuf>,
+    /// Full Xcode developer directory (macOS only). Defaults to xcode-select.
+    #[arg(long)]
+    developer_dir: Option<PathBuf>,
+    /// Check the local execution runner without enrolling with a scheduler.
+    #[arg(long, conflicts_with_all = ["ticket_file", "scheduler"])]
+    check_runner: bool,
 }
 
-fn properties(values: &[String]) -> Result<Platform> {
+fn properties(runner: &Runner, values: &[String]) -> Result<Platform> {
     let mut all = BTreeMap::from([
-        ("OSFamily".into(), "Linux".into()),
+        ("OSFamily".into(), runner.os_family().into()),
         ("Arch".into(), std::env::consts::ARCH.into()),
     ]);
+    if let Some(build) = runner.xcode_build() {
+        all.insert("XcodeBuild".into(), build.into());
+    }
     for value in values {
         let (name, value) = value
             .split_once('=')
@@ -69,6 +80,14 @@ fn properties(values: &[String]) -> Result<Platform> {
             !name.is_empty() && !value.is_empty(),
             "invalid empty platform property"
         );
+        if cfg!(target_os = "macos")
+            && let Some(actual) = all.get(name)
+        {
+            ensure!(
+                actual == value,
+                "cannot override detected platform property {name}"
+            );
+        }
         all.insert(name.to_owned(), value.to_owned());
     }
     Ok(Platform {
@@ -109,6 +128,7 @@ async fn session(
     options: &Options,
     worker_id: &str,
     platform: &Platform,
+    runner: &Runner,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<()> {
     let registered: RegisterWorkerResponse = scheduler
@@ -165,7 +185,7 @@ async fn session(
             )
             .await?;
         let blobs = scheduler.blobs(&id, &offer);
-        let task = execute::execute(&blobs, &offer, &options.runner, worker_id);
+        let task = execute::execute(&blobs, &offer, runner, worker_id);
         tokio::pin!(task);
         let mut draining = *shutdown.borrow();
         let outcome = loop {
@@ -207,7 +227,14 @@ async fn session(
 #[tokio::main]
 async fn main() -> Result<()> {
     let options = Options::parse();
-    let platform = properties(&options.properties)?;
+    let runner = Runner::new(options.runner.clone(), options.developer_dir.clone()).await?;
+    let platform = properties(&runner, &options.properties)?;
+    if options.check_runner {
+        for property in platform.properties {
+            println!("{}={}", property.name, property.value);
+        }
+        return Ok(());
+    }
     let (origin, token, worker_id) = if let Some(ticket) = &options.ticket_file {
         let ticket = tunnel::Ticket::decode(
             &fs::read_to_string(ticket)
@@ -256,10 +283,6 @@ async fn main() -> Result<()> {
         )
     };
     let scheduler = Scheduler::http(&origin, token)?;
-    ensure!(
-        options.runner.is_absolute() && options.runner.is_file(),
-        "the worker requires an absolute path to a bubblewrap executable"
-    );
     let (stopping, mut shutdown) = watch::channel(false);
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
@@ -271,8 +294,15 @@ async fn main() -> Result<()> {
         let _ = stopping.send(true);
     });
     while !*shutdown.borrow() {
-        if let Err(error) =
-            session(&scheduler, &options, &worker_id, &platform, &mut shutdown).await
+        if let Err(error) = session(
+            &scheduler,
+            &options,
+            &worker_id,
+            &platform,
+            &runner,
+            &mut shutdown,
+        )
+        .await
         {
             eprintln!("Worker session ended: {error:#}");
             tokio::select! {
