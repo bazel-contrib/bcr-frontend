@@ -1,10 +1,8 @@
 """Package the deployment kit without depending on Bazel runfiles at runtime."""
 
 _COMMON_FILES = {
-    "//app/bcr:release": "share/frontend.tar",
-    "//cmd/bazel_backend": "bin/bazel_backend",
+    "//cmd/bazel_backend:bazel_backend_with_ui": "bin/bazel_backend",
     "//cmd/bazel_frontend": "bin/bazel_frontend",
-    "//cmd/releaseserver": "bin/releaseserver",
     "//tools/invocation-iroh": "bin/invocation-iroh",
     "//tools/kit:README.md": "README.md",
     "//tools/kit:bin/run-service": "bin/run-service",

@@ -7,15 +7,13 @@ need openssl
 
 # Restore previous choices when reconfiguring an existing installation.
 if [[ -f "$kit/etc/backend.conf" ]]; then source "$kit/etc/backend.conf"; fi
-hostname "Frontend hostname" "${site_host:-bazel.example.com}"; site_host=$answer
-hostname "HTTP APIs hostname" "${http_host:-invoke.$site_host}"; http_host=$answer
+hostname "Tools UI and HTTP APIs hostname" "${site_host:-bazel.example.com}"; site_host=$answer
 hostname "Build Events gRPC hostname" "${bes_host:-build-events.$site_host}"; bes_host=$answer
 hostname "Remote Cache gRPC hostname" "${cache_host:-remote-cache.$site_host}"; cache_host=$answer
 hostname "Remote Execution gRPC hostname" "${execution_host:-remote-execution.$site_host}"; execution_host=$answer
 hostname "Bazel Frontend agent gRPC hostname" "${agent_host:-agent.$site_host}"; agent_host=$answer
 
-port "Frontend loopback port" "${site_port:-8081}"; site_port=$answer
-port "Shared HTTP APIs loopback port" "${http_port:-1974}"; http_port=$answer
+port "Tools UI and shared HTTP APIs loopback port" "${http_port:-1974}"; http_port=$answer
 port "Build Events loopback port" "${bes_port:-1973}"; bes_port=$answer
 port "Remote Cache loopback port" "${cache_port:-1972}"; cache_port=$answer
 port "Remote Execution loopback port" "${execution_port:-1971}"; execution_port=$answer
@@ -30,8 +28,8 @@ unique_values() {
     seen="$seen$item "
   done
 }
-unique_values Hostnames "$site_host" "$http_host" "$bes_host" "$cache_host" "$execution_host" "$agent_host"
-unique_values Ports "$site_port" "$http_port" "$bes_port" "$cache_port" "$execution_port" "$gateway_port" "$agent_port"
+unique_values Hostnames "$site_host" "$bes_host" "$cache_host" "$execution_host" "$agent_host"
+unique_values Ports "$http_port" "$bes_port" "$cache_port" "$execution_port" "$gateway_port" "$agent_port"
 
 prompt "SQLite and frontend agent state directory" "${db_dir:-$kit/var/db}"; db_dir=$answer
 prompt "Standalone cache directory" "${cache_dir:-$kit/var/cache}"; cache_dir=$answer
@@ -78,7 +76,7 @@ for role in bes-client cache-client execution-client execution-viewer execution-
 done
 
 config=$(mktemp "$kit/etc/.backend.XXXXXXXX")
-for key in site_host http_host bes_host cache_host execution_host agent_host site_port http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_arch; do
+for key in site_host bes_host cache_host execution_host agent_host http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_arch; do
   printf '%s=%q\n' "$key" "${!key}"
 done > "$config"
 mv -- "$config" "$kit/etc/backend.conf"
@@ -95,10 +93,6 @@ cat > "$caddy" <<CADDY
 }
 
 $site_host {
-	reverse_proxy 127.0.0.1:$site_port
-}
-
-$http_host {
 	reverse_proxy 127.0.0.1:$http_port
 }
 
@@ -188,4 +182,4 @@ case $answer in
   n|N|no|NO) ;;
   *) die "Enter y or n." ;;
 esac
-printf 'Tools UI: https://%s\nScheduler HTTP: https://%s\n' "$site_host" "$http_host"
+printf 'Tools UI and scheduler HTTP: https://%s\n' "$site_host"

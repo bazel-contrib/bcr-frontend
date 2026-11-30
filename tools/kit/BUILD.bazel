@@ -8,7 +8,6 @@ kit_zip(
         "//tools/kit:etc/systemd/bazel-execution-gateway.service": "etc/systemd/bazel-execution-gateway.service",
         "//tools/kit:etc/systemd/bazel-execution-worker@.service": "etc/systemd/bazel-execution-worker@.service",
         "//tools/kit:etc/systemd/bazel-execution-workers.target": "etc/systemd/bazel-execution-workers.target",
-        "//tools/kit:etc/systemd/bazel-tools-site.service": "etc/systemd/bazel-tools-site.service",
         "//tools/kit:etc/systemd/install.sh": "etc/install-services.sh",
         "//tools/kit:setup-workers.sh": "setup-workers.sh",
         "//tools/remote-execution-worker:remote-execution-worker": "bin/remote-execution-worker",

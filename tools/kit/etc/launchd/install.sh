@@ -7,7 +7,7 @@ start_services() {
   mkdir -p -- "$directory"
   private_directory "$kit/var/log"
   escaped=$(printf '%s' "$kit" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/[\&|]/\\&/g')
-  for service in backend site gateway; do
+  for service in backend gateway; do
     label="org.bazel-contrib.kit.$service"
     plist="$directory/$label.plist"
     if launchctl print "$domain/$label" >/dev/null 2>&1; then

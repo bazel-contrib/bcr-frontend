@@ -4,7 +4,7 @@ kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 tokens="$kit/etc/tokens"
 
 case ${1:-} in
-  backend|gateway|site) source "$kit/etc/backend.conf" ;;
+  backend|gateway) source "$kit/etc/backend.conf" ;;
   worker) source "$kit/etc/workers.conf" ;;
   *) printf 'Unknown VM kit service.\n' >&2; exit 2 ;;
 esac
@@ -34,9 +34,6 @@ case $1 in
       --backend="127.0.0.1:$gateway_port" --relay="$relay" \
       --key-file="$tokens/gateway.key" --ticket-dir="$kit/etc/tickets" \
       --pool-token="$pool=$tokens/iroh-enrollment"
-    ;;
-  site)
-    exec "$kit/bin/releaseserver" --host=127.0.0.1 --port="$site_port" "$kit/share/frontend.tar"
     ;;
   worker)
     [[ ${2:-} =~ ^[0-9]+$ ]] || exit 2

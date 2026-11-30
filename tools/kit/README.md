@@ -1,9 +1,9 @@
 # Bazel deployment kit
 
-The kit bundles the Bazel backend, Tools web UI, Bazel Frontend agent,
+The kit bundles the Bazel backend with an embedded Tools web UI, the Bazel Frontend agent,
 invocation Iroh viewer, and remote execution Iroh gateway. The Linux ZIP
 also includes the native remote execution worker and systemd templates.
-The macOS ZIP includes launchd templates for the backend, UI, and gateway.
+The macOS ZIP includes launchd templates for the backend and gateway.
 
 ## Build a kit
 
@@ -12,16 +12,14 @@ with the same OS and architecture as the destination.
 
 | Destination | Build on | Command |
 | --- | --- | --- |
-| Linux x86-64 | Linux x86-64 | `bazel build //tools/kit:systemd --//app/bcr:release_type=dummy` |
-| Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/kit:systemd --//app/bcr:release_type=dummy` |
-| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/kit:launchd --//app/bcr:release_type=dummy` |
+| Linux x86-64 | Linux x86-64 | `bazel build //tools/kit:systemd` |
+| Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/kit:systemd` |
+| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/kit:launchd` |
 
 On an Apple silicon Mac building for Linux ARM64, run the Linux command inside
 an ARM64 Linux VM. For Linux x86-64 from macOS, use an x86-64 Linux VM or builder.
-The commands above package the complete Tools UI with sample registry data. To
-package the full registry, initialize the registry submodule with
-`git submodule update --init data/bazel-central-registry` and omit the
-`release_type=dummy` flag.
+Both kits embed the Tools UI with dummy registry data in the backend executable.
+The build can run without initializing the registry submodule.
 
 The output is `bazel-bin/tools/kit/bazel-kit-systemd.zip` or
 `bazel-bin/tools/kit/bazel-kit-launchd.zip`. The architecture follows the build
@@ -33,7 +31,7 @@ Use a build environment with a compatible system C library for the Linux VM.
 You need an unprivileged service account, Bash, OpenSSL, curl, jq, Caddy 2,
 and a reachable Iroh relay URL. On macOS, run setup as the user who will own the
 LaunchAgents, from a logged-in session. On Linux, use a systemd user session.
-Choose DNS names for the UI, shared HTTP APIs, and four public gRPC endpoints.
+Choose a shared DNS name for the Tools UI and HTTP APIs, plus four names for the gRPC endpoints.
 
 ```sh
 unzip bazel-kit-systemd.zip -d ~/bazel-kit  # use bazel-kit-launchd.zip on macOS
@@ -58,13 +56,13 @@ before reloading your Caddy service. Use DNS-only records for direct public cert
 on 443, or configure Caddy with your certificate and issuance method.
 Protect the Caddyfile and client bazelrc as credentials. The generated Caddy
 configuration gates standalone BES and cache gRPC with separate bearer tokens.
-The shared HTTP hostname also serves build event views and cache status, which
+The shared UI hostname also serves build event views and cache status, which
 the backend exposes without bearer authentication. Use a trusted network or
 apply your site's access policy to that hostname before exposing it publicly.
 
-Open the configured frontend hostname. In **Tools → Settings**, use the shared
-HTTP origin for Build Events, the Remote Cache status API, and the Remote
-Execution viewer and admin. The execution viewer and admin tokens are
+Open the configured UI hostname. Build Events, Remote Cache, Remote Execution,
+and Bazel Frontend use that origin by default. In **Tools → Settings**, enter
+the credentials for the tools you use. The execution viewer and admin tokens are
 `etc/tokens/execution-viewer` and `etc/tokens/execution-admin`. Use the agent
 gRPC hostname with `bin/bazel_frontend` and the corresponding agent token.
 `bin/invocation-iroh --help` describes issuing Iroh viewer tickets.
