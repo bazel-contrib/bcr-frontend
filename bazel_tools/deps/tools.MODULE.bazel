@@ -76,9 +76,9 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 """,
-    integrity = "sha512-GoHaEnhdJkK9JNU2q8uy1VYjhdnZrolQxPPpQIPr4wQQzK0PjICIOkvwSBo/PuEj8J0r4ygMHTKFEvJKsTRi8A==",
+    integrity = "sha512-a/zp2+09KMecgKzp7pSuV+W1VxuP6TJ4SerorpFXug9fq5tc9Nd1xBPjT0cUVLTGmgB3qOzcTk1cjBhqYlHIew==",
     strip_prefix = "package",
-    urls = ["https://registry.npmjs.org/unkernel/-/unkernel-0.2.0-261127-3b71fa5.tgz"],
+    urls = ["https://registry.npmjs.org/unkernel/-/unkernel-0.3.0-261129-61519ce.tgz"],
 )
 
 http_archive(

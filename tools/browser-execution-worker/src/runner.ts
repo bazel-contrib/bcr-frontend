@@ -1,5 +1,6 @@
 import type { GuestAction, GuestMemory, GuestProgress, GuestResult } from "./guest.js";
 
+/** Hands ownership of transferable input buffers to the guest worker. */
 export function runAction(action: GuestAction, signal: AbortSignal, distro?: string, progress?: (progress: GuestProgress) => void, memory?: (sample: GuestMemory) => void, executionTimeoutMs?: number): Promise<GuestResult> {
   signal.throwIfAborted();
   const worker = new Worker(new URL("./guest-worker.js", import.meta.url), { type: "module" });
@@ -32,7 +33,11 @@ export function runAction(action: GuestAction, signal: AbortSignal, distro?: str
       reject(new Error(event.message || "Guest worker failed to start"));
     };
     try {
-      worker.postMessage({ action, distro, executionTimeoutMs });
+      const buffers = new Set<ArrayBuffer>();
+      for (const input of action.inputs) {
+        if (input.bytes.buffer instanceof ArrayBuffer) buffers.add(input.bytes.buffer);
+      }
+      worker.postMessage({ action, distro, executionTimeoutMs }, [...buffers]);
     } catch (error) {
       finish();
       reject(error);
