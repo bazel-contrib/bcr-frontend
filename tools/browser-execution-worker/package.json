@@ -8,7 +8,7 @@
     "start": "node serve.mjs"
   },
   "dependencies": {
-    "unkernel": "0.2.0-261127-3b71fa5"
+    "unkernel": "0.3.0-261129-61519ce"
   },
   "devDependencies": {
     "typescript": "5.9.3"
