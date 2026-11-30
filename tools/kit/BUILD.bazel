@@ -1,16 +1,24 @@
-load(":zip.bzl", "kit_zip")
+load(":zip.bzl", "kit_zip", "worker_payload_zip")
+
+_LINUX_WORKER_FILES = {
+    "etc/systemd/bazel-execution-worker@.service": "etc/systemd/bazel-execution-worker@.service",
+    "etc/systemd/bazel-execution-workers.target": "etc/systemd/bazel-execution-workers.target",
+    "setup-workers.sh": "setup-workers.sh",
+    "//tools/remote-execution-worker:remote-execution-worker": "bin/remote-execution-worker",
+}
+
+worker_payload_zip(
+    name = "linux_workers",
+    files = _LINUX_WORKER_FILES,
+)
 
 kit_zip(
     name = "systemd",
     os = "linux",
-    files = {
-        "//tools/kit:etc/systemd/bazel-backend.service": "etc/systemd/bazel-backend.service",
-        "//tools/kit:etc/systemd/bazel-execution-gateway.service": "etc/systemd/bazel-execution-gateway.service",
-        "//tools/kit:etc/systemd/bazel-execution-worker@.service": "etc/systemd/bazel-execution-worker@.service",
-        "//tools/kit:etc/systemd/bazel-execution-workers.target": "etc/systemd/bazel-execution-workers.target",
-        "//tools/kit:etc/systemd/install.sh": "etc/install-services.sh",
-        "//tools/kit:setup-workers.sh": "setup-workers.sh",
-        "//tools/remote-execution-worker:remote-execution-worker": "bin/remote-execution-worker",
+    files = _LINUX_WORKER_FILES | {
+        "etc/systemd/bazel-backend.service": "etc/systemd/bazel-backend.service",
+        "etc/systemd/bazel-execution-gateway.service": "etc/systemd/bazel-execution-gateway.service",
+        "etc/systemd/install.sh": "etc/install-services.sh",
     },
 )
 
@@ -18,7 +26,9 @@ kit_zip(
     name = "launchd",
     os = "osx",
     files = {
-        "//tools/kit:etc/launchd/install.sh": "etc/install-services.sh",
-        "//tools/kit:etc/launchd/service.plist": "etc/launchd/service.plist",
+        "etc/launchd/install.sh": "etc/install-services.sh",
+        "etc/launchd/service.plist": "etc/launchd/service.plist",
+        "etc/launchd/setup-workers.sh": "setup-workers.sh",
+        "@kit_linux_workers//:workers.zip": "share/linux-workers.zip",
     },
 )

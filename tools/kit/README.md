@@ -3,7 +3,8 @@
 The kit bundles the Bazel backend with an embedded Tools web UI, the Bazel Frontend agent,
 invocation Iroh viewer, and remote execution Iroh gateway. The Linux ZIP
 also includes the native remote execution worker and systemd templates.
-The macOS ZIP includes launchd templates for the backend and gateway.
+The macOS ZIP includes launchd templates for the backend and gateway, plus a
+Linux worker payload and a setup script that runs it in a local Lima VM.
 
 ## Build a kit
 
@@ -14,10 +15,29 @@ with the same OS and architecture as the destination.
 | --- | --- | --- |
 | Linux x86-64 | Linux x86-64 | `bazel build //tools/kit:systemd` |
 | Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/kit:systemd` |
-| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/kit:launchd` |
+| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | See the macOS build steps below. |
 
-On an Apple silicon Mac building for Linux ARM64, run the Linux command inside
-an ARM64 Linux VM. For Linux x86-64 from macOS, use an x86-64 Linux VM or builder.
+For the macOS kit, first build the worker-only ZIP on Debian 13, using ARM64
+Linux for Apple silicon or x86-64 Linux for Intel. You can use a Linux VM on
+the Mac or a separate Linux builder. Check out the same repository revision
+on both builders.
+
+```sh
+# On the Linux builder
+bazel build //tools/kit:linux_workers
+# Copy bazel-bin/tools/kit/bazel-kit-linux-workers.zip to the Mac.
+```
+
+```sh
+# On the Mac
+bazel build //tools/kit:launchd \
+  --repo_env=BAZEL_KIT_LINUX_WORKERS=/absolute/path/bazel-kit-linux-workers.zip
+```
+
+The Linux payload contains the worker executable and guest service installer.
+The launchd ZIP includes it so the destination Mac does not need Bazel or a
+Linux build environment.
+
 Both kits embed the Tools UI with dummy registry data in the backend executable.
 The build can run without initializing the registry submodule.
 
@@ -76,13 +96,34 @@ bazel --bazelrc=/path/to/client.bazelrc build --config=kit-bes --config=kit-exec
 Use `--config=kit-cache` in place of `--config=kit-exec` for standalone
 caching. The execution endpoint serves its own cache.
 
+## Run workers from the macOS kit
+
+Install Lima 2.2 or later. Run `./setup-workers.sh` on the Mac and choose the
+number of workers and a pool ticket. If you created a backend with this kit,
+the setup script offers its pool ticket as the default. Make sure the pool
+uses the VM's Linux architecture and its Iroh relay is reachable from the
+VM. The script starts a dedicated Debian 13 VM without macOS host mounts,
+installs the packaged workers as guest systemd services, and uses a LaunchAgent
+to start the VM when you log in. The Mac needs internet access to download the VM image. The guest needs
+internet access to install its sandbox packages.
+
+Rerun the script to change the number of workers. Each worker retains its
+Iroh identity in the VM. To check guest services or stop the VM, run these
+commands from the extracted kit directory.
+
+```sh
+LIMA_HOME="$PWD/var/lima" limactl shell bazel-kit-workers \
+  systemctl --user status bazel-execution-workers.target
+LIMA_HOME="$PWD/var/lima" limactl stop bazel-kit-workers
+```
+
 ## Set up Linux workers
 
 Use Linux with systemd, Bubblewrap, `prlimit`, and unprivileged user
 namespaces available to the worker account. Install action-specific tools on
 the worker as needed. On a separate VM, copy the appropriate Linux kit and
-only the pool ticket. The macOS backend can schedule workers on these VMs
-through its Iroh gateway. Native workers use Linux namespaces.
+only the pool ticket. Both backend kits can schedule workers on these VMs
+through their Iroh gateway.
 
 ```sh
 ./setup-workers.sh

@@ -8,25 +8,15 @@ runner_path=$(command -v bwrap)
 [[ $runner_path = /* && -x $runner_path ]] || die "Bubblewrap must be an executable on PATH."
 [[ -x /usr/bin/prlimit ]] || die "Install prlimit at /usr/bin/prlimit."
 
-local_ticket=
-if [[ -f "$kit/etc/backend.conf" ]]; then
-  source "$kit/etc/backend.conf"
-  local_ticket="$kit/etc/tickets/pool-$pool.ticket"
-fi
-if [[ -f "$kit/etc/workers.conf" ]]; then source "$kit/etc/workers.conf"; fi
-prompt "Iroh pool ticket file" "${ticket_source:-${local_ticket:-$kit/etc/pool.ticket}}"
-ticket_source=$answer
-absolute_path "$ticket_source"
-[[ -f $ticket_source && -s $ticket_source && -r $ticket_source ]] || die "The pool ticket must be a readable, nonempty file."
+prompt_worker_ticket
 prompt "Persistent worker identity directory" "${identity_dir:-$kit/var/workers}"
 identity_dir=$answer
 absolute_path "$identity_dir"
 cpus=$(nproc)
 suggested=$((cpus > 2 ? cpus - 2 : 1))
 prompt "Number of workers" "${worker_count:-$suggested}"
-[[ $answer =~ ^[0-9]{1,4}$ ]] && ((10#$answer >= 1 && 10#$answer <= 1024)) ||
-  die "Choose between 1 and 1024 workers."
-worker_count=$((10#$answer))
+worker_count=$answer
+validate_worker_count
 
 systemctl --user show-environment >/dev/null
 private_directory "$identity_dir"

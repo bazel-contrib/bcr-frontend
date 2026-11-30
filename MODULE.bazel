@@ -22,3 +22,7 @@ include("//bazel_tools/deps:rust.MODULE.bazel")
 include("//data:bazel_tools.MODULE.bazel")
 
 include("//data:generated.MODULE.bazel")
+
+# The macOS deployment kit runs the Linux worker in a local VM.
+linux_worker_payload = use_repo_rule("//tools/kit:linux_payload.bzl", "linux_worker_payload")
+linux_worker_payload(name = "kit_linux_workers")
