@@ -70,18 +70,22 @@ export class BrowserBlobCache {
     }
   }
 
-  async read(key: string, size: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  async readMany(files: ReadonlyMap<string, number>): Promise<Map<string, Blob>> {
+    const cached = new Map<string, Blob>();
     try {
       const transaction = this.database.transaction("blobs", "readwrite");
       const blobs = transaction.objectStore("blobs");
-      const entry: Entry | undefined = await request(blobs.get(key));
-      if (entry?.blob.size !== size) return undefined;
-      // Touch without decoding the stored Blob inside the transaction.
-      await request(blobs.put({ ...entry, lastUsed: Date.now() } satisfies Entry));
-      return new Uint8Array(await entry.blob.arrayBuffer());
+      const now = Date.now();
+      await Promise.all(Array.from(files, async ([key, size]) => {
+        const entry: Entry | undefined = await request(blobs.get(key));
+        if (entry?.blob.size !== size) return;
+        await request(blobs.put({ ...entry, lastUsed: now } satisfies Entry));
+        cached.set(key, entry.blob);
+      }));
     } catch {
-      return undefined;
+      // A cache error leaves those files to the CAS download path.
     }
+    return cached;
   }
 
   async write(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {

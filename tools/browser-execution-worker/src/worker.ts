@@ -52,6 +52,8 @@ export interface WorkerStats {
 const bytesPerMiB = 1024 * 1024;
 export const defaultInputLimitMiB = 64;
 const maxOutputBytes = 32 * 1024 * 1024;
+const inputCacheBatchSize = 32;
+const inputFetchConcurrency = 8;
 
 export class SchedulerRequestError extends Error {
   constructor(message: string, readonly retryable: boolean, readonly status?: number) {
@@ -178,8 +180,7 @@ export class BrowserWorker {
 
   async #execute(offer: Offer, signal: AbortSignal, stats: WorkerStats, actionStats: WorkerActionStats, cache: BrowserBlobCache | undefined) {
     let inputBytes = 0;
-    const fetchBlob = async (digest: Digest, cacheFile = false) => {
-      signal.throwIfAborted();
+    const accountInput = (digest: Digest) => {
       const size = digestSize(digest);
       inputBytes += size;
       if (inputBytes > this.#maxInputBytes) {
@@ -187,18 +188,10 @@ export class BrowserWorker {
         const needed = Math.ceil(inputBytes / bytesPerMiB);
         throw new Error(`Action needs at least ${needed} MiB of inputs, exceeding this tab's ${limit} MiB limit`);
       }
-      const key = cacheFile && cache
-        ? JSON.stringify([this.#urls.origin, stats.poolId, offer.instanceName ?? "", digest.hash, size])
-        : undefined;
-      if (key) {
-        const cached = await cache?.read(key, size);
-        if (cached && await sha256(cached) === digest.hash) {
-          stats.cache.hits++;
-          stats.cache.reusedBytes += size;
-          signal.throwIfAborted();
-          return cached;
-        }
-      }
+      return size;
+    };
+    const readBlob = async (digest: Digest, size: number) => {
+      signal.throwIfAborted();
       const path = this.#blobPath(offer, digest);
       const response = await this.#request(path, "GET", undefined, undefined, signal);
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -206,12 +199,9 @@ export class BrowserWorker {
         throw new Error("CAS input did not match its digest");
       }
       signal.throwIfAborted();
-      if (key) {
-        stats.cache.misses++;
-        await cache?.write(key, bytes);
-      }
       return bytes;
     };
+    const fetchBlob = (digest: Digest) => readBlob(digest, accountInput(digest));
 
     const action = decodeAction(await fetchBlob(offer.actionDigest));
     const command = decodeCommand(await fetchBlob(action.command));
@@ -223,6 +213,7 @@ export class BrowserWorker {
     const symlinks: NonNullable<GuestAction["symlinks"]> = [];
     const workspace: GuestAction = { ...command, inputs, directories, symlinks };
     let nodes = 0;
+    const files: { path: string; executable: boolean; digest: Digest; size: number; key: string }[] = [];
 
     const stage = async (digest: Digest, base: string, depth: number) => {
       if (depth > 64) throw new Error("Action input directory is nested too deeply");
@@ -236,10 +227,10 @@ export class BrowserWorker {
         return base + segment(name);
       };
       for (const file of directory.files) {
-        inputs.push({ path: child(file.name), bytes: await fetchBlob(file.digest, true), executable: file.executable });
-        actionStats.inputFiles++;
-        actionStats.inputBytes = inputBytes;
-        this.#update?.(stats);
+        const path = child(file.name);
+        const size = accountInput(file.digest);
+        const key = cache ? JSON.stringify([this.#urls.origin, stats.poolId, offer.instanceName ?? "", file.digest.hash, size]) : "";
+        files.push({ path, executable: file.executable, digest: file.digest, size, key });
       }
       for (const link of directory.symlinks) {
         symlinks.push({ path: child(link.name), target: link.target });
@@ -252,6 +243,37 @@ export class BrowserWorker {
     };
     await stage(action.inputs, "", 0);
     actionStats.inputBytes = inputBytes;
+    for (let start = 0; start < files.length; start += inputCacheBatchSize) {
+      signal.throwIfAborted();
+      const batch = files.slice(start, start + inputCacheBatchSize);
+      const cached = await cache?.readMany(new Map(batch.map(({ key, size }) => [key, size])));
+      for (let offset = 0; offset < batch.length; offset += inputFetchConcurrency) {
+        const pending = batch.slice(offset, offset + inputFetchConcurrency);
+        const results = await Promise.allSettled(pending.map(async ({ path, executable, digest, size, key }) => {
+          const blob = cached?.get(key);
+          const buffer = await blob?.arrayBuffer().catch(() => undefined);
+          let bytes = buffer && new Uint8Array(buffer);
+          if (bytes && await sha256(bytes) === digest.hash) {
+            stats.cache.hits++;
+            stats.cache.reusedBytes += size;
+            signal.throwIfAborted();
+          } else {
+            bytes = await readBlob(digest, size);
+            if (key) {
+              stats.cache.misses++;
+              await cache?.write(key, bytes);
+            }
+          }
+          return { path, executable, bytes };
+        }));
+        for (const result of results) {
+          if (result.status === "rejected") throw result.reason;
+          inputs.push(result.value);
+        }
+        actionStats.inputFiles += pending.length;
+        this.#update?.(stats);
+      }
+    }
     const usage = await cache?.usage();
     stats.cache.storedBytes = usage?.bytes;
     stats.cache.storedFiles = usage?.entries;
