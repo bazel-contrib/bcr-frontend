@@ -2,6 +2,7 @@
 // the scheduler so it can authorize the input tree for each lease.
 export const maxCacheBytes = 512 * 1024 * 1024;
 const maxEntries = 20_000;
+const minimumTouchIntervalMs = 30_000;
 
 interface Entry {
   key: string;
@@ -72,20 +73,36 @@ export class BrowserBlobCache {
 
   async readMany(files: ReadonlyMap<string, number>): Promise<Map<string, Blob>> {
     const cached = new Map<string, Blob>();
+    const stale: string[] = [];
+    const now = Date.now();
     try {
-      const transaction = this.database.transaction("blobs", "readwrite");
-      const blobs = transaction.objectStore("blobs");
-      const now = Date.now();
+      const blobs = this.database.transaction("blobs").objectStore("blobs");
       await Promise.all(Array.from(files, async ([key, size]) => {
         const entry: Entry | undefined = await request(blobs.get(key));
         if (entry?.blob.size !== size) return;
-        await request(blobs.put({ ...entry, lastUsed: now } satisfies Entry));
         cached.set(key, entry.blob);
+        if (entry.lastUsed <= now - minimumTouchIntervalMs) stale.push(key);
       }));
     } catch {
       // A cache error leaves those files to the CAS download path.
     }
+    if (stale.length) void this.#touch(stale, now);
     return cached;
+  }
+
+  async #touch(keys: string[], now: number): Promise<void> {
+    try {
+      const blobs = this.database.transaction("blobs", "readwrite").objectStore("blobs");
+      await Promise.all(keys.map(async key => {
+        // The entry may have been updated or evicted after the read transaction.
+        const current: Entry | undefined = await request(blobs.get(key));
+        if (current && current.lastUsed <= now - minimumTouchIntervalMs) {
+          await request(blobs.put({ ...current, lastUsed: now } satisfies Entry));
+        }
+      }));
+    } catch {
+      // An eviction timestamp is best effort.
+    }
   }
 
   async write(key: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
