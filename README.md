@@ -38,6 +38,15 @@ To deploy the latest BCR commit:
 gh workflow run deploy-ghpages.yml
 ```
 
+To recheck source archive URLs during a deploy:
+
+```sh
+gh workflow run deploy-ghpages.yml -f refresh_source_urls=true
+```
+
+The refresh bypasses source URL statuses in the local cache and published registry
+snapshot. A successful deploy publishes the refreshed statuses.
+
 ## Linux Prerequisites for Production Builds
 
 Production builds (`--//app/bcr:release_type=production`) pre-render the home

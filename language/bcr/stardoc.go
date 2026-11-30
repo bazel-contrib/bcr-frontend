@@ -227,8 +227,7 @@ func (ext *bcrExtension) prepareBzlRepositories() rankedModuleVersionMap {
 
 	versions := make(rankedModuleVersionMap)
 
-	// Separate URLs into cached, blacklisted, backup, and uncached
-	var uncachedItems []checkItem
+	var urlsToCheck []checkItem
 	var cachedCount int
 	var backupCount int
 	var unrequestedCount int
@@ -240,6 +239,11 @@ func (ext *bcrExtension) prepareBzlRepositories() rankedModuleVersionMap {
 			// Skip blacklisted URLs
 			blacklistedCount++
 			log.Printf("Skipping blacklisted source URL: %s", url)
+			continue
+		}
+
+		if ext.refreshSourceURLs {
+			urlsToCheck = append(urlsToCheck, checkItem{url, moduleIDs})
 			continue
 		}
 
@@ -266,7 +270,7 @@ func (ext *bcrExtension) prepareBzlRepositories() rankedModuleVersionMap {
 		}
 
 		// Priority 3: Need to check this URL via HTTP
-		uncachedItems = append(uncachedItems, checkItem{url, moduleIDs})
+		urlsToCheck = append(urlsToCheck, checkItem{url, moduleIDs})
 	}
 
 	if cachedCount > 0 {
@@ -285,9 +289,8 @@ func (ext *bcrExtension) prepareBzlRepositories() rankedModuleVersionMap {
 		log.Printf("Skipped %d source URLs (not referenced in any bzl_src)", bzlSrcsFilteredCount)
 	}
 
-	// Check uncached URLs in parallel and update rules with status
-	if len(uncachedItems) > 0 {
-		netutil.CheckURLsParallel("Checking source URLs", uncachedItems, func(item checkItem) string { return item.url },
+	if len(urlsToCheck) > 0 {
+		netutil.CheckURLsParallel("Checking source URLs", urlsToCheck, func(item checkItem) string { return item.url },
 			func(item checkItem, status netutil.URLStatus) {
 				ext.handleSourceUrlStatus(item.url, item.moduleIDs, status, versions, false)
 			})
