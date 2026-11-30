@@ -2,6 +2,7 @@
 // the scheduler so it can authorize the input tree for each lease.
 export const maxCacheBytes = 512 * 1024 * 1024;
 const maxEntries = 20_000;
+const minimumTouchIntervalMs = 30_000;
 
 interface Entry {
   key: string;
@@ -70,17 +71,37 @@ export class BrowserBlobCache {
     }
   }
 
-  async read(key: string, size: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  async readMany(files: ReadonlyMap<string, number>): Promise<Map<string, Blob>> {
+    const cached = new Map<string, Blob>();
+    const stale: string[] = [];
+    const now = Date.now();
     try {
-      const transaction = this.database.transaction("blobs", "readwrite");
-      const blobs = transaction.objectStore("blobs");
-      const entry: Entry | undefined = await request(blobs.get(key));
-      if (entry?.blob.size !== size) return undefined;
-      // Touch without decoding the stored Blob inside the transaction.
-      await request(blobs.put({ ...entry, lastUsed: Date.now() } satisfies Entry));
-      return new Uint8Array(await entry.blob.arrayBuffer());
+      const blobs = this.database.transaction("blobs").objectStore("blobs");
+      await Promise.all(Array.from(files, async ([key, size]) => {
+        const entry: Entry | undefined = await request(blobs.get(key));
+        if (entry?.blob.size !== size) return;
+        cached.set(key, entry.blob);
+        if (entry.lastUsed <= now - minimumTouchIntervalMs) stale.push(key);
+      }));
     } catch {
-      return undefined;
+      // A cache error leaves those files to the CAS download path.
+    }
+    if (stale.length) void this.#touch(stale, now);
+    return cached;
+  }
+
+  async #touch(keys: string[], now: number): Promise<void> {
+    try {
+      const blobs = this.database.transaction("blobs", "readwrite").objectStore("blobs");
+      await Promise.all(keys.map(async key => {
+        // The entry may have been updated or evicted after the read transaction.
+        const current: Entry | undefined = await request(blobs.get(key));
+        if (current && current.lastUsed <= now - minimumTouchIntervalMs) {
+          await request(blobs.put({ ...current, lastUsed: now } satisfies Entry));
+        }
+      }));
+    } catch {
+      // An eviction timestamp is best effort.
     }
   }
 

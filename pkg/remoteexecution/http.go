@@ -46,6 +46,7 @@ func (s *Scheduler) Handler(origins ...string) http.Handler {
 
 	blobPath := HTTPPrefix + "worker/{session}/{lease}/blobs/{hash}/{size}"
 	mux.HandleFunc("GET "+blobPath, s.readBlobHTTP)
+	mux.HandleFunc("GET "+HTTPPrefix+"worker/{session}/{lease}/input-tree", s.readBrowserTreeHTTP)
 	mux.HandleFunc("PUT "+blobPath, s.writeBlobHTTP)
 
 	mux.HandleFunc("GET "+HTTPPrefix+"pools", withPage(func(r *http.Request, size int32, token string) (*pb.ListPoolsResponse, error) {
@@ -477,14 +478,31 @@ func (u *blobUpload) Recv() (*bs.WriteRequest, error) {
 	req := &bs.WriteRequest{ResourceName: u.resource, Data: data, WriteOffset: u.offset}
 	u.offset += count
 	if u.offset == u.size {
-		var extra [1]byte
-		if _, err := io.ReadFull(u.body, extra[:]); err != io.EOF {
-			return nil, status.Error(codes.InvalidArgument, "upload body is longer than the digest size")
+		if err := u.finishBody(); err != nil {
+			return nil, err
 		}
 		req.FinishWrite = true
-		u.finished = true
 	}
 	return req, nil
+}
+
+func (u *blobUpload) finishBody() error {
+	var extra [1]byte
+	if _, err := io.ReadFull(u.body, extra[:]); err != io.EOF {
+		return status.Error(codes.InvalidArgument, "upload body is longer than the digest size")
+	}
+	u.finished = true
+	return nil
+}
+
+func (u *blobUpload) drainBody() error {
+	if u.finished {
+		return nil
+	}
+	if _, err := io.CopyN(io.Discard, u.body, u.size-u.offset); err != nil {
+		return status.Error(codes.InvalidArgument, "upload body is shorter than the digest size")
+	}
+	return u.finishBody()
 }
 
 func (s *Scheduler) writeBlobHTTP(w http.ResponseWriter, r *http.Request) {
@@ -510,6 +528,12 @@ func (s *Scheduler) writeBlobHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if stream.committed != digest.SizeBytes {
 		writeError(w, status.Error(codes.DataLoss, "cache committed an unexpected size"))
+		return
+	}
+	// The CAS can finish early for a duplicate. Read the rest of the HTTP
+	// body so a streaming client can finish sending before it needs the reply.
+	if err := stream.drainBody(); err != nil {
+		writeError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
