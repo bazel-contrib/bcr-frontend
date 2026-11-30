@@ -52,6 +52,7 @@ export interface WorkerStats {
 const bytesPerMiB = 1024 * 1024;
 export const defaultInputLimitMiB = 64;
 const maxOutputBytes = 32 * 1024 * 1024;
+const maxInputTreeBytes = 8 * 1024 * 1024;
 const inputCacheBatchSize = 32;
 const inputFetchConcurrency = 8;
 
@@ -215,6 +216,42 @@ export class BrowserWorker {
     let nodes = 0;
     const files: { path: string; executable: boolean; digest: Digest; size: number; key: string }[] = [];
 
+    const directoryKey = (digest: Digest) => `${digest.hash}:${digestSize(digest)}`;
+    const tree = new Map<string, ReturnType<typeof decodeDirectory>>();
+    try {
+      const response = await this.#request(`${this.#session}/${offer.leaseId}/input-tree`, "GET", undefined, undefined, signal);
+      if (Number(response.headers.get("Content-Length")) > maxInputTreeBytes) {
+        await response.body?.cancel();
+        throw new Error("Browser input tree exceeds metadata limit");
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > maxInputTreeBytes) throw new Error("Browser input tree exceeds metadata limit");
+      const view = new DataView(bytes.buffer);
+      const rawDirectories: Uint8Array<ArrayBuffer>[] = [];
+      for (let offset = 0; offset < bytes.length;) {
+        if (offset + 4 > bytes.length) throw new Error("Truncated input tree");
+        const length = view.getUint32(offset);
+        offset += 4;
+        if (offset + length > bytes.length || rawDirectories.length >= 10_000) throw new Error("Invalid input tree");
+        rawDirectories.push(bytes.subarray(offset, offset + length));
+        offset += length;
+      }
+      for (let start = 0; start < rawDirectories.length; start += inputCacheBatchSize) {
+        const batch = rawDirectories.slice(start, start + inputCacheBatchSize);
+        for (const [key, dir] of await Promise.all(batch.map(async bytes => [
+          `${await sha256(bytes)}:${bytes.length}`, decodeDirectory(bytes),
+        ] as const))) tree.set(key, dir);
+      }
+    } catch (error) {
+      if (!(error instanceof SchedulerRequestError) || (error.status !== 404 && error.status !== 429)) throw error;
+    }
+    const fetchDirectory = async (digest: Digest) => {
+      if (tree.size === 0) return decodeDirectory(await fetchBlob(digest));
+      const directory = tree.get(directoryKey(digest));
+      if (!directory) throw new Error("Missing verified directory in browser input tree");
+      accountInput(digest);
+      return directory;
+    };
     const pendingDirectories = [{ digest: action.inputs, base: "", depth: 0 }];
     const stage = (directory: ReturnType<typeof decodeDirectory>, base: string, depth: number) => {
       nodes += directory.files.length + directory.directories.length + directory.symlinks.length;
@@ -244,7 +281,7 @@ export class BrowserWorker {
     for (let start = 0; start < pendingDirectories.length;) {
       const batch = pendingDirectories.slice(start, start + inputFetchConcurrency);
       const results = await Promise.allSettled(batch.map(async ({ digest }) => {
-        return decodeDirectory(await fetchBlob(digest));
+        return fetchDirectory(digest);
       }));
       for (const [index, result] of results.entries()) {
         if (result.status === "rejected") throw result.reason;

@@ -46,6 +46,7 @@ func (s *Scheduler) Handler(origins ...string) http.Handler {
 
 	blobPath := HTTPPrefix + "worker/{session}/{lease}/blobs/{hash}/{size}"
 	mux.HandleFunc("GET "+blobPath, s.readBlobHTTP)
+	mux.HandleFunc("GET "+HTTPPrefix+"worker/{session}/{lease}/input-tree", s.readBrowserTreeHTTP)
 	mux.HandleFunc("PUT "+blobPath, s.writeBlobHTTP)
 
 	mux.HandleFunc("GET "+HTTPPrefix+"pools", withPage(func(r *http.Request, size int32, token string) (*pb.ListPoolsResponse, error) {

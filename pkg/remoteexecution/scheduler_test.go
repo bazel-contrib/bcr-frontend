@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -771,4 +772,79 @@ func TestManagedBrowserPool(t *testing.T) {
 	if err != nil || !pool.Browser || pool.Instance != "browser-01" {
 		t.Fatalf("unexpected instance: %+v, %v", pool, err)
 	}
+	clientCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	_, conn := startExecutionTestServer(t, s)
+	clientCtx = metadata.NewOutgoingContext(clientCtx, metadata.Pairs("authorization", "Bearer "+config.ClientToken))
+	add := func(data []byte) *re.Digest {
+		t.Helper()
+		digest := &re.Digest{Hash: fmt.Sprintf("%x", sha256.Sum256(data)), SizeBytes: int64(len(data))}
+		result, err := cache.BatchUpdateBlobs(clientCtx, &re.BatchUpdateBlobsRequest{
+			InstanceName: pool.Instance,
+			Requests:     []*re.BatchUpdateBlobsRequest_Request{{Digest: digest, Data: data}},
+		})
+		if err != nil || len(result.GetResponses()) != 1 || result.Responses[0].GetStatus().GetCode() != 0 {
+			t.Fatalf("store tree example: %v, %v", result, err)
+		}
+		return digest
+	}
+	encode := func(message proto.Message) []byte {
+		t.Helper()
+		data, err := proto.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	content := []byte("browser action input")
+	leaf := add(content)
+	unrelated := add([]byte("stored with same instance outside this action"))
+	child := encode(&re.Directory{Files: []*re.FileNode{{Name: "file", Digest: leaf}}})
+	root := encode(&re.Directory{Directories: []*re.DirectoryNode{{Name: "child", Digest: add(child)}}})
+	action := add(encode(&re.Action{
+		CommandDigest:   add(encode(&re.Command{Arguments: []string{"./child/file"}})),
+		InputRootDigest: add(root),
+	}))
+	executing, err := re.NewExecutionClient(conn).Execute(clientCtx, &re.ExecuteRequest{
+		InstanceName: pool.Instance, ActionDigest: action,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := executing.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	var offer pb.LeaseWorkResponse
+	err = protojson.Unmarshal(call("POST", "worker/lease", worker["token"],
+		fmt.Sprintf(`{"sessionId":%q,"requestId":"tree"}`, registered.SessionId), 200), &offer)
+	if err != nil || offer.GetOffer() == nil {
+		t.Fatalf("lease tree example: %v, %v", &offer, err)
+	}
+	leaseID := offer.GetOffer().GetLeaseId()
+	prefix := fmt.Sprintf("worker/%s/%s/", registered.SessionId, leaseID)
+	treePath := prefix + "input-tree"
+	call("GET", treePath, worker["token"], "", 409)
+	lease := fmt.Sprintf(`{"sessionId":%q,"leaseId":%q}`, registered.SessionId, leaseID)
+	call("POST", "worker/acknowledge", worker["token"], lease, 200)
+	call("GET", treePath, second["token"], "", 401)
+	path := func(digest *re.Digest) string {
+		return fmt.Sprintf("%sblobs/%s/%d", prefix, digest.Hash, digest.SizeBytes)
+	}
+	call("GET", path(leaf), worker["token"], "", 403)
+	wantTree := binary.BigEndian.AppendUint32(nil, uint32(len(root)))
+	wantTree = append(wantTree, root...)
+	wantTree = binary.BigEndian.AppendUint32(wantTree, uint32(len(child)))
+	wantTree = append(wantTree, child...)
+	gotTree := call("GET", treePath, worker["token"], "", 200)
+	if !bytes.Equal(gotTree, wantTree) {
+		t.Fatalf("tree response differs from the original CAS directories")
+	}
+	if data := call("GET", path(leaf), worker["token"], "", 200); !bytes.Equal(data, content) {
+		t.Fatalf("declared input differs from the original CAS file")
+	}
+	call("GET", path(unrelated), worker["token"], "", 403)
+	report := fmt.Sprintf(`{"sessionId":%q,"leaseId":%q,"result":{"actionResult":{},"executionStatus":{}}}`, registered.SessionId, leaseID)
+	call("POST", "worker/complete", worker["token"], report, 200)
+	call("GET", treePath, worker["token"], "", 409)
+
 }
