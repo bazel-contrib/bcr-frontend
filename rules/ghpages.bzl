@@ -32,6 +32,9 @@ fi
 # Extract fresh SPA assets from release.tar (overwrites matching files)
 tar -xf "$TARBALL" -C "$WORKDIR"
 
+# Serve the prebuilt files directly, including Unkernel's _chunks directory.
+touch "$WORKDIR/.nojekyll"
+
 # Copy index.html to 404.html for SPA client-side routing
 cp "$WORKDIR/index.html" "$WORKDIR/404.html"
 
