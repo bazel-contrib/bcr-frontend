@@ -916,6 +916,20 @@ func TestHTTPWorkerPoolEnrollment(t *testing.T) {
 	call("POST", "admin/pools/browser-01/worker-enrollment", config.AdminToken, "", 409)
 	call("POST", enrollment, config.ViewerToken, "", 401)
 
+	// Older deployments may have added an invocation index at schema version 6.
+	if _, err := s.db.Exec(`DROP TABLE http_worker_enrollment;
+		ALTER TABLE operations ADD COLUMN invocation_id TEXT NOT NULL DEFAULT '';
+		PRAGMA user_version = 6;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(db, config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	key := call("POST", enrollment, config.AdminToken, "", 200)["key"]
 	if len(key) < 32 || key != call("POST", enrollment, config.AdminToken, "", 200)["key"] {
 		t.Fatal("expected a reusable enrollment key")

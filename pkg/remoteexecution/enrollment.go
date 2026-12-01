@@ -23,12 +23,11 @@ const httpWorkerPrefix = "http-worker-v1"
 var httpWorkerID = regexp.MustCompile(`^http-[a-f0-9]{32}$`)
 
 const workerEnrollmentSchema = `
-CREATE TABLE http_worker_enrollment (
+CREATE TABLE IF NOT EXISTS http_worker_enrollment (
 	pool TEXT PRIMARY KEY REFERENCES pools(id),
 	enrollment_key TEXT NOT NULL,
 	signing_key BLOB NOT NULL
-);
-PRAGMA user_version = 6;`
+);`
 
 func workerSignature(signingKey []byte, claim string) string {
 	mac := hmac.New(sha256.New, signingKey)
