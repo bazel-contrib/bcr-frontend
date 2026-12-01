@@ -137,8 +137,11 @@ func (pool PoolConfig) validate() error {
 		return fmt.Errorf("invalid Iroh gateway ID for pool %q", pool.ID)
 	}
 	for _, id := range pool.RevokedWorkers {
+		if httpWorkerID.MatchString(id) {
+			continue
+		}
 		if peer, ok := strings.CutPrefix(id, irohWorkerPrefix); !ok || !validIrohID.MatchString(peer) {
-			return fmt.Errorf("invalid revoked Iroh worker ID %q in pool %q", id, pool.ID)
+			return fmt.Errorf("invalid revoked enrolled worker ID %q in pool %q", id, pool.ID)
 		}
 	}
 	return nil
@@ -237,7 +240,7 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
-		if version > 5 {
+		if version > 6 {
 			return fmt.Errorf("unsupported execution database version %d", version)
 		}
 		if version == 0 {
@@ -268,6 +271,11 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 				ALTER TABLE operations ADD COLUMN cancel_after INTEGER;
 				CREATE INDEX operations_cancel_after ON operations(cancel_after) WHERE cancel_after IS NOT NULL;
 				PRAGMA user_version = 5;`); err != nil {
+				return err
+			}
+		}
+		if version < 6 {
+			if _, err := tx.ExecContext(ctx, workerEnrollmentSchema); err != nil {
 				return err
 			}
 		}

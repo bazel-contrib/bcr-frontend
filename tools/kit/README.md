@@ -27,7 +27,7 @@ Use a build environment with a compatible system C library for the Linux VM.
 ## Set up the backend
 
 You need an unprivileged service account, Bash, OpenSSL, curl, jq, Caddy 2.8 or later,
-and a reachable Iroh relay URL. On macOS, run setup as the (non-root) user the
+and an Iroh relay URL if you plan to use Iroh worker tickets. On macOS, run setup as the (non-root) user the
 services should run as, with sudo access for installing LaunchDaemons. On Linux, use a systemd user session.
 Choose a shared DNS name for the Tools UI and HTTP APIs, plus four names for the gRPC endpoints.
 
@@ -43,7 +43,10 @@ architecture. The macOS kit also asks for the pool's Xcode build ID. It creates 
 private tokens under `etc/tokens/`, emits `etc/Caddyfile` and
 `etc/client.bazelrc`, and offers to install and start the services. Starting
 the services also creates an OS-specific pool and instance in SQLite and
-publishes its ticket under `etc/tickets/`. Rerunning setup preserves the
+publishes its ticket under `etc/tickets/` when Iroh is configured. Choose
+`none` at the relay prompt for HTTPS enrollment. Setup then writes one shared
+pool key to `etc/tokens/worker-enrollment-POOL` and starts the backend without
+an Iroh gateway. Rerunning setup preserves the
 existing tokens, gateway identity, and database unless you choose new paths.
 
 The Caddyfile uses HTTPS on port 443 and proxies gRPC to loopback over h2c.
@@ -74,6 +77,27 @@ bazel --bazelrc=/path/to/client.bazelrc build --config=kit-bes --config=kit-exec
 
 Use `--config=kit-cache` in place of `--config=kit-exec` for standalone
 caching. The execution endpoint serves its own cache.
+
+## Enroll workers over HTTPS
+
+In **Remote Execution → Manage pools and instances**, load settings, select a
+saved native pool, and use **Get enrollment key**. Save that key in a private
+file and use the same file on every worker host. An HTTPS-only backend setup
+also saves the pool's key locally. In `setup-workers.sh`, select **https** and
+enter the scheduler HTTP origin, pool ID, and key file.
+
+For a single worker, use the native binary directly.
+
+```sh
+bin/remote-execution-worker --scheduler=https://bazel.example.com --pool=linux \
+  --enrollment-key-file=/path/to/pool.key \
+  --credentials-file=/path/to/worker-01.json
+```
+
+Each worker process needs its own credentials file. The worker creates it
+with mode 0600 on enrollment and reuses it on restart. Rotate the shared key
+in the pool settings to block new enrollments with the old key. To disconnect
+an enrolled worker, add its `http-…` ID to the pool's revoked IDs.
 
 ## Set up Darwin workers
 

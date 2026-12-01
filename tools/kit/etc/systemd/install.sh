@@ -1,9 +1,13 @@
 # shellcheck shell=bash
 
 start_services() {
-  local service services=(bazel-backend.service bazel-execution-gateway.service)
+  local service services=(bazel-backend.service)
+  if [[ -n $relay ]]; then services+=(bazel-execution-gateway.service); fi
   need systemctl
   systemctl --user show-environment >/dev/null
+  if [[ -z $relay && -f "$units/bazel-execution-gateway.service" ]]; then
+    systemctl --user disable --now bazel-execution-gateway.service
+  fi
   for service in "${services[@]}"; do install_unit "$service"; done
   systemctl --user daemon-reload
   systemctl --user enable "${services[@]}"

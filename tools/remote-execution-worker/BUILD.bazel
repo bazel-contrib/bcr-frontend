@@ -71,6 +71,7 @@ rust_binary(
     name = "remote-execution-worker",
     srcs = [
         "src/api.rs",
+        "src/enrollment.rs",
         "src/execute.rs",
         "src/main.rs",
         "src/runner.rs",
@@ -89,6 +90,8 @@ rust_binary(
         "@remote_execution_worker_crates//:libc",
         "@remote_execution_worker_crates//:prost",
         "@remote_execution_worker_crates//:reqwest",
+        "@remote_execution_worker_crates//:serde",
+        "@remote_execution_worker_crates//:serde_json",
         "@remote_execution_worker_crates//:sha2",
         "@remote_execution_worker_crates//:tempfile",
         "@remote_execution_worker_crates//:tokio",

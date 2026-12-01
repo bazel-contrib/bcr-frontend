@@ -87,7 +87,11 @@ start_services() {
   prepare_launch_daemons || return
   for service in backend gateway; do
     stop_launch_daemon "$service" || return
-    install_launch_daemon "$service" "$service" || return
+    if [[ $service = gateway && -z $relay ]]; then
+      sudo rm -f -- "$launch_directory/$launch_prefix.$service.plist" || return
+    else
+      install_launch_daemon "$service" "$service" || return
+    fi
   done
 }
 

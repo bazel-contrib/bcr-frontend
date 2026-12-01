@@ -72,20 +72,6 @@ validate_worker_count() {
   worker_count=$((10#$worker_count))
 }
 
-prompt_worker_ticket() {
-  local default_ticket="$kit/etc/pool.ticket"
-  if [[ -f "$kit/etc/backend.conf" ]]; then
-    source "$kit/etc/backend.conf"
-    default_ticket="$kit/etc/tickets/pool-$pool.ticket"
-  fi
-  if [[ -f "$kit/etc/workers.conf" ]]; then source "$kit/etc/workers.conf"; fi
-  prompt "Iroh pool ticket file" "${ticket_source:-$default_ticket}"
-  ticket_source=$answer
-  absolute_path "$ticket_source"
-  [[ -f $ticket_source && -s $ticket_source && -r $ticket_source ]] ||
-    die "The pool ticket must be a readable, nonempty file."
-}
-
 lock_setup() {
   staging=
   local lock="$kit/etc/.setup.lock"

@@ -39,8 +39,13 @@ case $1 in
     ;;
   worker)
     [[ ${2:-} =~ ^[0-9]+$ ]] || exit 2
-    args=(--ticket-file="$ticket_file" --identity-file="$identity_dir/worker-$2.key"
-          --runner="$runner_path" --name="${HOSTNAME:-worker}-$2")
+    args=(--runner="$runner_path" --name="${HOSTNAME:-worker}-$2")
+    if [[ ${worker_transport:-iroh} = https ]]; then
+      args+=(--scheduler="$worker_scheduler" --pool="$worker_pool"
+             --enrollment-key-file="$enrollment_key_file" --credentials-file="$identity_dir/worker-$2.json")
+    else
+      args+=(--ticket-file="$ticket_file" --identity-file="$identity_dir/worker-$2.key")
+    fi
     if [[ -n ${developer_dir:-} ]]; then args+=(--developer-dir="$developer_dir"); fi
     exec "$kit/bin/remote-execution-worker" "${args[@]}"
     ;;

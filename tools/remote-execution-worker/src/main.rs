@@ -21,6 +21,7 @@ use worker_protocol::{
 };
 
 mod api;
+mod enrollment;
 mod execute;
 mod runner;
 use api::Scheduler;
@@ -34,7 +35,6 @@ struct Options {
     #[arg(
         long,
         required_unless_present_any = ["ticket_file", "check_runner", "ticket_identity_scope"],
-        requires = "token_file",
         conflicts_with = "ticket_file"
     )]
     scheduler: Option<String>,
@@ -49,6 +49,16 @@ struct Options {
     identity_file: Option<PathBuf>,
     #[arg(long)]
     token_file: Option<PathBuf>,
+    /// ID of the pool to enroll in over HTTPS.
+    #[arg(long, requires = "enrollment_key_file")]
+    pool: Option<String>,
+    /// Reusable pool enrollment key file.
+    #[arg(long, requires_all = ["scheduler", "pool", "credentials_file"],
+        conflicts_with_all = ["ticket_file", "token_file", "worker_id"])]
+    enrollment_key_file: Option<PathBuf>,
+    /// Private file where this worker saves its issued credentials.
+    #[arg(long, requires = "enrollment_key_file")]
+    credentials_file: Option<PathBuf>,
     #[arg(long)]
     name: Option<String>,
     /// Worker platform property, such as OSFamily=Linux. Repeat as needed.
@@ -278,11 +288,23 @@ async fn main() -> Result<()> {
         };
         let (origin, token) = tunnel::client(ticket, key).await?;
         (origin, token, worker_id)
+    } else if let Some(key) = &options.enrollment_key_file {
+        let origin = options
+            .scheduler
+            .as_deref()
+            .context("scheduler URL missing")?;
+        let pool = options.pool.as_deref().context("worker pool missing")?;
+        let file = options
+            .credentials_file
+            .as_deref()
+            .context("worker credentials file missing")?;
+        let credentials = enrollment::load_or_enroll(origin, pool, key, file).await?;
+        (origin.to_owned(), credentials.token, credentials.worker_id)
     } else {
         let file = options
             .token_file
             .as_ref()
-            .context("HTTP worker token file missing")?;
+            .context("use --token-file or --enrollment-key-file for an HTTP worker")?;
         (
             options.scheduler.clone().context("scheduler URL missing")?,
             fs::read_to_string(file)

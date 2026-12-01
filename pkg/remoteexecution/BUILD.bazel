@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "browser.go",
         "browser_tree.go",
+        "enrollment.go",
         "http.go",
         "instances.go",
         "observer.go",

@@ -4,13 +4,57 @@ source "$kit/etc/install-services.sh"
 
 require_user
 lock_setup
-prompt_worker_ticket
+if [[ -f "$kit/etc/backend.conf" ]]; then source "$kit/etc/backend.conf"; fi
+if [[ -f "$kit/etc/workers.conf" ]]; then source "$kit/etc/workers.conf"; fi
 worker_binary="$kit/bin/remote-execution-worker"
-scope=$("$worker_binary" --ticket-identity-scope="$ticket_source")
-[[ $scope =~ ^[0-9a-f]{64}$ ]] || die "Worker returned an invalid identity scope."
 previous_identity_dir=${identity_dir:-}
 previous_ticket=${ticket_file:-}
 previous_scope=${identity_scope:-}
+default_transport=iroh
+if [[ -f "$kit/etc/tokens/worker-enrollment-${pool:-}" ]]; then default_transport=https; fi
+prompt "Worker transport (iroh/https)" "${worker_transport:-$default_transport}"
+worker_transport=$answer
+case $worker_transport in
+  iroh)
+    default_ticket="$kit/etc/pool.ticket"
+    if [[ -n ${pool:-} ]]; then default_ticket="$kit/etc/tickets/pool-$pool.ticket"; fi
+    prompt "Iroh pool ticket file" "${ticket_source:-$default_ticket}"
+    ticket_source=$answer
+    connection_source=$ticket_source
+    absolute_path "$connection_source"
+    [[ -f $connection_source && -s $connection_source && -r $connection_source ]] ||
+      die "The pool ticket must be a readable, nonempty file."
+    scope=$("$worker_binary" --ticket-identity-scope="$ticket_source")
+    connection_name=worker.ticket
+    ticket_file="$kit/etc/$connection_name"
+    ;;
+  https)
+    need openssl
+    default_scheduler=
+    if [[ -n ${site_host:-} ]]; then default_scheduler="https://$site_host"; fi
+    prompt "HTTPS scheduler origin" "${worker_scheduler:-$default_scheduler}"
+    worker_scheduler=${answer%/}
+    case $worker_scheduler in
+      https://*|http://127.0.0.1:*|http://\[::1\]:*) ;;
+      *) die "Use an HTTPS scheduler origin or a loopback HTTP origin." ;;
+    esac
+    prompt "Worker pool ID" "${worker_pool:-${pool:-}}"
+    worker_pool=$answer
+    [[ $worker_pool =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$ ]] || die "Enter a valid worker pool ID."
+    prompt "Shared enrollment key file" "${enrollment_key_source:-$kit/etc/tokens/worker-enrollment-$worker_pool}"
+    enrollment_key_source=$answer
+    connection_source=$enrollment_key_source
+    absolute_path "$connection_source"
+    [[ -f $connection_source && -s $connection_source && -r $connection_source ]] ||
+      die "The enrollment key must be a readable, nonempty file."
+    scope=$(printf 'https:%s\n%s\n' "$(printf '%s' "$worker_scheduler" | tr '[:upper:]' '[:lower:]')" "$worker_pool" |
+      openssl dgst -sha256 -r | cut -d ' ' -f 1)
+    connection_name=worker-enrollment.key
+    enrollment_key_file="$kit/etc/$connection_name"
+    ;;
+  *) die "Enter iroh or https." ;;
+esac
+[[ $scope =~ ^[0-9a-f]{64}$ ]] || die "Invalid worker identity scope."
 prompt "Persistent worker identity directory" "${identity_root:-${identity_dir:-$kit/var/workers}}"
 identity_root=$answer
 absolute_path "$identity_root"
@@ -47,7 +91,7 @@ validate_worker_count
 
 private_directory "$identity_dir"
 # Migrate old slot keys only when the saved ticket identifies the same pool.
-if [[ -z $previous_scope && -n $previous_identity_dir && -d $previous_identity_dir &&
+if [[ $worker_transport = iroh && -z $previous_scope && -n $previous_identity_dir && -d $previous_identity_dir &&
       $(cd -- "$previous_identity_dir" && pwd -P) = "$identity_root" && -s $previous_ticket ]] &&
    [[ $("$worker_binary" --ticket-identity-scope="$previous_ticket") = "$scope" ]]; then
   for key in "$identity_root"/worker-*.key; do
@@ -57,16 +101,16 @@ if [[ -z $previous_scope && -n $previous_identity_dir && -d $previous_identity_d
 fi
 
 staging=$(mktemp -d "$kit/etc/.workers.XXXXXXXX")
-ticket_file="$kit/etc/worker.ticket"
 identity_scope=$scope
-cat -- "$ticket_source" > "$staging/ticket"
+cat -- "$connection_source" > "$staging/connection"
 config="$staging/config"
-for key in ticket_source ticket_file identity_root identity_dir identity_scope worker_count runner_path developer_dir; do
-  printf '%s=%q\n' "$key" "${!key}"
+for key in worker_transport worker_scheduler worker_pool enrollment_key_source enrollment_key_file \
+           ticket_source ticket_file identity_root identity_dir identity_scope worker_count runner_path developer_dir; do
+  printf '%s=%q\n' "$key" "${!key-}"
 done > "$config"
 previously_active=0
 if worker_services_active; then previously_active=1; fi
-for file in worker.ticket workers.conf; do
+for file in "$connection_name" workers.conf; do
   if [[ -f "$kit/etc/$file" ]]; then cp -p -- "$kit/etc/$file" "$staging/previous-$file"; fi
 done
 
@@ -75,7 +119,7 @@ finish_worker_setup() {
   if ((result != 0)); then
     printf 'Worker setup failed. Restoring the previous configuration.\n' >&2
     stop_worker_services || printf 'Could not stop all replacement workers.\n' >&2
-    for file in worker.ticket workers.conf; do
+    for file in "$connection_name" workers.conf; do
       if [[ -f "$staging/previous-$file" ]]; then
         mv -- "$staging/previous-$file" "$kit/etc/$file"
       else
@@ -92,6 +136,6 @@ finish_worker_setup() {
 }
 trap finish_worker_setup EXIT
 stop_worker_services
-mv -- "$staging/ticket" "$ticket_file"
+mv -- "$staging/connection" "$kit/etc/$connection_name"
 mv -- "$config" "$kit/etc/workers.conf"
 start_worker_services

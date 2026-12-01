@@ -8,6 +8,8 @@ use tokio::{fs::File, io::AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 use worker_protocol::{reapi::Digest, worker::LeaseOffer};
 
+use crate::enrollment::WorkerCredentials;
+
 const PREFIX: &str = "api/remote-execution/worker/";
 const MAX_MESSAGE: u64 = 16 << 20;
 
@@ -18,26 +20,30 @@ pub struct Scheduler {
     token: String,
 }
 
+pub(crate) fn scheduler_origin(address: &str) -> Result<Url> {
+    let address = Url::parse(address).context("invalid scheduler URL")?;
+    let loopback = address
+        .host_str()
+        .and_then(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().ok())
+        .is_some_and(|ip| ip.is_loopback());
+    ensure!(
+        address.scheme() == "https" || (address.scheme() == "http" && loopback),
+        "use HTTPS or a loopback HTTP scheduler"
+    );
+    ensure!(
+        address.username().is_empty()
+            && address.password().is_none()
+            && address.query().is_none()
+            && address.fragment().is_none()
+            && address.path() == "/",
+        "expected a scheduler origin"
+    );
+    Ok(address)
+}
+
 impl Scheduler {
     pub fn http(address: &str, token: String) -> Result<Self> {
-        let mut address = Url::parse(address).context("invalid scheduler URL")?;
-        let loopback = address
-            .host_str()
-            .and_then(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().ok())
-            .is_some_and(|ip| ip.is_loopback());
-        ensure!(
-            address.scheme() == "https" || (address.scheme() == "http" && loopback),
-            "use HTTPS or a loopback HTTP scheduler"
-        );
-        ensure!(
-            address.username().is_empty()
-                && address.password().is_none()
-                && address.query().is_none()
-                && address.fragment().is_none()
-                && address.path() == "/",
-            "expected a scheduler origin"
-        );
-        address.set_path("/");
+        let address = scheduler_origin(address)?;
         ensure!(
             (24..=remote_execution_tunnel::MAX_WORKER_CREDENTIAL).contains(&token.len()),
             "invalid worker token length"
@@ -51,6 +57,32 @@ impl Scheduler {
             address,
             token,
         })
+    }
+
+    pub(crate) async fn enroll(&self, pool: &str) -> Result<WorkerCredentials> {
+        let endpoint = self.address.join(&format!("{PREFIX}enroll/{pool}"))?;
+        let mut response = self
+            .client
+            .post(endpoint)
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        ensure!(
+            response.status().is_success(),
+            "worker enrollment returned {}",
+            response.status()
+        );
+        let mut data = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            ensure!(
+                data.len() + chunk.len() <= 4096,
+                "worker enrollment response is too large"
+            );
+            data.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&data).context("invalid worker enrollment response")
     }
 
     pub async fn rpc<Req: Message, Resp: Message + Default>(

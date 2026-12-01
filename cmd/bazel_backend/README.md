@@ -334,6 +334,23 @@ bazel-bin/cmd/bazel_backend/bazel_backend_/bazel_backend \
   --http_allow_origin=http://localhost:8081
 ```
 
+### Enroll native workers over HTTPS
+
+Save a native pool in **Tools → Remote Execution → Manage pools and instances**,
+then select **Get enrollment key**. Copy the key into a private file on each
+worker host. The same key can enroll multiple workers.
+
+```sh
+remote-execution-worker --scheduler=https://scheduler.example.com --pool=linux \
+  --enrollment-key-file=pool.key --credentials-file=worker-01.json
+```
+
+Each worker uses a separate private credentials file. It creates the file on
+first enrollment and reuses it on restart. Use **Rotate key** to replace the
+shared key for future enrollments. To revoke an existing worker, add its
+`http-…` ID to the pool's revoked worker IDs. A pool can support both HTTPS
+enrollment and Iroh tickets.
+
 ### Create a pool and issue an Iroh ticket
 
 Set `IROH_RELAY` to your relay URL. In another terminal, generate a pool

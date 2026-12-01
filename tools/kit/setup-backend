@@ -37,9 +37,10 @@ unique_values Ports "$http_port" "$bes_port" "$cache_port" "$execution_port" "$g
 prompt "SQLite and frontend agent state directory" "${db_dir:-$kit/var/db}"; db_dir=$answer
 prompt "Standalone cache directory" "${cache_dir:-$kit/var/cache}"; cache_dir=$answer
 prompt "Remote Execution cache directory" "${execution_cache_dir:-$kit/var/execution-cache}"; execution_cache_dir=$answer
-prompt "Iroh relay URL" "${relay:-}"; relay=$answer
-[[ $relay =~ ^https://[^[:space:]]+$ || $relay =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]] ||
-  die "Enter an HTTPS Iroh relay or a loopback HTTP test relay."
+prompt "Iroh relay URL (none for HTTPS enrollment only)" "${relay:-none}"; relay=$answer
+if [[ $relay = none ]]; then relay=; fi
+[[ -z $relay || $relay =~ ^https://[^[:space:]]+$ || $relay =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]] ||
+  die "Enter an HTTPS Iroh relay, a loopback HTTP test relay, or none."
 previous_worker_os=${worker_os:-Linux}
 case $(uname -s) in
   Darwin)
@@ -199,34 +200,43 @@ admin_request() {
 }
 
 bootstrap_pool() {
-  local attempt pools instances gateway_id platform
+  local attempt pools instances platform
+  local gateway_id= key_file temporary
   platform=$(jq -nc --arg os "$worker_os" --arg arch "$worker_arch" --arg xcode "$xcode_build" '
     {OSFamily: $os, Arch: $arch} + (if $xcode == "" then {} else {XcodeBuild: $xcode} end)')
   local id_file="$kit/etc/tickets/gateway.id"
   local ready_file="$kit/etc/tickets/.ready"
   for ((attempt=0; attempt<40; attempt++)); do
-    if [[ -s $id_file && -s "$kit/etc/tickets/pool-$pool.ticket" &&
-          -f $ready_file && $(cat "$ready_file") = "$gateway_generation" ]] &&
+    if { [[ -z $relay ]] || [[ -s $id_file && -s "$kit/etc/tickets/pool-$pool.ticket" &&
+          -f $ready_file && $(cat "$ready_file") = "$gateway_generation" ]]; } &&
        instances=$(admin_request instances 2>/dev/null); then
       break
     fi
     sleep 1
   done
   ((attempt < 40)) || die "Backend or Iroh gateway did not become ready. Check the service logs and rerun setup."
-  read -r gateway_id < "$id_file"
+  if [[ -n $relay ]]; then read -r gateway_id < "$id_file"; fi
   if ! jq -e --arg name "$instance" '.instances // [] | any(.name == $name)' <<< "$instances" >/dev/null; then
     admin_request instances -X PUT -H "Content-Type: application/json" --data-binary "$(jq -nc --arg name "$instance" '{name: $name, displayName: $name}')"
   fi
   pools=$(admin_request pools)
   if jq -e --arg id "$pool" '.pools // [] | any(.id == $id)' <<< "$pools" >/dev/null; then
     jq -e --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --argjson platform "$platform" \
-      '.pools | any(.id == $id and .instance == $instance and .iroh_gateway_id == $gateway and .platform == $platform and (.browser | not))' \
+      '.pools | any(.id == $id and .instance == $instance and ($gateway == "" or .iroh_gateway_id == $gateway) and .platform == $platform and (.browser | not))' \
       <<< "$pools" >/dev/null || die "Pool $pool already exists with different settings. Choose another pool ID or update the pool in the UI."
   else
     admin_request pools -X POST -H "Content-Type: application/json" --data-binary "$(jq -nc --arg id "$pool" --arg instance "$instance" --arg gateway "$gateway_id" --argjson platform "$platform" \
       '{id: $id, name: $id, instance: $instance, iroh_gateway_id: $gateway, platform: $platform}')"
   fi
-  printf 'Worker pool ready. Ticket: %s\n' "$kit/etc/tickets/pool-$pool.ticket"
+  if [[ -n $relay ]]; then
+    printf 'Worker pool ready. Ticket: %s\n' "$kit/etc/tickets/pool-$pool.ticket"
+  else
+    key_file="$tokens/worker-enrollment-$pool"
+    temporary=$(mktemp "$tokens/.worker-key.XXXXXXXX")
+    admin_request "pools/$pool/worker-enrollment" -X POST | jq -er '.key | strings | select(length > 0)' > "$temporary"
+    mv -- "$temporary" "$key_file"
+    printf 'HTTPS worker pool ready. Shared key file: %s\n' "$key_file"
+  fi
 }
 
 printf 'Generated %s and %s\n' "$kit/etc/Caddyfile" "$kit/etc/client.bazelrc"

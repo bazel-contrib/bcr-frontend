@@ -42,6 +42,9 @@ func (s *Scheduler) workerPool(ctx context.Context, db queryer, id string) (Pool
 		}
 		return PoolConfig{}, denied
 	}
+	if strings.HasPrefix(token, httpWorkerPrefix+":") {
+		return httpWorkerPool(ctx, db, id, token)
+	}
 	if strings.HasPrefix(token, browserWorkerPrefix+":") {
 		return browserWorkerPool(ctx, db, id, token)
 	}

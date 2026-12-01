@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -780,7 +781,7 @@ func TestManagedBrowserPool(t *testing.T) {
 	registration := fmt.Sprintf(`{"workerId":%q,"registrationId":"tab","slots":1,"platform":%s}`, worker["workerId"], platform)
 	call("POST", "worker/register", second["token"], registration, 401)
 	claim := "browser-v1:browser-01:" + worker["workerId"]
-	call("POST", "worker/register", claim+":"+browserSignature([]byte(invite["invite"]), claim), registration, 401)
+	call("POST", "worker/register", claim+":"+workerSignature([]byte(invite["invite"]), claim), registration, 401)
 	var registered pb.RegisterWorkerResponse
 	if err := protojson.Unmarshal(call("POST", "worker/register", worker["token"], registration, 200), &registered); err != nil {
 		t.Fatal(err)
@@ -869,4 +870,95 @@ func TestManagedBrowserPool(t *testing.T) {
 	call("POST", "worker/complete", worker["token"], report, 200)
 	call("GET", treePath, worker["token"], "", 409)
 
+}
+
+func TestHTTPWorkerPoolEnrollment(t *testing.T) {
+	config := Config{
+		ClientToken: "client-execution-test-token",
+		ViewerToken: "viewer-execution-test-token",
+		AdminToken:  "admin-execution-test-token",
+	}
+	dir := t.TempDir()
+	cache, err := remotecache.NewFileCache(filepath.Join(dir, "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "execution.sqlite")
+	s, err := Open(db, config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.Close() }()
+	call := func(method, path, token, body string, want int) map[string]string {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://scheduler.example"+HTTPPrefix+path, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		s.Handler().ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s: HTTP %d, want %d: %s", method, path, res.Code, want, res.Body)
+		}
+		var data map[string]string
+		if want == 200 {
+			if err := json.Unmarshal(res.Body.Bytes(), &data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return data
+	}
+	const enrollment = "admin/pools/native/worker-enrollment"
+	const enroll = "worker/enroll/native"
+	const nativePool = `{"id":"native","name":"Native","instance":"builds","platform":{}}`
+	call("PUT", "admin/instances", config.AdminToken, `{"name":"builds"}`, 204)
+	call("POST", "admin/pools", config.AdminToken, nativePool, 204)
+	call("POST", "admin/pools", config.AdminToken, `{"id":"other","name":"Other","instance":"builds","platform":{}}`, 204)
+	call("POST", "admin/browser-pools", config.AdminToken, `{"id":"browser-01","name":"Browser"}`, 201)
+	call("POST", "admin/pools/browser-01/worker-enrollment", config.AdminToken, "", 409)
+	call("POST", enrollment, config.ViewerToken, "", 401)
+
+	key := call("POST", enrollment, config.AdminToken, "", 200)["key"]
+	if len(key) < 32 || key != call("POST", enrollment, config.AdminToken, "", 200)["key"] {
+		t.Fatal("expected a reusable enrollment key")
+	}
+	call("POST", "admin/pools/other/worker-enrollment", config.AdminToken, "", 200)
+	call("POST", "worker/enroll/other", key, "", 401)
+	first := call("POST", enroll, key, "", 200)
+	second := call("POST", enroll, key, "", 200)
+	if first["workerId"] == second["workerId"] || first["token"] == second["token"] {
+		t.Fatal("enrolled workers must have separate identities and credentials")
+	}
+	register := func(id, key string, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"workerId":%q,"registrationId":"registration","slots":1}`, id)
+		data := call("POST", "worker/register", key, body, want)
+		if want == 200 && (data["poolId"] != "native" || data["sessionId"] == "") {
+			t.Fatal("worker did not register in the original pool")
+		}
+	}
+	register(first["workerId"], first["token"], 200)
+	register(first["workerId"], key, 401)
+	register(first["workerId"], second["token"], 401)
+	rotated := call("PUT", enrollment, config.AdminToken, "", 200)["key"]
+	if rotated == key {
+		t.Fatal("rotation did not replace the enrollment key")
+	}
+	call("POST", enroll, key, "", 401)
+	call("POST", enroll, rotated, "", 200)
+
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(db, config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	register(first["workerId"], first["token"], 200)
+	register(second["workerId"], second["token"], 200)
+	if key := call("POST", enrollment, config.AdminToken, "", 200)["key"]; key != rotated {
+		t.Fatal("the pool enrollment key did not survive a scheduler restart")
+	}
+	revoked := strings.TrimSuffix(nativePool, "}") + fmt.Sprintf(`,"revoked_workers":[%q]}`, first["workerId"])
+	call("PUT", "admin/pools/native", config.AdminToken, revoked, 204)
+	register(first["workerId"], first["token"], 401)
+	register(second["workerId"], second["token"], 200)
 }
