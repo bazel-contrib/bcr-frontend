@@ -2,6 +2,11 @@
 # Dependencies
 # -------------------------------------------------------------------
 
+# apple_support must come first so its Xcode-aware C++ toolchain is
+# registered ahead of rules_cc's generic local_config_cc toolchain. The
+# generic one only allowlists specific SDK subdirectories, so newer clang
+# (Xcode 27+) fails Bazel's inclusion check on MacOSX.sdk/SDKSettings.json.
+bazel_dep(name = "apple_support", version = "1.24.2", dev_dependency = True)
 bazel_dep(name = "bazel_skylib", version = "1.9.2", dev_dependency = True)
 bazel_dep(name = "build_stack_rules_proto", version = "4.1.1", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2", dev_dependency = True)
