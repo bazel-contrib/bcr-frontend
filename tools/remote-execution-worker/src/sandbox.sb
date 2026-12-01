@@ -23,7 +23,10 @@
     (literal "/private/var/select/sh")
     (literal "/dev/null")
     (literal "/dev/random")
-    (literal "/dev/urandom"))
+    (literal "/dev/urandom")
+    ; macOS 27+ aborts every process at launch unless it can read the root
+    ; directory itself. This exposes only top-level names, not their contents.
+    (literal "/"))
 
 (deny file-write* network* mach-lookup signal)
 (allow file-write*
