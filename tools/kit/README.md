@@ -2,8 +2,8 @@
 
 Both kits bundle the Bazel backend with an embedded Tools UI, the Bazel
 Frontend agent, the Iroh viewer and gateway, and a native execution worker.
-The Linux kit uses systemd and Bubblewrap. The macOS kit uses LaunchAgents
-and Seatbelt for Darwin actions.
+The Linux kit uses systemd and Bubblewrap. The macOS kit uses LaunchDaemons
+that run as the setup user, and Seatbelt for Darwin actions.
 
 ## Build a kit
 
@@ -27,8 +27,8 @@ Use a build environment with a compatible system C library for the Linux VM.
 ## Set up the backend
 
 You need an unprivileged service account, Bash, OpenSSL, curl, jq, Caddy 2.8 or later,
-and a reachable Iroh relay URL. On macOS, run setup as the user who will own the
-LaunchAgents, from a logged-in session. On Linux, use a systemd user session.
+and a reachable Iroh relay URL. On macOS, run setup as the (non-root) user the
+services should run as, with sudo access for installing LaunchDaemons. On Linux, use a systemd user session.
 Choose a shared DNS name for the Tools UI and HTTP APIs, plus four names for the gRPC endpoints.
 
 ```sh
@@ -78,14 +78,15 @@ caching. The execution endpoint serves its own cache.
 ## Set up Darwin workers
 
 Install full Xcode, complete its first-launch setup, and run the installer
-from a logged-in macOS session. It checks the selected Xcode and the Seatbelt
-sandbox before installing a LaunchAgent per worker. It uses the local
+as the user the workers should run as. It checks the selected Xcode and the
+Seatbelt sandbox before installing a LaunchDaemon per worker, and asks for
+sudo to manage them. Each worker repeats the sandbox check at startup. It uses the local
 backend pool ticket by default if that kit created a pool. For a separate
 worker Mac, copy the pool ticket and the macOS kit for that Mac's architecture.
 
 ```sh
 ./setup-workers.sh
-launchctl print "gui/$(id -u)/org.bazel-contrib.kit.worker-1"
+sudo launchctl print system/org.bazel-contrib.kit.worker-1
 tail -f var/log/worker-1.log
 ```
 
@@ -118,5 +119,9 @@ target before changing its worker count and retains each instance's identity.
 On Linux, enable lingering for the service user with
 `sudo loginctl enable-linger YOUR_USER` to bring enabled units up at boot
 without a login session. Backend logs are available from
-`journalctl --user -u bazel-backend.service`. On macOS, the LaunchAgents start
-with the user session and write logs to `var/log/` in the extracted kit.
+`journalctl --user -u bazel-backend.service`. On macOS, the LaunchDaemons start
+at boot, keep running after logout, and write logs to `var/log/` in the
+extracted kit. Setup removes LaunchAgents installed by earlier kits. Keep the
+kit outside folders protected by macOS privacy controls, such as Desktop,
+Documents and Downloads, since daemons cannot be granted access to them
+interactively.
