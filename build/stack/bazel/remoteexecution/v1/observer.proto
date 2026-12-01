@@ -3,6 +3,7 @@ syntax = "proto3";
 package build.stack.bazel.remoteexecution.v1;
 
 import "build/bazel/remote/execution/v2/remote_execution.proto";
+import "build/stack/bazel/remoteexecution/v1/worker.proto";
 import "google/protobuf/timestamp.proto";
 import "google/rpc/code.proto";
 
@@ -16,6 +17,7 @@ service ExecutionObserverService {
   rpc ListWorkers(ListWorkersRequest) returns (ListWorkersResponse);
   rpc GetWorker(GetWorkerRequest) returns (GetWorkerResponse);
   rpc ListOperations(ListOperationsRequest) returns (ListOperationsResponse);
+  rpc ListInvocationActions(ListInvocationActionsRequest) returns (ListOperationsResponse);
   rpc ListWorkerAttempts(ListWorkerAttemptsRequest) returns (ListWorkerAttemptsResponse);
   rpc WatchActivity(WatchActivityRequest) returns (stream ActivityEvent);
 }
@@ -78,6 +80,7 @@ message ExecutionOperation {
   optional google.rpc.Code execution_code = 12;
   optional int32 exit_code = 13;
   bool cached_result = 14;
+  WorkerActionMetrics worker_metrics = 15;
 }
 
 // The process is available while its action and command are retained in CAS.
@@ -187,6 +190,13 @@ message ListOperationsRequest {
 message ListOperationsResponse {
   repeated ExecutionOperation operations = 1;
   string next_page_token = 2;
+}
+
+// Completed worker actions across all pools for one Bazel invocation.
+message ListInvocationActionsRequest {
+  string invocation_id = 1;
+  int32 page_size = 2;
+  string page_token = 3;
 }
 
 message ListWorkerAttemptsRequest {

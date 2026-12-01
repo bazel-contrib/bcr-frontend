@@ -328,6 +328,7 @@ closure_js_library(
         "invocation_transport.js",
         "invocation_event_details.js",
         "invocation_events.js",
+        "invocation_execution.js",
         "invocation_format.js",
         "invocation_frontier.js",
         "invocation_groups.js",

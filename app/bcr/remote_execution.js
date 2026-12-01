@@ -12,6 +12,7 @@ const {
 	rememberExecutionInvocationBackend,
 } = goog.require("bcrfrontend.invocationTransport");
 const { formatRelativeShort } = goog.require("bcrfrontend.format");
+const { workerMeasurements } = goog.require("bcrfrontend.InvocationExecution");
 const { PoolTimeline } = goog.require("bcrfrontend.remoteExecutionTimeline");
 const { ToolSetting, readToolCredential, toolSetting, schedulerOrigin } =
 	goog.require("bcrfrontend.toolSettings");
@@ -375,6 +376,11 @@ function operationDetails(detail) {
 		),
 		table("Overview", ["Field", "Value"], rows),
 	];
+	const measurements = workerMeasurements(operation);
+	if (measurements.length)
+		content.push(
+			table("Worker measurements", ["Metric", "Value"], measurements),
+		);
 	const processSection = createDom(
 		"section",
 		null,

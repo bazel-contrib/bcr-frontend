@@ -122,6 +122,20 @@ message WorkerExecutionResult {
   // The execution status, such as DEADLINE_EXCEEDED on an action timeout.
   // An OK status requires an ActionResult, including for nonzero exit codes.
   google.rpc.Status execution_status = 2;
+  WorkerActionMetrics metrics = 3;
+}
+
+// Measured by the worker. Durations include staging and local preparation in
+// input_fetch and collection in output_upload. Byte counts are file payloads,
+// excluding CAS metadata and process logs. Cached bytes count staged inputs
+// satisfied by the worker's own cache, independently of the scheduler cache.
+message WorkerActionMetrics {
+  uint64 input_fetch_millis = 1;
+  uint64 execution_millis = 2;
+  uint64 output_upload_millis = 3;
+  optional uint64 input_bytes = 4;
+  optional uint64 output_bytes = 5;
+  optional uint64 cached_input_bytes = 6;
 }
 
 message WorkerFailure {

@@ -5,7 +5,7 @@ use std::{
     path::{Component, Path, PathBuf},
     pin::Pin,
     process::{ExitStatus, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -19,7 +19,7 @@ use worker_protocol::{
     google::rpc::Status,
     reapi,
     worker::{
-        LeaseOffer, WorkerExecutionResult, WorkerFailure, WorkerFailureKind,
+        LeaseOffer, WorkerActionMetrics, WorkerExecutionResult, WorkerFailure, WorkerFailureKind,
         complete_lease_request::Outcome,
     },
 };
@@ -72,6 +72,7 @@ fn stage<'a>(
     relative: PathBuf,
     digest: reapi::Digest,
     depth: usize,
+    input_bytes: &'a mut u64,
 ) -> Task<'a, ()> {
     Box::pin(async move {
         ensure!(depth <= MAX_DEPTH, "input tree exceeds depth limit");
@@ -84,12 +85,9 @@ fn stage<'a>(
                 .create_new(true)
                 .open(&path)
                 .await?;
-            blobs
-                .download(
-                    file.digest.as_ref().context("missing file digest")?,
-                    &mut output,
-                )
-                .await?;
+            let digest = file.digest.as_ref().context("missing file digest")?;
+            blobs.download(digest, &mut output).await?;
+            *input_bytes = input_bytes.saturating_add(digest.size_bytes as u64);
             fs::set_permissions(
                 &path,
                 std::fs::Permissions::from_mode(if file.is_executable { 0o755 } else { 0o644 }),
@@ -105,6 +103,7 @@ fn stage<'a>(
                 child,
                 subdirectory.digest.context("missing directory digest")?,
                 depth + 1,
+                input_bytes,
             )
             .await?;
         }
@@ -125,6 +124,7 @@ fn archive_directory<'a>(
     depth: usize,
     children: &'a mut Vec<reapi::Directory>,
     known: &'a mut HashSet<String>,
+    output_bytes: &'a mut u64,
 ) -> Task<'a, reapi::Directory> {
     Box::pin(async move {
         ensure!(depth <= MAX_DEPTH, "output tree exceeds depth limit");
@@ -142,9 +142,11 @@ fn archive_directory<'a>(
                 .map_err(|_| anyhow::anyhow!("output filename is not UTF-8"))?;
             let kind = entry.file_type().await?;
             if kind.is_file() {
+                let digest = blobs.upload_file(&entry.path()).await?;
+                *output_bytes = output_bytes.saturating_add(digest.size_bytes as u64);
                 directory.files.push(reapi::FileNode {
                     name,
-                    digest: Some(blobs.upload_file(&entry.path()).await?),
+                    digest: Some(digest),
                     is_executable: entry.metadata().await?.permissions().mode() & 0o111 != 0,
                     ..Default::default()
                 });
@@ -167,6 +169,7 @@ fn archive_directory<'a>(
                     depth + 1,
                     children,
                     known,
+                    output_bytes,
                 )
                 .await?;
                 let digest = digest_bytes(&value.encode_to_vec());
@@ -227,7 +230,8 @@ async fn collect_outputs(
     working: &Path,
     command: &reapi::Command,
     result: &mut reapi::ActionResult,
-) -> Result<()> {
+) -> Result<u64> {
+    let mut output_bytes = 0u64;
     for name in output_paths(command) {
         let relative = working.join(checked_path(name, true)?);
         let path = root.join(&relative);
@@ -244,17 +248,26 @@ async fn collect_outputs(
             "output path escapes the action workspace"
         );
         if metadata.is_file() {
+            let digest = blobs.upload_file(&path).await?;
+            output_bytes = output_bytes.saturating_add(digest.size_bytes as u64);
             result.output_files.push(reapi::OutputFile {
                 path: name.to_owned(),
-                digest: Some(blobs.upload_file(&path).await?),
+                digest: Some(digest),
                 is_executable: metadata.permissions().mode() & 0o111 != 0,
                 ..Default::default()
             });
         } else if metadata.is_dir() {
             let mut children = Vec::new();
-            let directory =
-                archive_directory(blobs, root, relative, 0, &mut children, &mut HashSet::new())
-                    .await?;
+            let directory = archive_directory(
+                blobs,
+                root,
+                relative,
+                0,
+                &mut children,
+                &mut HashSet::new(),
+                &mut output_bytes,
+            )
+            .await?;
             let tree = reapi::Tree {
                 root: Some(directory),
                 children,
@@ -279,7 +292,7 @@ async fn collect_outputs(
             anyhow::bail!("unsupported output file type");
         }
     }
-    Ok(())
+    Ok(output_bytes)
 }
 
 async fn capped_log(mut source: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
@@ -368,6 +381,8 @@ pub async fn execute(
     runner: &Path,
     worker_id: &str,
 ) -> Outcome {
+    let started = Instant::now();
+    let mut input_bytes = 0;
     let staged: Result<_> = async {
         let action_digest = offer
             .action_digest
@@ -389,7 +404,7 @@ pub async fn execute(
             .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir()?;
         let root = fs::canonicalize(temp.path()).await?;
-        stage(blobs, &root, PathBuf::new(), tree, 0).await?;
+        stage(blobs, &root, PathBuf::new(), tree, 0, &mut input_bytes).await?;
         Ok((temp, root, command))
     }
     .await;
@@ -418,11 +433,19 @@ pub async fn execute(
         .as_ref()
         .and_then(|value| Duration::try_from(value.clone()).ok())
         .unwrap_or(Duration::from_secs(600));
+    let mut metrics = WorkerActionMetrics {
+        input_fetch_millis: started.elapsed().as_millis() as u64,
+        input_bytes: Some(input_bytes),
+        cached_input_bytes: Some(0),
+        ..Default::default()
+    };
+    let execution_started = Instant::now();
     let (status, stdout, stderr) =
         match tokio::time::timeout(timeout, sandbox(runner, &command, &root, working)).await {
             Ok(Ok(value)) => value,
             Ok(Err(error)) => return failed(WorkerFailureKind::Runner, error),
             Err(_) => {
+                metrics.execution_millis = execution_started.elapsed().as_millis() as u64;
                 return Outcome::Result(WorkerExecutionResult {
                     action_result: None,
                     execution_status: Some(Status {
@@ -430,9 +453,12 @@ pub async fn execute(
                         message: "action timed out".into(),
                         ..Default::default()
                     }),
+                    metrics: Some(metrics),
                 });
             }
         };
+    metrics.execution_millis = execution_started.elapsed().as_millis() as u64;
+    let upload_started = Instant::now();
     let upload: Result<_> = async {
         use std::os::unix::process::ExitStatusExt;
         let mut result = reapi::ActionResult {
@@ -447,14 +473,17 @@ pub async fn execute(
             }),
             ..Default::default()
         };
-        collect_outputs(blobs, &root, working, &command, &mut result).await?;
+        let bytes = collect_outputs(blobs, &root, working, &command, &mut result).await?;
+        metrics.output_bytes = Some(bytes);
         Ok(result)
     }
     .await;
+    metrics.output_upload_millis = upload_started.elapsed().as_millis() as u64;
     match upload {
         Ok(result) => Outcome::Result(WorkerExecutionResult {
             action_result: Some(result),
             execution_status: Some(Status::default()),
+            metrics: Some(metrics),
         }),
         Err(error) => failed(WorkerFailureKind::OutputUpload, error),
     }

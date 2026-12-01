@@ -443,6 +443,9 @@ func (s *Scheduler) CompleteLease(ctx context.Context, req *pb.CompleteLeaseRequ
 	if result != nil && (result.ExecutionStatus == nil || (result.ExecutionStatus.Code == 0 && result.ActionResult == nil)) {
 		return nil, status.Error(codes.InvalidArgument, "execution status and successful action result are required")
 	}
+	if metrics := result.GetMetrics(); metrics != nil && metrics.GetCachedInputBytes() > metrics.GetInputBytes() {
+		return nil, status.Error(codes.InvalidArgument, "cached input bytes exceed total input bytes")
+	}
 	completion, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -507,6 +510,7 @@ func (s *Scheduler) CompleteLease(ctx context.Context, req *pb.CompleteLeaseRequ
 		record.attempt.State = pb.AttemptState_ATTEMPT_STATE_COMPLETED
 		record.attempt.FinishedAt = timestamppb.New(now)
 		setOutcome(op, response, now)
+		op.summary.WorkerMetrics = result.Metrics
 		record.attempt.ExecutionCode = op.summary.ExecutionCode
 		record.attempt.ExitCode = op.summary.ExitCode
 		if err := updateLease(ctx, tx, record); err != nil {

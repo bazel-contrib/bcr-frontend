@@ -853,6 +853,7 @@ type WorkerExecutionResult struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ActionResult    *v2.ActionResult       `protobuf:"bytes,1,opt,name=action_result,json=actionResult,proto3" json:"action_result,omitempty"`
 	ExecutionStatus *status.Status         `protobuf:"bytes,2,opt,name=execution_status,json=executionStatus,proto3" json:"execution_status,omitempty"`
+	Metrics         *WorkerActionMetrics   `protobuf:"bytes,3,opt,name=metrics,proto3" json:"metrics,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -901,6 +902,97 @@ func (x *WorkerExecutionResult) GetExecutionStatus() *status.Status {
 	return nil
 }
 
+func (x *WorkerExecutionResult) GetMetrics() *WorkerActionMetrics {
+	if x != nil {
+		return x.Metrics
+	}
+	return nil
+}
+
+type WorkerActionMetrics struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	InputFetchMillis   uint64                 `protobuf:"varint,1,opt,name=input_fetch_millis,json=inputFetchMillis,proto3" json:"input_fetch_millis,omitempty"`
+	ExecutionMillis    uint64                 `protobuf:"varint,2,opt,name=execution_millis,json=executionMillis,proto3" json:"execution_millis,omitempty"`
+	OutputUploadMillis uint64                 `protobuf:"varint,3,opt,name=output_upload_millis,json=outputUploadMillis,proto3" json:"output_upload_millis,omitempty"`
+	InputBytes         *uint64                `protobuf:"varint,4,opt,name=input_bytes,json=inputBytes,proto3,oneof" json:"input_bytes,omitempty"`
+	OutputBytes        *uint64                `protobuf:"varint,5,opt,name=output_bytes,json=outputBytes,proto3,oneof" json:"output_bytes,omitempty"`
+	CachedInputBytes   *uint64                `protobuf:"varint,6,opt,name=cached_input_bytes,json=cachedInputBytes,proto3,oneof" json:"cached_input_bytes,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *WorkerActionMetrics) Reset() {
+	*x = WorkerActionMetrics{}
+	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkerActionMetrics) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkerActionMetrics) ProtoMessage() {}
+
+func (x *WorkerActionMetrics) ProtoReflect() protoreflect.Message {
+	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkerActionMetrics.ProtoReflect.Descriptor instead.
+func (*WorkerActionMetrics) Descriptor() ([]byte, []int) {
+	return file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *WorkerActionMetrics) GetInputFetchMillis() uint64 {
+	if x != nil {
+		return x.InputFetchMillis
+	}
+	return 0
+}
+
+func (x *WorkerActionMetrics) GetExecutionMillis() uint64 {
+	if x != nil {
+		return x.ExecutionMillis
+	}
+	return 0
+}
+
+func (x *WorkerActionMetrics) GetOutputUploadMillis() uint64 {
+	if x != nil {
+		return x.OutputUploadMillis
+	}
+	return 0
+}
+
+func (x *WorkerActionMetrics) GetInputBytes() uint64 {
+	if x != nil && x.InputBytes != nil {
+		return *x.InputBytes
+	}
+	return 0
+}
+
+func (x *WorkerActionMetrics) GetOutputBytes() uint64 {
+	if x != nil && x.OutputBytes != nil {
+		return *x.OutputBytes
+	}
+	return 0
+}
+
+func (x *WorkerActionMetrics) GetCachedInputBytes() uint64 {
+	if x != nil && x.CachedInputBytes != nil {
+		return *x.CachedInputBytes
+	}
+	return 0
+}
+
 type WorkerFailure struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          WorkerFailureKind      `protobuf:"varint,1,opt,name=kind,proto3,enum=build.stack.bazel.remoteexecution.v1.WorkerFailureKind" json:"kind,omitempty"`
@@ -911,7 +1003,7 @@ type WorkerFailure struct {
 
 func (x *WorkerFailure) Reset() {
 	*x = WorkerFailure{}
-	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[12]
+	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1015,7 @@ func (x *WorkerFailure) String() string {
 func (*WorkerFailure) ProtoMessage() {}
 
 func (x *WorkerFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[12]
+	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1028,7 @@ func (x *WorkerFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerFailure.ProtoReflect.Descriptor instead.
 func (*WorkerFailure) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDescGZIP(), []int{12}
+	return file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WorkerFailure) GetKind() WorkerFailureKind {
@@ -961,7 +1053,7 @@ type CompleteLeaseResponse struct {
 
 func (x *CompleteLeaseResponse) Reset() {
 	*x = CompleteLeaseResponse{}
-	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[13]
+	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -973,7 +1065,7 @@ func (x *CompleteLeaseResponse) String() string {
 func (*CompleteLeaseResponse) ProtoMessage() {}
 
 func (x *CompleteLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[13]
+	mi := &file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -986,7 +1078,7 @@ func (x *CompleteLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteLeaseResponse.ProtoReflect.Descriptor instead.
 func (*CompleteLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDescGZIP(), []int{13}
+	return file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDescGZIP(), []int{14}
 }
 
 var File_build_stack_bazel_remoteexecution_v1_worker_proto protoreflect.FileDescriptor
@@ -1046,10 +1138,22 @@ const file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDesc = "" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12U\n" +
 	"\x06result\x18\x03 \x01(\v2;.build.stack.bazel.remoteexecution.v1.WorkerExecutionResultH\x00R\x06result\x12\\\n" +
 	"\x0eworker_failure\x18\x04 \x01(\v23.build.stack.bazel.remoteexecution.v1.WorkerFailureH\x00R\rworkerFailureB\t\n" +
-	"\aoutcome\"\xaa\x01\n" +
+	"\aoutcome\"\xff\x01\n" +
 	"\x15WorkerExecutionResult\x12R\n" +
 	"\raction_result\x18\x01 \x01(\v2-.build.bazel.remote.execution.v2.ActionResultR\factionResult\x12=\n" +
-	"\x10execution_status\x18\x02 \x01(\v2\x12.google.rpc.StatusR\x0fexecutionStatus\"|\n" +
+	"\x10execution_status\x18\x02 \x01(\v2\x12.google.rpc.StatusR\x0fexecutionStatus\x12S\n" +
+	"\ametrics\x18\x03 \x01(\v29.build.stack.bazel.remoteexecution.v1.WorkerActionMetricsR\ametrics\"\xd9\x02\n" +
+	"\x13WorkerActionMetrics\x12,\n" +
+	"\x12input_fetch_millis\x18\x01 \x01(\x04R\x10inputFetchMillis\x12)\n" +
+	"\x10execution_millis\x18\x02 \x01(\x04R\x0fexecutionMillis\x120\n" +
+	"\x14output_upload_millis\x18\x03 \x01(\x04R\x12outputUploadMillis\x12$\n" +
+	"\vinput_bytes\x18\x04 \x01(\x04H\x00R\n" +
+	"inputBytes\x88\x01\x01\x12&\n" +
+	"\foutput_bytes\x18\x05 \x01(\x04H\x01R\voutputBytes\x88\x01\x01\x121\n" +
+	"\x12cached_input_bytes\x18\x06 \x01(\x04H\x02R\x10cachedInputBytes\x88\x01\x01B\x0e\n" +
+	"\f_input_bytesB\x0f\n" +
+	"\r_output_bytesB\x15\n" +
+	"\x13_cached_input_bytes\"|\n" +
 	"\rWorkerFailure\x12K\n" +
 	"\x04kind\x18\x01 \x01(\x0e27.build.stack.bazel.remoteexecution.v1.WorkerFailureKindR\x04kind\x12\x1e\n" +
 	"\n" +
@@ -1086,7 +1190,7 @@ func file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDescGZIP() []byte
 }
 
 var file_build_stack_bazel_remoteexecution_v1_worker_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_build_stack_bazel_remoteexecution_v1_worker_proto_goTypes = []any{
 	(LeaseRevocationReason)(0),       // 0: build.stack.bazel.remoteexecution.v1.LeaseRevocationReason
 	(WorkerFailureKind)(0),           // 1: build.stack.bazel.remoteexecution.v1.WorkerFailureKind
@@ -1102,48 +1206,50 @@ var file_build_stack_bazel_remoteexecution_v1_worker_proto_goTypes = []any{
 	(*LeaseDirective)(nil),           // 11: build.stack.bazel.remoteexecution.v1.LeaseDirective
 	(*CompleteLeaseRequest)(nil),     // 12: build.stack.bazel.remoteexecution.v1.CompleteLeaseRequest
 	(*WorkerExecutionResult)(nil),    // 13: build.stack.bazel.remoteexecution.v1.WorkerExecutionResult
-	(*WorkerFailure)(nil),            // 14: build.stack.bazel.remoteexecution.v1.WorkerFailure
-	(*CompleteLeaseResponse)(nil),    // 15: build.stack.bazel.remoteexecution.v1.CompleteLeaseResponse
-	(*v2.Platform)(nil),              // 16: build.bazel.remote.execution.v2.Platform
-	(*durationpb.Duration)(nil),      // 17: google.protobuf.Duration
-	(*v2.Digest)(nil),                // 18: build.bazel.remote.execution.v2.Digest
-	(v2.DigestFunction_Value)(0),     // 19: build.bazel.remote.execution.v2.DigestFunction.Value
-	(*timestamppb.Timestamp)(nil),    // 20: google.protobuf.Timestamp
-	(*v2.ActionResult)(nil),          // 21: build.bazel.remote.execution.v2.ActionResult
-	(*status.Status)(nil),            // 22: google.rpc.Status
+	(*WorkerActionMetrics)(nil),      // 14: build.stack.bazel.remoteexecution.v1.WorkerActionMetrics
+	(*WorkerFailure)(nil),            // 15: build.stack.bazel.remoteexecution.v1.WorkerFailure
+	(*CompleteLeaseResponse)(nil),    // 16: build.stack.bazel.remoteexecution.v1.CompleteLeaseResponse
+	(*v2.Platform)(nil),              // 17: build.bazel.remote.execution.v2.Platform
+	(*durationpb.Duration)(nil),      // 18: google.protobuf.Duration
+	(*v2.Digest)(nil),                // 19: build.bazel.remote.execution.v2.Digest
+	(v2.DigestFunction_Value)(0),     // 20: build.bazel.remote.execution.v2.DigestFunction.Value
+	(*timestamppb.Timestamp)(nil),    // 21: google.protobuf.Timestamp
+	(*v2.ActionResult)(nil),          // 22: build.bazel.remote.execution.v2.ActionResult
+	(*status.Status)(nil),            // 23: google.rpc.Status
 }
 var file_build_stack_bazel_remoteexecution_v1_worker_proto_depIdxs = []int32{
-	16, // 0: build.stack.bazel.remoteexecution.v1.RegisterWorkerRequest.platform:type_name -> build.bazel.remote.execution.v2.Platform
-	17, // 1: build.stack.bazel.remoteexecution.v1.RegisterWorkerResponse.heartbeat_interval:type_name -> google.protobuf.Duration
+	17, // 0: build.stack.bazel.remoteexecution.v1.RegisterWorkerRequest.platform:type_name -> build.bazel.remote.execution.v2.Platform
+	18, // 1: build.stack.bazel.remoteexecution.v1.RegisterWorkerResponse.heartbeat_interval:type_name -> google.protobuf.Duration
 	6,  // 2: build.stack.bazel.remoteexecution.v1.LeaseWorkResponse.offer:type_name -> build.stack.bazel.remoteexecution.v1.LeaseOffer
-	18, // 3: build.stack.bazel.remoteexecution.v1.LeaseOffer.action_digest:type_name -> build.bazel.remote.execution.v2.Digest
-	19, // 4: build.stack.bazel.remoteexecution.v1.LeaseOffer.digest_function:type_name -> build.bazel.remote.execution.v2.DigestFunction.Value
-	20, // 5: build.stack.bazel.remoteexecution.v1.LeaseOffer.acknowledge_by:type_name -> google.protobuf.Timestamp
-	17, // 6: build.stack.bazel.remoteexecution.v1.LeaseOffer.execution_timeout:type_name -> google.protobuf.Duration
-	20, // 7: build.stack.bazel.remoteexecution.v1.AcknowledgeLeaseResponse.lease_expires_at:type_name -> google.protobuf.Timestamp
+	19, // 3: build.stack.bazel.remoteexecution.v1.LeaseOffer.action_digest:type_name -> build.bazel.remote.execution.v2.Digest
+	20, // 4: build.stack.bazel.remoteexecution.v1.LeaseOffer.digest_function:type_name -> build.bazel.remote.execution.v2.DigestFunction.Value
+	21, // 5: build.stack.bazel.remoteexecution.v1.LeaseOffer.acknowledge_by:type_name -> google.protobuf.Timestamp
+	18, // 6: build.stack.bazel.remoteexecution.v1.LeaseOffer.execution_timeout:type_name -> google.protobuf.Duration
+	21, // 7: build.stack.bazel.remoteexecution.v1.AcknowledgeLeaseResponse.lease_expires_at:type_name -> google.protobuf.Timestamp
 	11, // 8: build.stack.bazel.remoteexecution.v1.HeartbeatResponse.leases:type_name -> build.stack.bazel.remoteexecution.v1.LeaseDirective
-	20, // 9: build.stack.bazel.remoteexecution.v1.LeaseDirective.renewed_until:type_name -> google.protobuf.Timestamp
+	21, // 9: build.stack.bazel.remoteexecution.v1.LeaseDirective.renewed_until:type_name -> google.protobuf.Timestamp
 	0,  // 10: build.stack.bazel.remoteexecution.v1.LeaseDirective.revoke:type_name -> build.stack.bazel.remoteexecution.v1.LeaseRevocationReason
 	13, // 11: build.stack.bazel.remoteexecution.v1.CompleteLeaseRequest.result:type_name -> build.stack.bazel.remoteexecution.v1.WorkerExecutionResult
-	14, // 12: build.stack.bazel.remoteexecution.v1.CompleteLeaseRequest.worker_failure:type_name -> build.stack.bazel.remoteexecution.v1.WorkerFailure
-	21, // 13: build.stack.bazel.remoteexecution.v1.WorkerExecutionResult.action_result:type_name -> build.bazel.remote.execution.v2.ActionResult
-	22, // 14: build.stack.bazel.remoteexecution.v1.WorkerExecutionResult.execution_status:type_name -> google.rpc.Status
-	1,  // 15: build.stack.bazel.remoteexecution.v1.WorkerFailure.kind:type_name -> build.stack.bazel.remoteexecution.v1.WorkerFailureKind
-	2,  // 16: build.stack.bazel.remoteexecution.v1.WorkerService.RegisterWorker:input_type -> build.stack.bazel.remoteexecution.v1.RegisterWorkerRequest
-	4,  // 17: build.stack.bazel.remoteexecution.v1.WorkerService.LeaseWork:input_type -> build.stack.bazel.remoteexecution.v1.LeaseWorkRequest
-	7,  // 18: build.stack.bazel.remoteexecution.v1.WorkerService.AcknowledgeLease:input_type -> build.stack.bazel.remoteexecution.v1.AcknowledgeLeaseRequest
-	9,  // 19: build.stack.bazel.remoteexecution.v1.WorkerService.Heartbeat:input_type -> build.stack.bazel.remoteexecution.v1.HeartbeatRequest
-	12, // 20: build.stack.bazel.remoteexecution.v1.WorkerService.CompleteLease:input_type -> build.stack.bazel.remoteexecution.v1.CompleteLeaseRequest
-	3,  // 21: build.stack.bazel.remoteexecution.v1.WorkerService.RegisterWorker:output_type -> build.stack.bazel.remoteexecution.v1.RegisterWorkerResponse
-	5,  // 22: build.stack.bazel.remoteexecution.v1.WorkerService.LeaseWork:output_type -> build.stack.bazel.remoteexecution.v1.LeaseWorkResponse
-	8,  // 23: build.stack.bazel.remoteexecution.v1.WorkerService.AcknowledgeLease:output_type -> build.stack.bazel.remoteexecution.v1.AcknowledgeLeaseResponse
-	10, // 24: build.stack.bazel.remoteexecution.v1.WorkerService.Heartbeat:output_type -> build.stack.bazel.remoteexecution.v1.HeartbeatResponse
-	15, // 25: build.stack.bazel.remoteexecution.v1.WorkerService.CompleteLease:output_type -> build.stack.bazel.remoteexecution.v1.CompleteLeaseResponse
-	21, // [21:26] is the sub-list for method output_type
-	16, // [16:21] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	15, // 12: build.stack.bazel.remoteexecution.v1.CompleteLeaseRequest.worker_failure:type_name -> build.stack.bazel.remoteexecution.v1.WorkerFailure
+	22, // 13: build.stack.bazel.remoteexecution.v1.WorkerExecutionResult.action_result:type_name -> build.bazel.remote.execution.v2.ActionResult
+	23, // 14: build.stack.bazel.remoteexecution.v1.WorkerExecutionResult.execution_status:type_name -> google.rpc.Status
+	14, // 15: build.stack.bazel.remoteexecution.v1.WorkerExecutionResult.metrics:type_name -> build.stack.bazel.remoteexecution.v1.WorkerActionMetrics
+	1,  // 16: build.stack.bazel.remoteexecution.v1.WorkerFailure.kind:type_name -> build.stack.bazel.remoteexecution.v1.WorkerFailureKind
+	2,  // 17: build.stack.bazel.remoteexecution.v1.WorkerService.RegisterWorker:input_type -> build.stack.bazel.remoteexecution.v1.RegisterWorkerRequest
+	4,  // 18: build.stack.bazel.remoteexecution.v1.WorkerService.LeaseWork:input_type -> build.stack.bazel.remoteexecution.v1.LeaseWorkRequest
+	7,  // 19: build.stack.bazel.remoteexecution.v1.WorkerService.AcknowledgeLease:input_type -> build.stack.bazel.remoteexecution.v1.AcknowledgeLeaseRequest
+	9,  // 20: build.stack.bazel.remoteexecution.v1.WorkerService.Heartbeat:input_type -> build.stack.bazel.remoteexecution.v1.HeartbeatRequest
+	12, // 21: build.stack.bazel.remoteexecution.v1.WorkerService.CompleteLease:input_type -> build.stack.bazel.remoteexecution.v1.CompleteLeaseRequest
+	3,  // 22: build.stack.bazel.remoteexecution.v1.WorkerService.RegisterWorker:output_type -> build.stack.bazel.remoteexecution.v1.RegisterWorkerResponse
+	5,  // 23: build.stack.bazel.remoteexecution.v1.WorkerService.LeaseWork:output_type -> build.stack.bazel.remoteexecution.v1.LeaseWorkResponse
+	8,  // 24: build.stack.bazel.remoteexecution.v1.WorkerService.AcknowledgeLease:output_type -> build.stack.bazel.remoteexecution.v1.AcknowledgeLeaseResponse
+	10, // 25: build.stack.bazel.remoteexecution.v1.WorkerService.Heartbeat:output_type -> build.stack.bazel.remoteexecution.v1.HeartbeatResponse
+	16, // 26: build.stack.bazel.remoteexecution.v1.WorkerService.CompleteLease:output_type -> build.stack.bazel.remoteexecution.v1.CompleteLeaseResponse
+	22, // [22:27] is the sub-list for method output_type
+	17, // [17:22] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_build_stack_bazel_remoteexecution_v1_worker_proto_init() }
@@ -1159,13 +1265,14 @@ func file_build_stack_bazel_remoteexecution_v1_worker_proto_init() {
 		(*CompleteLeaseRequest_Result)(nil),
 		(*CompleteLeaseRequest_WorkerFailure)(nil),
 	}
+	file_build_stack_bazel_remoteexecution_v1_worker_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDesc), len(file_build_stack_bazel_remoteexecution_v1_worker_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
