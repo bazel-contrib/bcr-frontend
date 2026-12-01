@@ -105,7 +105,7 @@ for role in bes-client cache-client execution-client execution-viewer execution-
     mv -- "$temporary" "$file"
   fi
   [[ -f $file && $(cat "$file") =~ ^[0-9a-f]{64}$ ]] || die "Expected a 32-byte hexadecimal token in $file"
-  chmod 600 -- "$file"
+  chmod -- 600 "$file"
 done
 
 site_password_hash=$(caddy hash-password --algorithm bcrypt < "$tokens/site-password")

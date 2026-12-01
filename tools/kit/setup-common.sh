@@ -43,7 +43,7 @@ absolute_path() {
 private_directory() {
   [[ ! -L $1 ]] || die "Expected a directory, not a symlink: $1"
   mkdir -p -- "$1"
-  chmod 700 -- "$1"
+  chmod -- 700 "$1"
 }
 
 install_unit() {
