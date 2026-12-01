@@ -823,9 +823,10 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
         <label>Platform properties (one NAME=VALUE per line)
           <textarea class="form-control input-block" data-rex="admin-platform" rows="2" placeholder="OSFamily=Linux"></textarea>
         </label>
-        <label>Iroh gateway ID (optional, from gateway.id)
+        <label>Iroh gateway public ID (optional, from gateway.id)
           <input class="form-control input-block" data-rex="admin-gateway" type="text" maxlength="64" autocomplete="off">
         </label>
+        <p class="text-small color-fg-muted mb-0">Iroh workers join with the pool ticket issued by the gateway.</p>
         <label>Revoked worker IDs (one per line)
           <textarea class="form-control input-block" data-rex="admin-revoked" rows="2"></textarea>
         </label>
@@ -838,8 +839,10 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
             <label>Pool enrollment key
               <input class="form-control input-block" data-rex="http-enrollment-key" type="password" readonly autocomplete="off">
             </label>
-            <button class="btn btn-sm" data-rex="http-enrollment-copy" type="button">Copy key</button>
-            <button class="btn btn-sm" data-rex="http-enrollment-rotate" type="button">Rotate key</button>
+            <div class="d-flex flex-wrap mt-2 mb-2" style="gap:8px">
+              <button class="btn btn-sm" data-rex="http-enrollment-copy" type="button">Copy key</button>
+              <button class="btn btn-sm" data-rex="http-enrollment-rotate" type="button">Rotate key</button>
+            </div>
             <p class="text-small color-fg-muted">Rotation replaces the key for new enrollments. Enrolled workers keep their credentials.</p>
           </div>
           <p class="text-small" data-rex="http-enrollment-status" role="status"></p>
