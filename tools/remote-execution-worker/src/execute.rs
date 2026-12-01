@@ -28,6 +28,12 @@ const MAX_DEPTH: usize = 128;
 
 type Task<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
+#[derive(Default)]
+struct StagedInputs {
+    bytes: u64,
+    cached_bytes: u64,
+}
+
 fn checked_path(value: &str, allow_empty: bool) -> Result<&Path> {
     let path = Path::new(value);
     ensure!(allow_empty || !value.is_empty(), "empty path");
@@ -69,7 +75,7 @@ fn stage<'a>(
     relative: PathBuf,
     digest: reapi::Digest,
     depth: usize,
-    input_bytes: &'a mut u64,
+    inputs: &'a mut StagedInputs,
 ) -> Task<'a, ()> {
     Box::pin(async move {
         ensure!(depth <= MAX_DEPTH, "input tree exceeds depth limit");
@@ -83,8 +89,12 @@ fn stage<'a>(
                 .open(&path)
                 .await?;
             let digest = file.digest.as_ref().context("missing file digest")?;
-            blobs.download(digest, &mut output).await?;
-            *input_bytes = input_bytes.saturating_add(digest.size_bytes as u64);
+            let hit = blobs.download(digest, &path, &mut output).await?;
+            let bytes = digest.size_bytes as u64;
+            inputs.bytes = inputs.bytes.saturating_add(bytes);
+            if hit {
+                inputs.cached_bytes = inputs.cached_bytes.saturating_add(bytes);
+            }
             fs::set_permissions(
                 &path,
                 std::fs::Permissions::from_mode(if file.is_executable { 0o755 } else { 0o644 }),
@@ -100,7 +110,7 @@ fn stage<'a>(
                 child,
                 subdirectory.digest.context("missing directory digest")?,
                 depth + 1,
-                input_bytes,
+                inputs,
             )
             .await?;
         }
@@ -306,7 +316,7 @@ pub async fn execute(
     worker_id: &str,
 ) -> Outcome {
     let started = Instant::now();
-    let mut input_bytes = 0;
+    let mut inputs = StagedInputs::default();
     let staged: Result<_> = async {
         let action_digest = offer
             .action_digest
@@ -328,7 +338,7 @@ pub async fn execute(
             .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir()?;
         let root = fs::canonicalize(temp.path()).await?;
-        stage(blobs, &root, PathBuf::new(), tree, 0, &mut input_bytes).await?;
+        stage(blobs, &root, PathBuf::new(), tree, 0, &mut inputs).await?;
         Ok((temp, root, command))
     }
     .await;
@@ -359,8 +369,8 @@ pub async fn execute(
         .unwrap_or(Duration::from_secs(600));
     let mut metrics = WorkerActionMetrics {
         input_fetch_millis: started.elapsed().as_millis() as u64,
-        input_bytes: Some(input_bytes),
-        cached_input_bytes: Some(0),
+        input_bytes: Some(inputs.bytes),
+        cached_input_bytes: Some(inputs.cached_bytes),
         ..Default::default()
     };
     let execution_started = Instant::now();

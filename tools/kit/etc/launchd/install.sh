@@ -164,6 +164,9 @@ installed_workers() {
 
 worker_services_active() {
   local service
+  if [[ -f "$launch_directory/$launch_prefix.worker-cache.plist" ]] && daemon_loaded worker-cache; then
+    return 0
+  fi
   while IFS= read -r service; do
     if legacy_agent_loaded "$service" || daemon_loaded "$service"; then return 0; fi
   done < <(installed_workers)
@@ -177,11 +180,16 @@ stop_worker_services() {
     stop_launch_daemon "$service" || return
     sudo rm -f -- "$launch_directory/$launch_prefix.$service.plist" || return
   done < <(installed_workers)
+  stop_launch_daemon worker-cache || return
+  sudo rm -f -- "$launch_directory/$launch_prefix.worker-cache.plist"
 }
 
 start_worker_services() {
   local worker target details
   prepare_launch_daemons || return
+  if ((${worker_cache_gib:-0})) && ! daemon_loaded worker-cache; then
+    install_launch_daemon worker-cache worker-cache || return
+  fi
   for ((worker=1; worker<=worker_count; worker++)); do
     target="$launch_domain/$launch_prefix.worker-$worker"
     if details=$(launch_job "$launch_domain" print "$target" 2>/dev/null); then
