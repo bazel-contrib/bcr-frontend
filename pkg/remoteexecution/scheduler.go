@@ -274,7 +274,15 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 				return err
 			}
 		}
-		if version < 6 {
+		var invocationIndexed bool
+		if version == 6 {
+			// Early enrollment builds used version 6 before it included invocation IDs.
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('operations') WHERE name = 'invocation_id')").
+				Scan(&invocationIndexed); err != nil {
+				return err
+			}
+		}
+		if !invocationIndexed {
 			if err := indexInvocationActions(ctx, tx); err != nil {
 				return err
 			}

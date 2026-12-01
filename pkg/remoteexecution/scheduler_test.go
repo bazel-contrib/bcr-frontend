@@ -951,7 +951,7 @@ func TestHTTPWorkerPoolEnrollment(t *testing.T) {
 	call("POST", "admin/pools/browser-01/worker-enrollment", config.AdminToken, "", 409)
 	call("POST", enrollment, config.ViewerToken, "", 401)
 
-	// Older deployments may have added an invocation index at schema version 6.
+	// Recreate a version 6 database with the invocation index and no enrollment table.
 	if _, err := s.db.Exec(`DROP TABLE http_worker_enrollment;`); err != nil {
 		t.Fatal(err)
 	}
@@ -992,12 +992,19 @@ func TestHTTPWorkerPoolEnrollment(t *testing.T) {
 	call("POST", enroll, key, "", 401)
 	call("POST", enroll, rotated, "", 200)
 
+	// Early enrollment builds reported version 6 without the invocation index.
+	if _, err := s.db.Exec(`DROP INDEX operations_invocation; ALTER TABLE operations DROP COLUMN invocation_id;`); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s, err = Open(db, config, cache)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.ListInvocationActions(context.Background(), &pb.ListInvocationActionsRequest{InvocationId: "check-migration"}); err != nil {
+		t.Fatalf("invocation index migration: %v", err)
 	}
 	register(first["workerId"], first["token"], 200)
 	register(second["workerId"], second["token"], 200)
