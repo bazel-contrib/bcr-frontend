@@ -28,7 +28,9 @@
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <true/>
+  @KEEPALIVE@
+  <key>ExitTimeOut</key>
+  <integer>@EXIT_TIMEOUT@</integer>
   <key>ThrottleInterval</key>
   <integer>3</integer>
   <key>StandardOutPath</key>

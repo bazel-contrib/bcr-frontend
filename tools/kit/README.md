@@ -121,8 +121,11 @@ sudo launchctl print system/org.bazel-contrib.kit.worker-1
 tail -f var/log/worker-1.log
 ```
 
-Rerun setup to change the worker count. Persistent identities are under
-`var/workers/` by default. A Darwin worker registers `OSFamily=Darwin`,
+Rerun setup to change the worker count. Current LaunchDaemons finish their
+accepted actions before setup unloads them. Setup waits up to 65 minutes for
+each worker to drain. When upgrading older LaunchAgents or LaunchDaemons,
+wait for their actions to finish before running setup. Persistent identities
+are under `var/workers/` by default. A Darwin worker registers `OSFamily=Darwin`,
 `Arch`, and `XcodeBuild` from the selected toolchain. Keep Darwin actions in a
 pool and REAPI instance for the configured architecture and Xcode build ID.
 The generated `kit-exec` bazelrc config uses those properties as defaults.

@@ -114,18 +114,26 @@ for file in "$connection_name" workers.conf; do
   if [[ -f "$kit/etc/$file" ]]; then cp -p -- "$kit/etc/$file" "$staging/previous-$file"; fi
 done
 
+configuration_replaced=0
 finish_worker_setup() {
   local result=$? file
   if ((result != 0)); then
-    printf 'Worker setup failed. Restoring the previous configuration.\n' >&2
-    stop_worker_services || printf 'Could not stop all replacement workers.\n' >&2
-    for file in "$connection_name" workers.conf; do
-      if [[ -f "$staging/previous-$file" ]]; then
-        mv -- "$staging/previous-$file" "$kit/etc/$file"
-      else
-        rm -f -- "$kit/etc/$file"
+    printf 'Worker setup failed. Restoring the previous worker slots.\n' >&2
+    if ((configuration_replaced)); then
+      if ! stop_worker_services; then
+        printf 'Replacement workers are still loaded. Previous configuration is saved in %s.\n' "$staging" >&2
+        staging=
+        release_setup
+        exit "$result"
       fi
-    done
+      for file in "$connection_name" workers.conf; do
+        if [[ -f "$staging/previous-$file" ]]; then
+          mv -- "$staging/previous-$file" "$kit/etc/$file"
+        else
+          rm -f -- "$kit/etc/$file"
+        fi
+      done
+    fi
     if ((previously_active)) && [[ -f "$kit/etc/workers.conf" ]]; then
       source "$kit/etc/workers.conf"
       start_worker_services || printf 'Could not restart all previous workers.\n' >&2
@@ -136,6 +144,7 @@ finish_worker_setup() {
 }
 trap finish_worker_setup EXIT
 stop_worker_services
+configuration_replaced=1
 mv -- "$staging/connection" "$kit/etc/$connection_name"
 mv -- "$config" "$kit/etc/workers.conf"
 start_worker_services
