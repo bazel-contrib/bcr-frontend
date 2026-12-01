@@ -11,9 +11,9 @@ need caddy
 if [[ -f "$kit/etc/backend.conf" ]]; then source "$kit/etc/backend.conf"; fi
 previous_pool=${pool:-}
 hostname "Tools UI and HTTP APIs hostname" "${site_host:-bazel.example.com}"; site_host=$answer
-hostname "Build Events gRPC hostname" "${bes_host:-build-events.$site_host}"; bes_host=$answer
+hostname "Build Events gRPC hostname" "${bes_host:-bes-backend.$site_host}"; bes_host=$answer
 hostname "Remote Cache gRPC hostname" "${cache_host:-remote-cache.$site_host}"; cache_host=$answer
-hostname "Remote Execution gRPC hostname" "${execution_host:-remote-execution.$site_host}"; execution_host=$answer
+hostname "Remote Execution gRPC hostname" "${execution_host:-remote-executor.$site_host}"; execution_host=$answer
 hostname "Bazel Frontend agent gRPC hostname" "${agent_host:-agent.$site_host}"; agent_host=$answer
 
 port "Tools UI and shared HTTP APIs loopback port" "${http_port:-1974}"; http_port=$answer

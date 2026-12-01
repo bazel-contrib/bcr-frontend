@@ -29,7 +29,9 @@ Use a build environment with a compatible system C library for the Linux VM.
 You need an unprivileged service account, Bash, OpenSSL, curl, jq, Caddy 2.8 or later,
 and an Iroh relay URL if you plan to use Iroh worker tickets. On macOS, run setup as the (non-root) user the
 services should run as, with sudo access for installing LaunchDaemons. On Linux, use a systemd user session.
-Choose a shared DNS name for the Tools UI and HTTP APIs, plus four names for the gRPC endpoints.
+Choose a shared DNS name for the Tools UI and HTTP APIs, plus four names for
+the gRPC endpoints. The defaults prefix the shared name with `bes-backend.`,
+`remote-cache.`, `remote-executor.`, and `agent.`.
 
 ```sh
 unzip bazel-kit-systemd.zip -d ~/bazel-kit  # use bazel-kit-launchd.zip on macOS
