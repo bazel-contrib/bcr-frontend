@@ -19,13 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ExecutionObserverService_ListPools_FullMethodName          = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListPools"
-	ExecutionObserverService_GetPool_FullMethodName            = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/GetPool"
-	ExecutionObserverService_ListWorkers_FullMethodName        = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListWorkers"
-	ExecutionObserverService_GetWorker_FullMethodName          = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/GetWorker"
-	ExecutionObserverService_ListOperations_FullMethodName     = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListOperations"
-	ExecutionObserverService_ListWorkerAttempts_FullMethodName = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListWorkerAttempts"
-	ExecutionObserverService_WatchActivity_FullMethodName      = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/WatchActivity"
+	ExecutionObserverService_ListPools_FullMethodName             = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListPools"
+	ExecutionObserverService_GetPool_FullMethodName               = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/GetPool"
+	ExecutionObserverService_ListWorkers_FullMethodName           = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListWorkers"
+	ExecutionObserverService_GetWorker_FullMethodName             = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/GetWorker"
+	ExecutionObserverService_ListOperations_FullMethodName        = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListOperations"
+	ExecutionObserverService_ListInvocationActions_FullMethodName = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListInvocationActions"
+	ExecutionObserverService_ListWorkerAttempts_FullMethodName    = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/ListWorkerAttempts"
+	ExecutionObserverService_WatchActivity_FullMethodName         = "/build.stack.bazel.remoteexecution.v1.ExecutionObserverService/WatchActivity"
 )
 
 // ExecutionObserverServiceClient is the client API for ExecutionObserverService service.
@@ -37,6 +38,7 @@ type ExecutionObserverServiceClient interface {
 	ListWorkers(ctx context.Context, in *ListWorkersRequest, opts ...grpc.CallOption) (*ListWorkersResponse, error)
 	GetWorker(ctx context.Context, in *GetWorkerRequest, opts ...grpc.CallOption) (*GetWorkerResponse, error)
 	ListOperations(ctx context.Context, in *ListOperationsRequest, opts ...grpc.CallOption) (*ListOperationsResponse, error)
+	ListInvocationActions(ctx context.Context, in *ListInvocationActionsRequest, opts ...grpc.CallOption) (*ListOperationsResponse, error)
 	ListWorkerAttempts(ctx context.Context, in *ListWorkerAttemptsRequest, opts ...grpc.CallOption) (*ListWorkerAttemptsResponse, error)
 	WatchActivity(ctx context.Context, in *WatchActivityRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ActivityEvent], error)
 }
@@ -99,6 +101,16 @@ func (c *executionObserverServiceClient) ListOperations(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *executionObserverServiceClient) ListInvocationActions(ctx context.Context, in *ListInvocationActionsRequest, opts ...grpc.CallOption) (*ListOperationsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListOperationsResponse)
+	err := c.cc.Invoke(ctx, ExecutionObserverService_ListInvocationActions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *executionObserverServiceClient) ListWorkerAttempts(ctx context.Context, in *ListWorkerAttemptsRequest, opts ...grpc.CallOption) (*ListWorkerAttemptsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListWorkerAttemptsResponse)
@@ -137,6 +149,7 @@ type ExecutionObserverServiceServer interface {
 	ListWorkers(context.Context, *ListWorkersRequest) (*ListWorkersResponse, error)
 	GetWorker(context.Context, *GetWorkerRequest) (*GetWorkerResponse, error)
 	ListOperations(context.Context, *ListOperationsRequest) (*ListOperationsResponse, error)
+	ListInvocationActions(context.Context, *ListInvocationActionsRequest) (*ListOperationsResponse, error)
 	ListWorkerAttempts(context.Context, *ListWorkerAttemptsRequest) (*ListWorkerAttemptsResponse, error)
 	WatchActivity(*WatchActivityRequest, grpc.ServerStreamingServer[ActivityEvent]) error
 	mustEmbedUnimplementedExecutionObserverServiceServer()
@@ -163,6 +176,9 @@ func (UnimplementedExecutionObserverServiceServer) GetWorker(context.Context, *G
 }
 func (UnimplementedExecutionObserverServiceServer) ListOperations(context.Context, *ListOperationsRequest) (*ListOperationsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListOperations not implemented")
+}
+func (UnimplementedExecutionObserverServiceServer) ListInvocationActions(context.Context, *ListInvocationActionsRequest) (*ListOperationsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListInvocationActions not implemented")
 }
 func (UnimplementedExecutionObserverServiceServer) ListWorkerAttempts(context.Context, *ListWorkerAttemptsRequest) (*ListWorkerAttemptsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListWorkerAttempts not implemented")
@@ -282,6 +298,24 @@ func _ExecutionObserverService_ListOperations_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ExecutionObserverService_ListInvocationActions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListInvocationActionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionObserverServiceServer).ListInvocationActions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionObserverService_ListInvocationActions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionObserverServiceServer).ListInvocationActions(ctx, req.(*ListInvocationActionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ExecutionObserverService_ListWorkerAttempts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListWorkerAttemptsRequest)
 	if err := dec(in); err != nil {
@@ -337,6 +371,10 @@ var ExecutionObserverService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListOperations",
 			Handler:    _ExecutionObserverService_ListOperations_Handler,
+		},
+		{
+			MethodName: "ListInvocationActions",
+			Handler:    _ExecutionObserverService_ListInvocationActions_Handler,
 		},
 		{
 			MethodName: "ListWorkerAttempts",

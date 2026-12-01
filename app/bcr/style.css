@@ -3216,3 +3216,135 @@ a.bf-module-node:is(:hover, :focus-visible) rect {
 		max-height: 14rem;
 	}
 }
+
+.bes-execution-totals {
+	width: 100%;
+	margin-bottom: 8px;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+
+.bes-execution-totals th,
+.bes-execution-totals td {
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--borderColor-muted);
+	text-align: right;
+}
+
+.bes-execution-totals th:first-child {
+	max-width: 15rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
+}
+
+.bes-execution-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+	margin: 16px 0 8px;
+}
+
+.bes-execution-legend span {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.bes-execution-legend span::before {
+	width: 10px;
+	height: 10px;
+	border-radius: 2px;
+	background: var(--execution-phase);
+	content: "";
+}
+
+.bes-execution-phase-0 {
+	--execution-phase: var(--fgColor-accent, #0969da);
+}
+
+.bes-execution-phase-1 {
+	--execution-phase: var(--fgColor-success, #1a7f37);
+}
+
+.bes-execution-phase-2 {
+	--execution-phase: var(--fgColor-done, #8250df);
+}
+
+.bes-execution-phase-unknown {
+	--execution-phase: var(--fgColor-muted, #656d76);
+}
+
+.bes-execution-plot {
+	position: relative;
+	overflow: hidden;
+}
+
+.bes-execution-axis {
+	position: relative;
+	height: 25px;
+	border-bottom: 1px solid var(--borderColor-muted);
+}
+
+.bes-execution-axis span {
+	position: absolute;
+	font-family: var(--fontStack-monospace);
+	font-size: 11px;
+	color: var(--fgColor-muted);
+}
+
+.bes-execution-plot h3 {
+	padding-top: 8px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bes-execution-lane {
+	position: relative;
+	height: 32px;
+	background:
+		linear-gradient(var(--borderColor-default), var(--borderColor-default))
+		center / 100% 1px no-repeat;
+}
+
+.bes-execution-bar {
+	position: absolute;
+	z-index: 1;
+	display: flex;
+	height: 14px;
+	border-radius: 2px;
+}
+
+.bes-execution-bar span {
+	flex-basis: 0;
+	background: var(--execution-phase);
+}
+
+.bes-execution-bar .bes-execution-phase-unknown {
+	flex-grow: 1;
+}
+
+.bes-execution-bar:focus-visible,
+.bes-execution-bar:hover {
+	z-index: 2;
+	outline: 2px solid var(--fgColor-accent);
+}
+
+.bes-execution-failed {
+	outline: 1px solid var(--fgColor-danger);
+}
+
+.bes-execution-cache-unknown span {
+	opacity: 0.65;
+}
+
+.bes-execution-playhead {
+	position: absolute;
+	inset-block: 0;
+	z-index: 3;
+	width: 1px;
+	background: var(--fgColor-accent);
+	pointer-events: none;
+}

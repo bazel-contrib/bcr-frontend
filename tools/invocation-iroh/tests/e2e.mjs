@@ -2595,3 +2595,128 @@ test("Query opens a binary target graph by drop and follows ranked dependencies"
 	await includeSources.check();
 	await canvas.waitFor();
 });
+
+test("Invocation Remote Execution groups workers and positions phases by local cache coverage", async (t) => {
+	const web = launch(t, command("RELEASESERVER"), [
+		"--host=127.0.0.1",
+		"--port=0",
+		command("FRONTEND_ARCHIVE"),
+	]);
+	const site = await web.ready(/Starting server on (http:\/\/[^\s]+)/);
+	const browser = await chromium.launch(
+		process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {},
+	);
+	t.after(() => browser.close());
+	const page = await browser.newPage();
+	page.setDefaultTimeout(8000);
+	const invocation = randomUUID();
+	const scheduler = "http://127.0.0.1:2974";
+	const backend = "http://localhost:1974";
+	await page.addInitScript(
+		({ scheduler, backend }) => {
+			localStorage.setItem("bcr.tools.remote-execution-scheduler", scheduler);
+			localStorage.setItem(
+				"bcr.tools.remote-execution-viewer-token",
+				JSON.stringify([scheduler, "test-token"]),
+			);
+			localStorage.setItem("bcr.tools.build-event-backend", backend);
+		},
+		{ scheduler, backend },
+	);
+	const headers = {
+		"Access-Control-Allow-Origin": "*",
+		"Access-Control-Allow-Headers": "authorization",
+	};
+	await page.route(backend + "/api/**", (route) =>
+		route.request().url().includes("/events?")
+			? route.fulfill({
+					headers,
+					contentType: "text/event-stream",
+					body: ": connected\n\n",
+				})
+			: route.fulfill({
+					headers,
+					json: {
+						invocationId: invocation,
+						state: "INVOCATION_STATE_COMPLETE",
+					},
+				}),
+	);
+	const action = (id, seconds, cached, worker = "browser") => ({
+		operationName: "operations/" + id,
+		poolId: "linux",
+		workerId: worker,
+		startedAt: new Date(Date.UTC(2026, 10, 30, 0, 0, seconds)).toISOString(),
+		finishedAt: new Date(
+			Date.UTC(2026, 10, 30, 0, 0, seconds + 1),
+		).toISOString(),
+		workerMetrics: {
+			inputFetchMillis: "200",
+			executionMillis: "500",
+			outputUploadMillis: "300",
+			inputBytes: "10485760",
+			outputBytes: "2048",
+			cachedInputBytes: String(cached),
+		},
+	});
+	await page.route(
+		scheduler + "/api/remote-execution/invocations/**",
+		(route) => {
+			if (route.request().method() === "OPTIONS")
+				return route.fulfill({ headers, status: 204 });
+			assert.equal(
+				route.request().headers()["authorization"],
+				"Bearer test-token",
+			);
+			const url = new URL(route.request().url());
+			return route.fulfill({
+				headers,
+				json: url.searchParams.has("page_token")
+					? { operations: [action("fully-cached", 4, 10485760)] }
+					: {
+							operations: [
+								action("uncached", 0, 0, "native"),
+								action("half-cached", 2, 5242880),
+							],
+							nextPageToken: "test-page",
+						},
+			});
+		},
+	);
+	await page.goto(site + "/tools/invocation/" + invocation);
+	await page
+		.getByRole("tab", { name: "Remote Execution", exact: true })
+		.click();
+	const panel = page.getByRole("tabpanel", {
+		name: "Remote Execution",
+		exact: true,
+	});
+	const totals = panel.getByRole("table", {
+		name: "Remote action totals by worker",
+	});
+	await totals
+		.getByRole("row", { name: /All workers 3 .*30\.0 MiB 6\.0 KiB 50\.0%/ })
+		.waitFor();
+	const bars = panel.locator(".bes-execution-bar");
+	assert.equal(await bars.count(), 3);
+	for (const [id, expectedAbove] of [
+		["uncached", 0],
+		["half-cached", 7],
+		["fully-cached", 14],
+	]) {
+		const bar = bars.locator("xpath=self::a[contains(@href, '/" + id + "')]");
+		const geometry = await bar.evaluate((node) => {
+			const bounds = node.getBoundingClientRect();
+			const lane = node.parentElement.getBoundingClientRect();
+			return {
+				above: lane.top + lane.height / 2 - bounds.top,
+				phases: node.children.length,
+			};
+		});
+		assert.deepEqual(geometry, { above: expectedAbove, phases: 3 });
+	}
+	await panel.getByRole("link", { name: /half-cached/ }).focus();
+	await panel
+		.getByText(/half-cached.*0:01\.000 elapsed.*50\.0% local cache hit rate/)
+		.waitFor();
+});

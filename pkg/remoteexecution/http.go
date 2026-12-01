@@ -54,6 +54,9 @@ func (s *Scheduler) Handler(origins ...string) http.Handler {
 	mux.HandleFunc("GET "+HTTPPrefix+"worker/{session}/{lease}/input-tree", s.readBrowserTreeHTTP)
 	mux.HandleFunc("PUT "+blobPath, s.writeBlobHTTP)
 
+	mux.HandleFunc("GET "+HTTPPrefix+"invocations/{invocation}/actions", withPage(func(r *http.Request, size int32, token string) (*pb.ListOperationsResponse, error) {
+		return s.ListInvocationActions(r.Context(), &pb.ListInvocationActionsRequest{InvocationId: r.PathValue("invocation"), PageSize: size, PageToken: token})
+	}))
 	mux.HandleFunc("GET "+HTTPPrefix+"pools", withPage(func(r *http.Request, size int32, token string) (*pb.ListPoolsResponse, error) {
 		return s.ListPools(r.Context(), &pb.ListPoolsRequest{PageSize: size, PageToken: token})
 	}))

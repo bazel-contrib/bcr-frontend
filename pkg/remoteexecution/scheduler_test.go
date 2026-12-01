@@ -401,13 +401,34 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 			t.Fatalf("duplicate %s upload: got status %d and %d unread bytes", duplicate.name, res.Code, reader.Len())
 		}
 	}
+	metrics := &pb.WorkerActionMetrics{
+		InputFetchMillis: 12, ExecutionMillis: 35, OutputUploadMillis: 5,
+		InputBytes: proto.Uint64(100), OutputBytes: proto.Uint64(0), CachedInputBytes: proto.Uint64(50),
+	}
 	finish := &pb.CompleteLeaseRequest{SessionId: registration.SessionId, LeaseId: id,
 		Outcome: &pb.CompleteLeaseRequest_Result{Result: &pb.WorkerExecutionResult{
-			ExecutionStatus: &rpcstatus.Status{}, ActionResult: &re.ActionResult{StdoutDigest: digest},
+			ExecutionStatus: &rpcstatus.Status{}, ActionResult: &re.ActionResult{StdoutDigest: digest}, Metrics: metrics,
 		}},
 	}
 	rpc("complete", finish, new(pb.CompleteLeaseResponse))
 	rpc("complete", finish, new(pb.CompleteLeaseResponse))
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, HTTPPrefix+"invocations/test-invocation/actions?page_size=1", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("Authorization", "Bearer "+config.ViewerToken)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	actions := new(pb.ListOperationsResponse)
+	if err := protojson.Unmarshal(res.Body.Bytes(), actions); res.Code != http.StatusOK || err != nil {
+		t.Fatalf("list invocation actions: %d %s (%v)", res.Code, res.Body.String(), err)
+	}
+	if len(actions.Operations) != 1 || actions.Operations[0].OperationName != initial.Name ||
+		!proto.Equal(actions.Operations[0].WorkerMetrics, metrics) {
+		t.Fatalf("list invocation actions: %v", actions)
+	}
+	other, err := s.ListInvocationActions(ctx, &pb.ListInvocationActionsRequest{InvocationId: "unrelated"})
+	if err != nil || len(other.GetOperations()) != 0 {
+		t.Fatalf("unrelated invocation returned actions: %v (%v)", other, err)
+	}
 	var fromBeginning uint64
 	replay, err := s.readTimeline(ctx, "linux", &fromBeginning)
 	if err != nil {
@@ -597,6 +618,12 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 
 	conn.Close()
 	server.GracefulStop()
+	// Recreate the previous schema so the restart exercises historical indexing.
+	if _, err := s.db.ExecContext(ctx, `DROP INDEX operations_invocation;
+		ALTER TABLE operations DROP COLUMN invocation_id; PRAGMA user_version = 5;`); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -604,6 +631,13 @@ func TestSchedulerLeaseAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	retained, err := s.ListInvocationActions(ctx, &pb.ListInvocationActionsRequest{InvocationId: "test-invocation"})
+	if err != nil || !slices.ContainsFunc(retained.GetOperations(), func(op *pb.ExecutionOperation) bool {
+		return op.OperationName == initial.Name && proto.Equal(op.WorkerMetrics, metrics)
+	}) {
+		t.Fatalf("historical invocation actions were not indexed: %v (%v)", retained, err)
+	}
+
 	worker, err := s.GetWorker(ctx, &pb.GetWorkerRequest{PoolId: "linux", WorkerId: "worker"})
 	if err != nil || worker.GetWorker().GetState() != pb.WorkerState_WORKER_STATE_OFFLINE {
 		t.Fatalf("worker after restart: %v, %v", worker, err)
@@ -918,9 +952,7 @@ func TestHTTPWorkerPoolEnrollment(t *testing.T) {
 	call("POST", enrollment, config.ViewerToken, "", 401)
 
 	// Older deployments may have added an invocation index at schema version 6.
-	if _, err := s.db.Exec(`DROP TABLE http_worker_enrollment;
-		ALTER TABLE operations ADD COLUMN invocation_id TEXT NOT NULL DEFAULT '';
-		PRAGMA user_version = 6;`); err != nil {
+	if _, err := s.db.Exec(`DROP TABLE http_worker_enrollment;`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

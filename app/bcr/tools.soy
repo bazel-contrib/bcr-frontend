@@ -400,6 +400,8 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
             aria-selected="false" tabindex="-1" data-attachment-tab="profile" hidden>Profile</button>
         <button type="button" role="tab" id="{$idPrefix}-bes-tab-exec-log" aria-controls="{$idPrefix}-bes-panel-exec-log"
             aria-selected="false" tabindex="-1" data-attachment-tab="execution-log" hidden>Exec Log</button>
+        <button type="button" role="tab" id="{$idPrefix}-bes-tab-remote-execution" aria-controls="{$idPrefix}-bes-panel-remote-execution"
+            aria-selected="false" tabindex="-1" data-invocation-execution-tab hidden>Remote Execution</button>
       </div>
     </header>
     <div class="d-none {css('results')}">
@@ -529,6 +531,8 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
       </div>
       {invocationAttachmentTab(idPrefix: $idPrefix, id: 'profile', kind: 'profile')}
       {invocationAttachmentTab(idPrefix: $idPrefix, id: 'exec-log', kind: 'execution-log')}
+      <div role="tabpanel" id="{$idPrefix}-bes-panel-remote-execution" aria-labelledby="{$idPrefix}-bes-tab-remote-execution"
+          tabindex="0" data-invocation-execution hidden></div>
     </div>
   </div>
 {/template}

@@ -27,9 +27,9 @@ const CommandProfile = goog.require("bcrfrontend.CommandProfile");
 const ExecutionLog = goog.require("bcrfrontend.ExecutionLog");
 const { Component } = goog.require("stack.ui");
 const InvocationActionMap = goog.require("bcrfrontend.InvocationActionMap");
-const { InvocationReplay, invocationStart, logChunkCountAt } = goog.require(
-	"bcrfrontend.invocationReplay",
-);
+const { InvocationExecution } = goog.require("bcrfrontend.InvocationExecution");
+const { InvocationReplay, invocationStart, invocationWindow, logChunkCountAt } =
+	goog.require("bcrfrontend.invocationReplay");
 const {
 	FrontierActionReaders,
 	InvocationFrontier,
@@ -137,6 +137,7 @@ function showViewerTab(tablist, content, index) {
 
 const PROFILE_TAB = 5;
 const EXEC_LOG_TAB = 6;
+const REMOTE_EXECUTION_TAB = 7;
 const PROFILE_FILE = "command.profile.gz";
 const EXEC_LOG_FILE = "execution.zst";
 
@@ -228,6 +229,7 @@ class BuildEventViewerComponent extends Component {
 		this.renderTimer_ = 0;
 		/** @private @type {number} */
 		this.loadGeneration_ = 0;
+		/** @private @type {?InvocationExecution} */ this.execution_ = null;
 	}
 
 	/** @override */
@@ -260,6 +262,11 @@ class BuildEventViewerComponent extends Component {
 		this.resetResults_();
 		this.lastCursor_ = "0";
 		this.renderSummary_();
+		this.execution_?.follow(
+			id,
+			() => invocationWindow(this.progress_, this.clockStoppedAt_),
+			() => this.renderResults_(),
+		);
 		try {
 			const source = await openInvocationBackend(address);
 			if (generation !== this.loadGeneration_) {
@@ -332,6 +339,7 @@ class BuildEventViewerComponent extends Component {
 	}
 
 	stopFollowing() {
+		this.execution_?.stop();
 		this.terminal_?.clearHighlight();
 		this.stopBackend_();
 	}
@@ -411,6 +419,7 @@ class BuildEventViewerComponent extends Component {
 
 	/** @override */
 	exitDocument() {
+		this.execution_?.stop();
 		this.stopBackend_();
 		if (this.frontierObserver_) this.frontierObserver_.disconnect();
 		this.mapObserver_?.disconnect();
@@ -423,6 +432,7 @@ class BuildEventViewerComponent extends Component {
 
 	/** @override */
 	disposeInternal() {
+		this.execution_?.reset();
 		this.stopBackend_();
 		this.replay_?.stop();
 		this.replayObserver_?.disconnect();
@@ -441,6 +451,15 @@ class BuildEventViewerComponent extends Component {
 	/** @private */
 	bindTabs_() {
 		const tabs = this.getElement_(goog.getCssName("bes-tabs"));
+		const root = this.getElementStrict();
+		this.execution_ = new InvocationExecution(
+			/** @type {!HTMLElement} */ (
+				root.querySelector("[data-invocation-execution]")
+			),
+			/** @type {!HTMLElement} */ (
+				root.querySelector("[data-invocation-execution-tab]")
+			),
+		);
 		this.terminal_ = new InvocationTerminal(
 			this.getElement_(goog.getCssName("bes-log-full")),
 			this.upload_ ? "bes-upload-terminal-match" : "bes-terminal-match",
@@ -704,6 +723,8 @@ class BuildEventViewerComponent extends Component {
 			(/** ?number */ at, /** boolean */ reveal) => {
 				const map = this.actionMap_;
 				const changed = map?.seek(at);
+				this.execution_?.seek(at);
+				if (this.activeTab_ === REMOTE_EXECUTION_TAB) return;
 				if (this.activeTab_ === 1) {
 					this.renderTerminal_();
 				} else if (
@@ -1076,6 +1097,7 @@ class BuildEventViewerComponent extends Component {
 
 	/** @private */
 	resetResults_() {
+		this.execution_?.reset();
 		this.actionMap_?.reset();
 		this.replay_?.reset();
 		/** @type {!Array<?Component>} */

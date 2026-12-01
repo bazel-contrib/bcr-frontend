@@ -274,8 +274,11 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 				return err
 			}
 		}
-		// Enrollment tables can coexist with the invocation index schema used by
-		// deployments that already report version 6.
+		if version < 6 {
+			if err := indexInvocationActions(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, workerEnrollmentSchema+irohPoolTicketSchema); err != nil {
 			return err
 		}
@@ -367,6 +370,55 @@ func (s *Scheduler) transaction(ctx context.Context, fn func(*sql.Tx) error) err
 		return err
 	}
 	return tx.Commit()
+}
+
+// Backfill invocation IDs from retained operation summaries so older runs stay discoverable.
+func indexInvocationActions(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "ALTER TABLE operations ADD COLUMN invocation_id TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	type entry struct{ name, invocation string }
+	cursor := ""
+	for {
+		batch, err := func() ([]entry, error) {
+			rows, err := tx.QueryContext(ctx, "SELECT name, data FROM operations WHERE name > ? ORDER BY name LIMIT 500", cursor)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			var items []entry
+			for rows.Next() {
+				var name string
+				var data []byte
+				if err := rows.Scan(&name, &data); err != nil {
+					return nil, err
+				}
+				var item pb.ExecutionOperation
+				if err := proto.Unmarshal(data, &item); err != nil {
+					return nil, err
+				}
+				items = append(items, entry{name, item.InvocationId})
+			}
+			return items, rows.Err()
+		}()
+		if err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			break
+		}
+		for _, item := range batch {
+			if item.invocation != "" {
+				if _, err := tx.ExecContext(ctx, "UPDATE operations SET invocation_id = ? WHERE name = ?", item.invocation, item.name); err != nil {
+					return err
+				}
+			}
+			cursor = item.name
+		}
+	}
+	_, err := tx.ExecContext(ctx, `CREATE INDEX operations_invocation ON operations(invocation_id, state, name)
+		WHERE invocation_id != ''; PRAGMA user_version = 6;`)
+	return err
 }
 
 func decode(row interface{ Scan(...any) error }, message proto.Message) error {

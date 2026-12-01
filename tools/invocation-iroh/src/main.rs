@@ -278,6 +278,7 @@ fn execution_path(path: &str) -> Option<bool> {
     let parts = route.strip_prefix('/')?.split('/').collect::<Vec<_>>();
     let watch = match parts.as_slice() {
         ["pools"] => false,
+        ["invocations", id, "actions"] if valid_invocation_id(id) => false,
         ["pools", pool] | ["pools", pool, "workers" | "operations"] if valid_group_name(pool) => {
             false
         }

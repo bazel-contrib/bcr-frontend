@@ -380,9 +380,9 @@ func (s *Scheduler) Execute(req *re.ExecuteRequest, stream re.Execution_ExecuteS
 			return err
 		}
 		op.summary.PoolId = pool.ID
-		if err := save(ctx, tx, op.summary, `INSERT INTO operations(data,name,pool,instance,state,enqueued,timeout_ns,cacheable,response,client_streams)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, op.summary.OperationName, pool.ID, op.instance, op.summary.State,
-			now.UnixNano(), op.timeout, op.cacheable, response, op.summary.State != completed); err != nil {
+		if err := save(ctx, tx, op.summary, `INSERT INTO operations(data,name,pool,instance,state,enqueued,timeout_ns,cacheable,response,client_streams,invocation_id)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, op.summary.OperationName, pool.ID, op.instance, op.summary.State,
+			now.UnixNano(), op.timeout, op.cacheable, response, op.summary.State != completed, op.summary.InvocationId); err != nil {
 			return err
 		}
 		if err := operationEvent(ctx, tx, op.summary, ""); err != nil {
