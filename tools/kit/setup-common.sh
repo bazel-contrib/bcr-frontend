@@ -85,3 +85,18 @@ prompt_worker_ticket() {
   [[ -f $ticket_source && -s $ticket_source && -r $ticket_source ]] ||
     die "The pool ticket must be a readable, nonempty file."
 }
+
+lock_setup() {
+  staging=
+  local lock="$kit/etc/.setup.lock"
+  mkdir -- "$lock" || die "Another setup may be running. Check $lock/pid before removing the lock."
+  trap release_setup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf '%s\n' "$$" > "$lock/pid"
+}
+
+release_setup() {
+  [[ -z ${staging:-} ]] || rm -rf -- "$staging"
+  rm -rf -- "$kit/etc/.setup.lock"
+}

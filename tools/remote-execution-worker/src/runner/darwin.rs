@@ -148,6 +148,14 @@ impl Runner {
         let blocked = base.join("host-file");
         fs::write(&blocked, "outside the sandbox").await?;
 
+        let peer = Process::new("/bin/sleep")
+            .arg("60")
+            .env_clear()
+            .env("BAZEL_WORKER_PEER_PROBE", "outside")
+            .kill_on_drop(true)
+            .spawn()
+            .context("start the sandbox process-introspection probe")?;
+        let peer_pid = peer.id().context("sandbox probe has no PID")?;
         let command = reapi::Command {
             arguments: vec![
                 "/bin/sh".into(),
@@ -157,6 +165,9 @@ impl Runner {
                     "if /bin/cat \"$1\" >/dev/null 2>&1; then exit 90; fi; ",
                     "if (echo x > \"$1\") 2>/dev/null; then exit 91; fi; ",
                     "echo ok > \"$TMPDIR/probe\"; ",
+                    "/bin/sleep 30 & child=$!; kill \"$child\"; wait \"$child\" || true; ",
+                    "if /bin/ps eww -p \"$2\" 2>/dev/null | /usr/bin/grep -q BAZEL_WORKER_PEER_PROBE=outside; ",
+                    "then exit 92; fi; ",
                     "/usr/bin/xcodebuild -version"
                 )
                 .into(),
@@ -165,6 +176,7 @@ impl Runner {
                     .to_str()
                     .context("sandbox probe path is not UTF-8")?
                     .into(),
+                peer_pid.to_string(),
             ],
             ..Default::default()
         };

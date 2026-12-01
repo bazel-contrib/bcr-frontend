@@ -32,6 +32,9 @@ struct Options {
     key_file: PathBuf,
     #[arg(long)]
     ticket_dir: PathBuf,
+    /// Include this setup generation in the readiness marker after publishing tickets.
+    #[arg(long)]
+    ready_generation: Option<String>,
     /// A worker token file in the form WORKER_ID=PATH. Repeat for each worker.
     #[arg(long = "worker-token", required_unless_present = "pools")]
     tokens: Vec<String>,
@@ -120,6 +123,9 @@ async fn main() -> Result<()> {
         &options.ticket_dir.join("gateway.id"),
         &format!("{}\n", base.id()),
     )?;
+    if let Some(generation) = &options.ready_generation {
+        write_file(&options.ticket_dir.join(".ready"), generation)?;
+    }
     let tokens = Arc::new(tokens);
     let limit = Arc::new(Semaphore::new(128));
     let connections = Arc::new(Semaphore::new(128));

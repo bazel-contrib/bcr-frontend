@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
+use sha2::{Digest, Sha256};
 use tokio::{
     fs,
     signal::unix::{SignalKind, signal},
@@ -32,7 +33,7 @@ struct Options {
     /// HTTPS scheduler origin, or an HTTP origin on loopback.
     #[arg(
         long,
-        required_unless_present_any = ["ticket_file", "check_runner"],
+        required_unless_present_any = ["ticket_file", "check_runner", "ticket_identity_scope"],
         requires = "token_file",
         conflicts_with = "ticket_file"
     )]
@@ -62,6 +63,9 @@ struct Options {
     /// Check the local execution runner without enrolling with a scheduler.
     #[arg(long, conflicts_with_all = ["ticket_file", "scheduler"])]
     check_runner: bool,
+    /// Print the stable identity scope of an Iroh pool ticket.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["ticket_file", "scheduler", "check_runner"])]
+    ticket_identity_scope: Option<PathBuf>,
 }
 
 fn properties(runner: &Runner, values: &[String]) -> Result<Platform> {
@@ -227,6 +231,16 @@ async fn session(
 #[tokio::main]
 async fn main() -> Result<()> {
     let options = Options::parse();
+    if let Some(file) = options.ticket_identity_scope {
+        let ticket = tunnel::Ticket::decode(&fs::read_to_string(file).await?)?;
+        let pool = ticket
+            .pool
+            .context("a pool enrollment ticket is required")?;
+        // Token and relay changes must not change an enrolled worker's identity.
+        let scope = Sha256::digest(format!("{}:{pool}", ticket.endpoint));
+        println!("{scope:x}");
+        return Ok(());
+    }
     let runner = Runner::new(options.runner.clone(), options.developer_dir.clone()).await?;
     let platform = properties(&runner, &options.properties)?;
     if options.check_runner {

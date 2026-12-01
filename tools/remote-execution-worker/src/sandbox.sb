@@ -30,7 +30,16 @@
     (subpath (param "WORK"))
     (subpath (param "SCRATCH"))
     (literal "/dev/null"))
-(allow signal (target self))
+(allow signal (target same-sandbox))
+
+; Permit inspecting the action's own processes, but keep process credentials private.
+(deny process-info*)
+(allow process-info* (target same-sandbox))
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+
+; Restrict direct attempts to leave the worker's process group.
+; XNU BSD syscall numbers for setpgid and setsid.
+(deny syscall-unix (syscall-number 82) (syscall-number 147))
 (allow mach-lookup
     (global-name "com.apple.system.logger")
     (global-name "com.apple.logd"))

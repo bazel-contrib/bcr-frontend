@@ -5,5 +5,8 @@ PartOf=bazel-execution-workers.target
 [Service]
 ExecStart="@KIT@/bin/run-service" worker %i
 UMask=0077
+KillMode=mixed
+# Allow the scheduler maximum action time plus result upload.
+TimeoutStopSec=65min
 Restart=on-failure
 RestartSec=3s

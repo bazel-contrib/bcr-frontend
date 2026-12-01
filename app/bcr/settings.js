@@ -281,7 +281,7 @@ async function testToolConnection(kind, signal) {
 		signal,
 		headers,
 		cache: "no-store",
-		credentials: "omit",
+		credentials: kind === "cache" ? "same-origin" : "omit",
 		redirect: "error",
 	});
 	if (!response.ok)

@@ -154,7 +154,7 @@ class RemoteCacheComponent extends Component {
 			const response = await fetch(url, {
 				signal: request.signal,
 				cache: "no-store",
-				credentials: "omit",
+				credentials: "same-origin",
 			});
 			if (!response.ok)
 				throw new Error(

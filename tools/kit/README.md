@@ -26,7 +26,7 @@ Use a build environment with a compatible system C library for the Linux VM.
 
 ## Set up the backend
 
-You need an unprivileged service account, Bash, OpenSSL, curl, jq, Caddy 2,
+You need an unprivileged service account, Bash, OpenSSL, curl, jq, Caddy 2.8 or later,
 and a reachable Iroh relay URL. On macOS, run setup as the user who will own the
 LaunchAgents, from a logged-in session. On Linux, use a systemd user session.
 Choose a shared DNS name for the Tools UI and HTTP APIs, plus four names for the gRPC endpoints.
@@ -52,11 +52,12 @@ Caddyfile as Caddy's configuration or merge its site blocks into an existing
 configuration. Run `caddy validate --config etc/Caddyfile --adapter caddyfile`
 before reloading your Caddy service. Use DNS-only records for direct public certificate issuance
 on 443, or configure Caddy with your certificate and issuance method.
-Protect the Caddyfile and client bazelrc as credentials. The generated Caddy
-configuration gates standalone BES and cache gRPC with separate bearer tokens.
-The shared UI hostname also serves build event views and cache status, which
-the backend exposes without bearer authentication. Use a trusted network or
-apply your site's access policy to that hostname before exposing it publicly.
+Protect the Caddyfile and client bazelrc as credentials. The generated Caddy configuration uses separate bearer tokens for standalone
+BES and cache gRPC. On the shared hostname, sign in to the Tools UI as
+`bazel` with the password in `etc/tokens/site-password`. This also protects
+build event views and cache status. Remote Execution and Bazel Frontend APIs
+keep their own bearer authentication. Invocation attachment upload clients
+use the `etc/tokens/invocation-upload` bearer token, including clients on loopback.
 
 Open the configured UI hostname. Build Events, Remote Cache, Remote Execution,
 and Bazel Frontend use that origin by default. In **Tools → Settings**, enter
@@ -94,6 +95,8 @@ Rerun setup to change the worker count. Persistent identities are under
 pool and REAPI instance for the configured architecture and Xcode build ID.
 The generated `kit-exec` bazelrc config uses those properties as defaults.
 Seatbelt workers are intended for trusted builds on a dedicated account.
+Cleanup terminates the action process group on cancellation or exit.
+Avoid build tools that daemonize or spawn processes into a separate session.
 
 ## Set up Linux workers
 

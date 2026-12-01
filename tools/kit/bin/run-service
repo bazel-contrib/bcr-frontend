@@ -11,6 +11,8 @@ esac
 
 case $1 in
   backend)
+    export BCR_INVOKE_TOKEN
+    BCR_INVOKE_TOKEN=$(cat "$tokens/invocation-upload")
     exec "$kit/bin/bazel_backend" \
       --bes_backend_grpc_listen="127.0.0.1:$bes_port" \
       --bes_backend_sqlite="$db_dir/invocations.sqlite" \
@@ -33,7 +35,7 @@ case $1 in
     exec "$kit/bin/remote-execution-gateway" \
       --backend="127.0.0.1:$gateway_port" --relay="$relay" \
       --key-file="$tokens/gateway.key" --ticket-dir="$kit/etc/tickets" \
-      --pool-token="$pool=$tokens/iroh-enrollment"
+      --ready-generation="$gateway_generation" --pool-token="$pool=$tokens/iroh-enrollment-$pool"
     ;;
   worker)
     [[ ${2:-} =~ ^[0-9]+$ ]] || exit 2

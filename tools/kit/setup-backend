@@ -3,10 +3,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/setup-common.sh"
 source "$kit/etc/install-services.sh"
 
 require_user
+lock_setup
 need openssl
+need caddy
 
 # Restore previous choices when reconfiguring an existing installation.
 if [[ -f "$kit/etc/backend.conf" ]]; then source "$kit/etc/backend.conf"; fi
+previous_pool=${pool:-}
 hostname "Tools UI and HTTP APIs hostname" "${site_host:-bazel.example.com}"; site_host=$answer
 hostname "Build Events gRPC hostname" "${bes_host:-build-events.$site_host}"; bes_host=$answer
 hostname "Remote Cache gRPC hostname" "${cache_host:-remote-cache.$site_host}"; cache_host=$answer
@@ -86,7 +89,14 @@ done
 tokens="$kit/etc/tokens"
 private_directory "$tokens"
 private_directory "$kit/etc/tickets"
-for role in bes-client cache-client execution-client execution-viewer execution-admin frontend-agent frontend-control iroh-enrollment; do
+# Preserve old credentials for their original pool during upgrades.
+if [[ $previous_pool =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$ &&
+      -f "$tokens/iroh-enrollment" && ! -L "$tokens/iroh-enrollment" &&
+      ! -e "$tokens/iroh-enrollment-$previous_pool" && ! -L "$tokens/iroh-enrollment-$previous_pool" ]]; then
+  install -m 600 -- "$tokens/iroh-enrollment" "$tokens/iroh-enrollment-$previous_pool"
+fi
+for role in bes-client cache-client execution-client execution-viewer execution-admin frontend-agent frontend-control \
+            site-password invocation-upload "iroh-enrollment-$pool"; do
   file="$tokens/$role"
   [[ ! -L $file ]] || die "Expected a regular token file: $file"
   if [[ ! -e $file ]]; then
@@ -98,14 +108,17 @@ for role in bes-client cache-client execution-client execution-viewer execution-
   chmod 600 -- "$file"
 done
 
+site_password_hash=$(caddy hash-password --algorithm bcrypt < "$tokens/site-password")
+[[ $site_password_hash = '$2'* ]] || die "Caddy did not return a bcrypt password hash."
+gateway_generation=$(openssl rand -hex 16)
 config=$(mktemp "$kit/etc/.backend.XXXXXXXX")
-for key in site_host bes_host cache_host execution_host agent_host http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_os worker_arch xcode_build; do
+for key in site_host bes_host cache_host execution_host agent_host http_port bes_port cache_port execution_port gateway_port agent_port db_dir cache_dir execution_cache_dir relay instance pool worker_os worker_arch xcode_build gateway_generation; do
   printf '%s=%q\n' "$key" "${!key}"
 done > "$config"
 mv -- "$config" "$kit/etc/backend.conf"
 
-# Caddy provides authentication for the standalone BES and cache listeners.
-# The scheduler and Bazel Frontend agent authenticate their own RPCs.
+# Native backend credentials protect the scheduler, agent, and uploads.
+# Caddy authenticates browser reads and standalone BES and cache gRPC.
 caddy=$(mktemp "$kit/etc/.Caddyfile.XXXXXXXX")
 cat > "$caddy" <<CADDY
 {
@@ -116,7 +129,23 @@ cat > "$caddy" <<CADDY
 }
 
 $site_host {
-	reverse_proxy 127.0.0.1:$http_port
+	@upload {
+		method PUT
+		path_regexp ^/api/invocations/[^/]+/attachments/[^/]+$
+	}
+	handle @upload {
+		reverse_proxy 127.0.0.1:$http_port
+	}
+	@token_api path /api/remote-execution/* /api/bazel-frontend/*
+	handle @token_api {
+		reverse_proxy 127.0.0.1:$http_port
+	}
+	handle {
+		basic_auth {
+			bazel $site_password_hash
+		}
+		reverse_proxy 127.0.0.1:$http_port
+	}
 }
 
 $bes_host {
@@ -174,8 +203,10 @@ bootstrap_pool() {
   platform=$(jq -nc --arg os "$worker_os" --arg arch "$worker_arch" --arg xcode "$xcode_build" '
     {OSFamily: $os, Arch: $arch} + (if $xcode == "" then {} else {XcodeBuild: $xcode} end)')
   local id_file="$kit/etc/tickets/gateway.id"
+  local ready_file="$kit/etc/tickets/.ready"
   for ((attempt=0; attempt<40; attempt++)); do
-    if [[ -s $id_file && -s "$kit/etc/tickets/pool-$pool.ticket" ]] &&
+    if [[ -s $id_file && -s "$kit/etc/tickets/pool-$pool.ticket" &&
+          -f $ready_file && $(cat "$ready_file") = "$gateway_generation" ]] &&
        instances=$(admin_request instances 2>/dev/null); then
       break
     fi
@@ -211,3 +242,4 @@ case $answer in
   *) die "Enter y or n." ;;
 esac
 printf 'Tools UI and scheduler HTTP: https://%s\n' "$site_host"
+printf 'Sign in to the UI as bazel. Password file: %s\n' "$tokens/site-password"

@@ -86,7 +86,9 @@ function writeToolSetting(key, value, boundOrigin) {
 
 /** @return {string} */
 function defaultToolOrigin() {
-	return document.querySelector('meta[name="bcr-tool-origin"][content="same-origin"]')
+	return document.querySelector(
+		'meta[name="bcr-tool-origin"][content="same-origin"]',
+	)
 		? window.location.origin
 		: "http://localhost:1974";
 }
