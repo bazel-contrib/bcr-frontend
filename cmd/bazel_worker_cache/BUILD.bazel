@@ -4,6 +4,6 @@ go_binary(
     name = "bazel_worker_cache",
     srcs = ["main.go"],
     pure = "on",
-    visibility = ["//tools/kit:__pkg__"],
+    visibility = ["//tools/runkit:__pkg__"],
     deps = ["//pkg/remotecache"],
 )

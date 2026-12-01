@@ -22,7 +22,7 @@ rust_binary(
     srcs = ["src/main.rs"],
     edition = "2024",
     target_compatible_with = RESOLVED_PLATFORMS,
-    visibility = ["//tools/kit:__pkg__"],
+    visibility = ["//tools/runkit:__pkg__"],
     deps = [
         ":invocation_iroh_lib",
         "@invocation_iroh_crates//:anyhow",
