@@ -29,10 +29,14 @@ stop_worker_services() {
 start_worker_services() {
   local target=bazel-execution-workers.target worker
   install_unit bazel-execution-worker@.service || return
+  install_unit bazel-execution-worker-cache.service || return
   install_unit "$target" || return
   mkdir -p -- "$units/$target.d" || return
   {
     printf '[Unit]\n'
+    if ((${worker_cache_gib:-0})); then
+      printf 'Wants=bazel-execution-worker-cache.service\n'
+    fi
     for ((worker=1; worker<=worker_count; worker++)); do
       printf 'Wants=bazel-execution-worker@%s.service\n' "$worker"
     done

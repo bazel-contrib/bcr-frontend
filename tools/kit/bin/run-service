@@ -5,7 +5,7 @@ tokens="$kit/etc/tokens"
 
 case ${1:-} in
   backend|gateway) source "$kit/etc/backend.conf" ;;
-  worker) source "$kit/etc/workers.conf" ;;
+  worker|worker-cache) source "$kit/etc/workers.conf" ;;
   *) printf 'Unknown VM kit service.\n' >&2; exit 2 ;;
 esac
 
@@ -37,6 +37,11 @@ case $1 in
       --key-file="$tokens/gateway.key" --ticket-dir="$kit/etc/tickets" \
       --ready-generation="$gateway_generation" --pool-token="$pool=$tokens/iroh-enrollment-$pool"
     ;;
+  worker-cache)
+    ((${worker_cache_gib:-0})) || exit 0
+    exec "$kit/bin/bazel_worker_cache" --socket="$worker_cache_socket" \
+      --cache-dir="$worker_cache_dir" --max-bytes="$((worker_cache_gib * 1024 * 1024 * 1024))"
+    ;;
   worker)
     [[ ${2:-} =~ ^[0-9]+$ ]] || exit 2
     args=(--runner="$runner_path" --name="${HOSTNAME:-worker}-$2")
@@ -47,6 +52,7 @@ case $1 in
       args+=(--ticket-file="$ticket_file" --identity-file="$identity_dir/worker-$2.key")
     fi
     if [[ -n ${developer_dir:-} ]]; then args+=(--developer-dir="$developer_dir"); fi
+    if ((${worker_cache_gib:-0})); then args+=(--input-cache-socket="$worker_cache_socket"); fi
     exec "$kit/bin/remote-execution-worker" "${args[@]}"
     ;;
 esac

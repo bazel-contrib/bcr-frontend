@@ -1,0 +1,9 @@
+[Unit]
+Description=Bazel remote execution host input cache
+PartOf=bazel-execution-workers.target
+
+[Service]
+ExecStart="@KIT@/bin/run-service" worker-cache
+UMask=0077
+Restart=on-failure
+RestartSec=3s

@@ -59,6 +59,9 @@ struct Options {
     /// Private file where this worker saves its issued credentials.
     #[arg(long, requires = "enrollment_key_file")]
     credentials_file: Option<PathBuf>,
+    /// Private socket of a shared host-local input CAS.
+    #[arg(long)]
+    input_cache_socket: Option<PathBuf>,
     #[arg(long)]
     name: Option<String>,
     /// Worker platform property, such as OSFamily=Linux. Repeat as needed.
@@ -259,7 +262,7 @@ async fn main() -> Result<()> {
         }
         return Ok(());
     }
-    let (origin, token, worker_id) = if let Some(ticket) = &options.ticket_file {
+    let (origin, token, worker_id, cache_namespace) = if let Some(ticket) = &options.ticket_file {
         let ticket = tunnel::Ticket::decode(
             &fs::read_to_string(ticket)
                 .await
@@ -286,8 +289,14 @@ async fn main() -> Result<()> {
                     .context("preconfigured workers require --worker-id")?,
             )
         };
+        // The loopback port is ephemeral. Namespace by the gateway's identity.
+        let cache_namespace = format!(
+            "iroh:{}:{}",
+            ticket.endpoint,
+            ticket.pool.as_deref().unwrap_or_default()
+        );
         let (origin, token) = tunnel::client(ticket, key).await?;
-        (origin, token, worker_id)
+        (origin, token, worker_id, cache_namespace)
     } else if let Some(key) = &options.enrollment_key_file {
         let origin = options
             .scheduler
@@ -299,14 +308,22 @@ async fn main() -> Result<()> {
             .as_deref()
             .context("worker credentials file missing")?;
         let credentials = enrollment::load_or_enroll(origin, pool, key, file).await?;
-        (origin.to_owned(), credentials.token, credentials.worker_id)
+        let namespace = format!("https:{}\0{pool}", api::scheduler_origin(origin)?);
+        (
+            origin.to_owned(),
+            credentials.token,
+            credentials.worker_id,
+            namespace,
+        )
     } else {
         let file = options
             .token_file
             .as_ref()
             .context("use --token-file or --enrollment-key-file for an HTTP worker")?;
+        let origin = options.scheduler.clone().context("scheduler URL missing")?;
+        let namespace = format!("https:{}", api::scheduler_origin(&origin)?);
         (
-            options.scheduler.clone().context("scheduler URL missing")?,
+            origin,
             fs::read_to_string(file)
                 .await
                 .context("read worker token file")?
@@ -316,9 +333,13 @@ async fn main() -> Result<()> {
                 .worker_id
                 .clone()
                 .context("preconfigured workers require --worker-id")?,
+            namespace,
         )
     };
-    let scheduler = Scheduler::http(&origin, token)?;
+    let mut scheduler = Scheduler::http(&origin, token)?;
+    if let Some(socket) = &options.input_cache_socket {
+        scheduler = scheduler.with_input_cache(socket, cache_namespace)?;
+    }
     let (stopping, mut shutdown) = watch::channel(false);
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;

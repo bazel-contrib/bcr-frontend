@@ -1,6 +1,7 @@
 [Unit]
 Description=Bazel remote execution worker %i
 PartOf=bazel-execution-workers.target
+After=bazel-execution-worker-cache.service
 
 [Service]
 ExecStart="@KIT@/bin/run-service" worker %i

@@ -150,6 +150,30 @@ Setup prompts for the ticket, a persistent identity directory, and how many
 single-slot workers to start. Rerun it to change capacity. It stops the current
 target before changing its worker count and retains each instance's identity.
 
+## Shared worker input cache
+
+On Linux and macOS, `setup-workers.sh` starts a single `bazel_worker_cache`
+service for the host's native worker slots. The default disk budget is 10 GiB.
+Choose a different budget and dedicated persistent directory at setup, or
+enter `0` to disable the cache. The default directory is `var/worker-cas/`
+inside the kit. Keep the cache and kit on storage private to the service user,
+outside any directories exposed to actions by the runner.
+
+Workers reach the cache over a private Unix socket. Cache misses fetch through
+the worker's current HTTPS or Iroh lease. The service verifies each blob before
+publishing it, shares concurrent fills, and evicts least-recently-used data as
+the budget fills. Entries survive restarts and are scoped to the scheduler,
+pool when known, and REAPI instance. Workers stage independent copies from the
+store, using copy-on-write clones on Linux filesystems that support them. If
+the cache cannot supply a blob, the worker fetches it directly using its lease.
+Output uploads still go to the scheduler. No backend configuration is required.
+
+The invocation's **Execution** view includes input bytes served from the
+cache. On Linux, use
+`journalctl --user -u bazel-execution-worker-cache.service` for service logs.
+On macOS, use `sudo launchctl print system/org.bazel-contrib.kit.worker-cache`
+and `var/log/worker-cache.log`.
+
 On Linux, enable lingering for the service user with
 `sudo loginctl enable-linger YOUR_USER` to bring enabled units up at boot
 without a login session. Backend logs are available from
