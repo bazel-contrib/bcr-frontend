@@ -38,6 +38,8 @@ func (s *Scheduler) Handler(origins ...string) http.Handler {
 	mux.HandleFunc("POST "+HTTPPrefix+"admin/pools/{pool}/worker-enrollment", s.serveWorkerEnrollmentKey)
 	mux.HandleFunc("PUT "+HTTPPrefix+"admin/pools/{pool}/worker-enrollment", s.serveWorkerEnrollmentKey)
 	mux.HandleFunc("POST "+HTTPPrefix+"worker/enroll/{pool}", s.enrollHTTPWorker)
+	mux.HandleFunc("PUT "+HTTPPrefix+"worker/iroh-pool-ticket/{pool}", s.putIrohPoolTicket)
+	mux.HandleFunc("GET "+HTTPPrefix+"admin/pools/{pool}/iroh-pool-ticket", s.getIrohPoolTicket)
 	mux.HandleFunc("POST "+HTTPPrefix+"admin/browser-pools", s.postBrowserPool)
 	mux.HandleFunc("GET "+HTTPPrefix+"admin/browser-pools/{pool}/invite", s.getBrowserInvite)
 	mux.HandleFunc("POST "+HTTPPrefix+"worker/browser-enroll/{pool}", s.postBrowserEnrollment)

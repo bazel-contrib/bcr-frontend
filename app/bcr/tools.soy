@@ -831,6 +831,15 @@ import {logo, sectionHeader} from 'app/bcr/registry.soy';
           <textarea class="form-control input-block" data-rex="admin-revoked" rows="2"></textarea>
         </label>
         <button class="btn btn-primary" data-rex="admin-save" type="submit">Save pool</button>
+        <section class="mt-3 pt-3 border-top" data-rex="iroh-enrollment" aria-label="Iroh worker enrollment" hidden>
+          <h4 class="h5">Iroh worker enrollment</h4>
+          <p class="text-small color-fg-muted">Give the pool ticket to workers joining over Iroh.</p>
+          <div class="d-flex flex-wrap mb-2" style="gap:8px">
+            <button class="btn btn-sm" data-rex="iroh-enrollment-get" type="button">Get Iroh pool ticket</button>
+            <button class="btn btn-sm" data-rex="iroh-enrollment-copy" type="button" hidden>Copy Iroh pool ticket</button>
+          </div>
+          <p class="text-small" data-rex="iroh-enrollment-status" role="status"></p>
+        </section>
         <section class="mt-3 pt-3 border-top" data-rex="http-enrollment" aria-label="HTTPS worker enrollment" hidden>
           <h4 class="h5">HTTPS worker enrollment</h4>
           <p class="text-small color-fg-muted">Workers can enroll with one pool key. Each worker saves a private credential for its own identity.</p>

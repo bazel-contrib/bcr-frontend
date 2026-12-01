@@ -29,6 +29,10 @@ func savePoolSettings(ctx context.Context, tx *sql.Tx, pool PoolConfig) error {
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO pool_settings(id,data,instance_name) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data = excluded.data, instance_name = excluded.instance_name`, pool.ID, settings, pool.Instance)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM iroh_pool_tickets WHERE pool = ? AND gateway_id != ?", pool.ID, pool.IrohGatewayID)
 	return err
 }
 

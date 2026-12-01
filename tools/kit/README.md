@@ -45,7 +45,9 @@ architecture. The macOS kit also asks for the pool's Xcode build ID. It creates 
 private tokens under `etc/tokens/`, emits `etc/Caddyfile` and
 `etc/client.bazelrc`, and offers to install and start the services. Starting
 the services also creates an OS-specific pool and instance in SQLite and
-publishes its ticket under `etc/tickets/` when Iroh is configured. Choose
+publishes its ticket under `etc/tickets/` when Iroh is configured. Admins can
+retrieve it in **Remote Execution → Manage pools and instances** by selecting
+the pool and clicking **Get Iroh pool ticket**. Choose
 `none` at the relay prompt for HTTPS enrollment. Setup then writes one shared
 pool key to `etc/tokens/worker-enrollment-POOL` and starts the backend without
 an Iroh gateway. Rerunning setup preserves the

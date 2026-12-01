@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -975,4 +976,91 @@ func TestHTTPWorkerPoolEnrollment(t *testing.T) {
 	call("PUT", "admin/pools/native", config.AdminToken, revoked, 204)
 	register(first["workerId"], first["token"], 401)
 	register(second["workerId"], second["token"], 200)
+}
+
+func TestIrohPoolTicketPublication(t *testing.T) {
+	config := Config{
+		ClientToken: "client-execution-test-token",
+		ViewerToken: "viewer-execution-test-token",
+		AdminToken:  "admin-execution-test-token",
+	}
+	path := filepath.Join(t.TempDir(), "execution.sqlite")
+	open := func() *Scheduler {
+		t.Helper()
+		s, err := Open(path, config, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	defer func() { s.Close() }()
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, otherKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := fmt.Sprintf("%x", public)
+	call := func(method, path, token, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, HTTPPrefix+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp := httptest.NewRecorder()
+		s.Handler().ServeHTTP(resp, req)
+		if resp.Code != want {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, resp.Code, want, resp.Body)
+		}
+		return resp
+	}
+	const admin = "admin/pools/linux/iroh-pool-ticket"
+	const publisher = "worker/iroh-pool-ticket/linux"
+	pool := func(gateway string) string {
+		return fmt.Sprintf(`{"id":"linux","name":"Linux","instance":"builds","iroh_gateway_id":%q}`, gateway)
+	}
+	makeTicket := func(endpoint, token string) string {
+		payload := fmt.Sprintf(`{"endpoint":%q,"pool":"linux","relay":"https://relay.example","token":%q}`, endpoint, token)
+		return irohPoolTicketPrefix + base64.RawURLEncoding.EncodeToString([]byte(payload))
+	}
+	authorization := func(key ed25519.PrivateKey, ticket string, issued time.Time) string {
+		stamp := strconv.FormatInt(issued.UnixMilli(), 10)
+		claim := irohTicketPublication + "linux:" + stamp + ":" + ticket
+		sig := base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(claim)))
+		return stamp + "." + sig
+	}
+	now := time.Now()
+	previous := makeTicket(gateway, "fixture-enrollment-token-previous")
+	current := makeTicket(gateway, "fixture-enrollment-token-current")
+	call("PUT", publisher, authorization(key, current, now), current, http.StatusNotFound)
+	call("PUT", "admin/instances", config.AdminToken, `{"name":"builds"}`, http.StatusNoContent)
+	call("POST", "admin/pools", config.AdminToken, pool(gateway), http.StatusNoContent)
+	call("GET", admin, config.AdminToken, "", http.StatusNotFound)
+	call("GET", admin, config.ViewerToken, "", http.StatusUnauthorized)
+	call("PUT", publisher, authorization(otherKey, current, now), current, http.StatusUnauthorized)
+	call("PUT", publisher, authorization(key, previous, now), current, http.StatusUnauthorized)
+	call("PUT", publisher, authorization(key, current, now.Add(-time.Hour)), current, http.StatusUnauthorized)
+	wrongGateway := makeTicket(fmt.Sprintf("%x", other), "fixture-enrollment-token-other")
+	call("PUT", publisher, authorization(otherKey, wrongGateway, now), wrongGateway, http.StatusForbidden)
+	call("PUT", "worker/iroh-pool-ticket/other", authorization(key, current, now), current, http.StatusBadRequest)
+	call("PUT", publisher, authorization(key, current, now), current, http.StatusNoContent)
+	call("PUT", publisher, authorization(key, previous, now.Add(-time.Second)), previous, http.StatusNoContent)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	response := call("GET", admin, config.AdminToken, "", http.StatusOK)
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("Iroh pool ticket must be served with Cache-Control: no-store")
+	}
+	var result map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result["ticket"] != current {
+		t.Fatal("expected the most recent gateway-signed ticket after restart")
+	}
+	call("PUT", "admin/pools/linux", config.AdminToken, pool(fmt.Sprintf("%x", other)), http.StatusNoContent)
+	call("GET", admin, config.AdminToken, "", http.StatusNotFound)
+	call("PUT", "admin/pools/linux", config.AdminToken, pool(gateway), http.StatusNoContent)
+	call("GET", admin, config.AdminToken, "", http.StatusNotFound)
 }

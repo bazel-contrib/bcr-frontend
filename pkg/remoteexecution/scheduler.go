@@ -274,9 +274,9 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 				return err
 			}
 		}
-		// Enrollment has its own table and can coexist with the invocation index
-		// schema used by deployments that already report version 6.
-		if _, err := tx.ExecContext(ctx, workerEnrollmentSchema); err != nil {
+		// Enrollment tables can coexist with the invocation index schema used by
+		// deployments that already report version 6.
+		if _, err := tx.ExecContext(ctx, workerEnrollmentSchema+irohPoolTicketSchema); err != nil {
 			return err
 		}
 		if len(s.config.Pools) > 0 {

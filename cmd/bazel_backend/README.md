@@ -376,8 +376,12 @@ REAPI instance `builds`, then create pool `linux` and select that instance.
 Give the pool platform property `OSFamily=Linux` and the gateway ID from
 `tickets/gateway.id`.
 
-Distribute `tickets/pool-linux.ticket` to each worker. The same ticket can
-enroll multiple workers and has no automatic expiration. Give each worker a
+Select the saved pool in **Manage pools and instances**, then click **Get Iroh
+pool ticket** and **Copy Iroh pool ticket**. The gateway publishes the ticket
+to the scheduler after it starts and the pool is configured with its public
+ID. Upgrade both the scheduler and gateway to use UI retrieval. You can
+also distribute the private file `tickets/pool-linux.ticket`. The same
+ticket can enroll multiple workers and has no automatic expiration. Give each worker a
 separate persistent identity file and an optional human-readable name. A worker
 reuses its identity when it restarts with the same key. Use **Manage pools and instances** to
 revoke a registered worker by its `iroh-…` ID. To replace the shared ticket,

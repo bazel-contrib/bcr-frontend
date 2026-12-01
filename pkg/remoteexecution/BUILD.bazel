@@ -8,6 +8,7 @@ go_library(
         "enrollment.go",
         "http.go",
         "instances.go",
+        "iroh_tickets.go",
         "observer.go",
         "pools.go",
         "reapi.go",

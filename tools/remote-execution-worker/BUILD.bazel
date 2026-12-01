@@ -110,8 +110,10 @@ rust_binary(
     deps = [
         ":remote_execution_tunnel",
         "@remote_execution_worker_crates//:anyhow",
+        "@remote_execution_worker_crates//:base64",
         "@remote_execution_worker_crates//:clap",
         "@remote_execution_worker_crates//:iroh",
+        "@remote_execution_worker_crates//:reqwest",
         "@remote_execution_worker_crates//:tempfile",
         "@remote_execution_worker_crates//:tokio",
     ],
