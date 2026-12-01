@@ -168,6 +168,18 @@ func (s *Scheduler) ListOperations(ctx context.Context, req *pb.ListOperationsRe
 	return &pb.ListOperationsResponse{Operations: items, NextPageToken: token}, err
 }
 
+func (s *Scheduler) ListInvocationActions(ctx context.Context, req *pb.ListInvocationActionsRequest) (*pb.ListOperationsResponse, error) {
+	id := req.GetInvocationId()
+	if id == "" || len(id) > 128 {
+		return nil, status.Error(codes.InvalidArgument, "invalid invocation ID")
+	}
+	items, token, err := typedPage(ctx, s.db, "invocation-actions/"+id, req.GetPageToken(), req.GetPageSize(),
+		func() *pb.ExecutionOperation { return new(pb.ExecutionOperation) },
+		`SELECT name, data FROM operations WHERE invocation_id = ? AND invocation_id != '' AND state = ?
+		 AND name > ? ORDER BY name LIMIT ?`, id, completed)
+	return &pb.ListOperationsResponse{Operations: items, NextPageToken: token}, err
+}
+
 func (s *Scheduler) operationDetail(ctx context.Context, pool, id string) (*pb.ExecutionOperationDetail, error) {
 	var op *operationRecord
 	result := new(pb.ExecutionOperationDetail)

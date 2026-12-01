@@ -456,6 +456,7 @@ type ExecutionOperation struct {
 	ExecutionCode  *code.Code              `protobuf:"varint,12,opt,name=execution_code,json=executionCode,proto3,enum=google.rpc.Code,oneof" json:"execution_code,omitempty"`
 	ExitCode       *int32                  `protobuf:"varint,13,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
 	CachedResult   bool                    `protobuf:"varint,14,opt,name=cached_result,json=cachedResult,proto3" json:"cached_result,omitempty"`
+	WorkerMetrics  *WorkerActionMetrics    `protobuf:"bytes,15,opt,name=worker_metrics,json=workerMetrics,proto3" json:"worker_metrics,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -586,6 +587,13 @@ func (x *ExecutionOperation) GetCachedResult() bool {
 		return x.CachedResult
 	}
 	return false
+}
+
+func (x *ExecutionOperation) GetWorkerMetrics() *WorkerActionMetrics {
+	if x != nil {
+		return x.WorkerMetrics
+	}
+	return nil
 }
 
 type ExecutionOperationDetail struct {
@@ -1432,6 +1440,66 @@ func (x *ListOperationsResponse) GetNextPageToken() string {
 	return ""
 }
 
+type ListInvocationActionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InvocationId  string                 `protobuf:"bytes,1,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
+	PageSize      int32                  `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string                 `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvocationActionsRequest) Reset() {
+	*x = ListInvocationActionsRequest{}
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvocationActionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvocationActionsRequest) ProtoMessage() {}
+
+func (x *ListInvocationActionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvocationActionsRequest.ProtoReflect.Descriptor instead.
+func (*ListInvocationActionsRequest) Descriptor() ([]byte, []int) {
+	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListInvocationActionsRequest) GetInvocationId() string {
+	if x != nil {
+		return x.InvocationId
+	}
+	return ""
+}
+
+func (x *ListInvocationActionsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListInvocationActionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
 type ListWorkerAttemptsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PoolId        string                 `protobuf:"bytes,1,opt,name=pool_id,json=poolId,proto3" json:"pool_id,omitempty"`
@@ -1444,7 +1512,7 @@ type ListWorkerAttemptsRequest struct {
 
 func (x *ListWorkerAttemptsRequest) Reset() {
 	*x = ListWorkerAttemptsRequest{}
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[16]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1456,7 +1524,7 @@ func (x *ListWorkerAttemptsRequest) String() string {
 func (*ListWorkerAttemptsRequest) ProtoMessage() {}
 
 func (x *ListWorkerAttemptsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[16]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1469,7 +1537,7 @@ func (x *ListWorkerAttemptsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkerAttemptsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkerAttemptsRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{16}
+	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListWorkerAttemptsRequest) GetPoolId() string {
@@ -1510,7 +1578,7 @@ type ListWorkerAttemptsResponse struct {
 
 func (x *ListWorkerAttemptsResponse) Reset() {
 	*x = ListWorkerAttemptsResponse{}
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[17]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1522,7 +1590,7 @@ func (x *ListWorkerAttemptsResponse) String() string {
 func (*ListWorkerAttemptsResponse) ProtoMessage() {}
 
 func (x *ListWorkerAttemptsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[17]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1535,7 +1603,7 @@ func (x *ListWorkerAttemptsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkerAttemptsResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkerAttemptsResponse) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{17}
+	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListWorkerAttemptsResponse) GetAttempts() []*ExecutionAttempt {
@@ -1563,7 +1631,7 @@ type WatchActivityRequest struct {
 
 func (x *WatchActivityRequest) Reset() {
 	*x = WatchActivityRequest{}
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[18]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1643,7 @@ func (x *WatchActivityRequest) String() string {
 func (*WatchActivityRequest) ProtoMessage() {}
 
 func (x *WatchActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[18]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1656,7 @@ func (x *WatchActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchActivityRequest.ProtoReflect.Descriptor instead.
 func (*WatchActivityRequest) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{18}
+	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *WatchActivityRequest) GetPoolId() string {
@@ -1631,7 +1699,7 @@ type ActivityEvent struct {
 
 func (x *ActivityEvent) Reset() {
 	*x = ActivityEvent{}
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[19]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1643,7 +1711,7 @@ func (x *ActivityEvent) String() string {
 func (*ActivityEvent) ProtoMessage() {}
 
 func (x *ActivityEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[19]
+	mi := &file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1656,7 +1724,7 @@ func (x *ActivityEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityEvent.ProtoReflect.Descriptor instead.
 func (*ActivityEvent) Descriptor() ([]byte, []int) {
-	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{19}
+	return file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ActivityEvent) GetSequence() uint64 {
@@ -1762,7 +1830,7 @@ var File_build_stack_bazel_remoteexecution_v1_observer_proto protoreflect.FileDe
 
 const file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc = "" +
 	"\n" +
-	"3build/stack/bazel/remoteexecution/v1/observer.proto\x12$build.stack.bazel.remoteexecution.v1\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15google/rpc/code.proto\"\x97\x04\n" +
+	"3build/stack/bazel/remoteexecution/v1/observer.proto\x12$build.stack.bazel.remoteexecution.v1\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1a1build/stack/bazel/remoteexecution/v1/worker.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15google/rpc/code.proto\"\x97\x04\n" +
 	"\x04Pool\x12\x17\n" +
 	"\apool_id\x18\x01 \x01(\tR\x06poolId\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12#\n" +
@@ -1791,7 +1859,7 @@ const file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc = "" +
 	"\rregistered_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt\x12<\n" +
 	"\flast_seen_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"lastSeenAt\"\x8c\x06\n" +
+	"lastSeenAt\"\xee\x06\n" +
 	"\x12ExecutionOperation\x12%\n" +
 	"\x0eoperation_name\x18\x01 \x01(\tR\roperationName\x12\x17\n" +
 	"\apool_id\x18\x02 \x01(\tR\x06poolId\x12#\n" +
@@ -1809,7 +1877,8 @@ const file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc = "" +
 	"finishedAt\x12<\n" +
 	"\x0eexecution_code\x18\f \x01(\x0e2\x10.google.rpc.CodeH\x00R\rexecutionCode\x88\x01\x01\x12 \n" +
 	"\texit_code\x18\r \x01(\x05H\x01R\bexitCode\x88\x01\x01\x12#\n" +
-	"\rcached_result\x18\x0e \x01(\bR\fcachedResultB\x11\n" +
+	"\rcached_result\x18\x0e \x01(\bR\fcachedResult\x12`\n" +
+	"\x0eworker_metrics\x18\x0f \x01(\v29.build.stack.bazel.remoteexecution.v1.WorkerActionMetricsR\rworkerMetricsB\x11\n" +
 	"\x0f_execution_codeB\f\n" +
 	"\n" +
 	"_exit_code\"\xcc\x05\n" +
@@ -1884,7 +1953,12 @@ const file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc = "" +
 	"\n" +
 	"operations\x18\x01 \x03(\v28.build.stack.bazel.remoteexecution.v1.ExecutionOperationR\n" +
 	"operations\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x8d\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x7f\n" +
+	"\x1cListInvocationActionsRequest\x12#\n" +
+	"\rinvocation_id\x18\x01 \x01(\tR\finvocationId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"\x8d\x01\n" +
 	"\x19ListWorkerAttemptsRequest\x12\x17\n" +
 	"\apool_id\x18\x01 \x01(\tR\x06poolId\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12\x1b\n" +
@@ -1927,13 +2001,14 @@ const file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc = "" +
 	"\x17ATTEMPT_STATE_COMPLETED\x10\x03\x12\x18\n" +
 	"\x14ATTEMPT_STATE_FAILED\x10\x04\x12\x16\n" +
 	"\x12ATTEMPT_STATE_LOST\x10\x05\x12\x1b\n" +
-	"\x17ATTEMPT_STATE_CANCELLED\x10\x062\xc0\a\n" +
+	"\x17ATTEMPT_STATE_CANCELLED\x10\x062\xdc\b\n" +
 	"\x18ExecutionObserverService\x12|\n" +
 	"\tListPools\x126.build.stack.bazel.remoteexecution.v1.ListPoolsRequest\x1a7.build.stack.bazel.remoteexecution.v1.ListPoolsResponse\x12v\n" +
 	"\aGetPool\x124.build.stack.bazel.remoteexecution.v1.GetPoolRequest\x1a5.build.stack.bazel.remoteexecution.v1.GetPoolResponse\x12\x82\x01\n" +
 	"\vListWorkers\x128.build.stack.bazel.remoteexecution.v1.ListWorkersRequest\x1a9.build.stack.bazel.remoteexecution.v1.ListWorkersResponse\x12|\n" +
 	"\tGetWorker\x126.build.stack.bazel.remoteexecution.v1.GetWorkerRequest\x1a7.build.stack.bazel.remoteexecution.v1.GetWorkerResponse\x12\x8b\x01\n" +
-	"\x0eListOperations\x12;.build.stack.bazel.remoteexecution.v1.ListOperationsRequest\x1a<.build.stack.bazel.remoteexecution.v1.ListOperationsResponse\x12\x97\x01\n" +
+	"\x0eListOperations\x12;.build.stack.bazel.remoteexecution.v1.ListOperationsRequest\x1a<.build.stack.bazel.remoteexecution.v1.ListOperationsResponse\x12\x99\x01\n" +
+	"\x15ListInvocationActions\x12B.build.stack.bazel.remoteexecution.v1.ListInvocationActionsRequest\x1a<.build.stack.bazel.remoteexecution.v1.ListOperationsResponse\x12\x97\x01\n" +
 	"\x12ListWorkerAttempts\x12?.build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsRequest\x1a@.build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse\x12\x82\x01\n" +
 	"\rWatchActivity\x12:.build.stack.bazel.remoteexecution.v1.WatchActivityRequest\x1a3.build.stack.bazel.remoteexecution.v1.ActivityEvent0\x01B^Z\\github.com/bazel-contrib/bcr-frontend/build/stack/bazel/remoteexecution/v1;remoteexecutionpbb\x06proto3"
 
@@ -1950,94 +2025,99 @@ func file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDescGZIP() []by
 }
 
 var file_build_stack_bazel_remoteexecution_v1_observer_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_build_stack_bazel_remoteexecution_v1_observer_proto_goTypes = []any{
-	(WorkerState)(0),                   // 0: build.stack.bazel.remoteexecution.v1.WorkerState
-	(OperationState)(0),                // 1: build.stack.bazel.remoteexecution.v1.OperationState
-	(AttemptState)(0),                  // 2: build.stack.bazel.remoteexecution.v1.AttemptState
-	(*Pool)(nil),                       // 3: build.stack.bazel.remoteexecution.v1.Pool
-	(*Worker)(nil),                     // 4: build.stack.bazel.remoteexecution.v1.Worker
-	(*ExecutionOperation)(nil),         // 5: build.stack.bazel.remoteexecution.v1.ExecutionOperation
-	(*ExecutionOperationDetail)(nil),   // 6: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail
-	(*ExecutionProcess)(nil),           // 7: build.stack.bazel.remoteexecution.v1.ExecutionProcess
-	(*ExecutionAttempt)(nil),           // 8: build.stack.bazel.remoteexecution.v1.ExecutionAttempt
-	(*ListPoolsRequest)(nil),           // 9: build.stack.bazel.remoteexecution.v1.ListPoolsRequest
-	(*ListPoolsResponse)(nil),          // 10: build.stack.bazel.remoteexecution.v1.ListPoolsResponse
-	(*GetPoolRequest)(nil),             // 11: build.stack.bazel.remoteexecution.v1.GetPoolRequest
-	(*GetPoolResponse)(nil),            // 12: build.stack.bazel.remoteexecution.v1.GetPoolResponse
-	(*ListWorkersRequest)(nil),         // 13: build.stack.bazel.remoteexecution.v1.ListWorkersRequest
-	(*ListWorkersResponse)(nil),        // 14: build.stack.bazel.remoteexecution.v1.ListWorkersResponse
-	(*GetWorkerRequest)(nil),           // 15: build.stack.bazel.remoteexecution.v1.GetWorkerRequest
-	(*GetWorkerResponse)(nil),          // 16: build.stack.bazel.remoteexecution.v1.GetWorkerResponse
-	(*ListOperationsRequest)(nil),      // 17: build.stack.bazel.remoteexecution.v1.ListOperationsRequest
-	(*ListOperationsResponse)(nil),     // 18: build.stack.bazel.remoteexecution.v1.ListOperationsResponse
-	(*ListWorkerAttemptsRequest)(nil),  // 19: build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsRequest
-	(*ListWorkerAttemptsResponse)(nil), // 20: build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse
-	(*WatchActivityRequest)(nil),       // 21: build.stack.bazel.remoteexecution.v1.WatchActivityRequest
-	(*ActivityEvent)(nil),              // 22: build.stack.bazel.remoteexecution.v1.ActivityEvent
-	(*v2.Platform)(nil),                // 23: build.bazel.remote.execution.v2.Platform
-	(*timestamppb.Timestamp)(nil),      // 24: google.protobuf.Timestamp
-	(*v2.Digest)(nil),                  // 25: build.bazel.remote.execution.v2.Digest
-	(v2.DigestFunction_Value)(0),       // 26: build.bazel.remote.execution.v2.DigestFunction.Value
-	(code.Code)(0),                     // 27: google.rpc.Code
-	(*v2.ExecutedActionMetadata)(nil),  // 28: build.bazel.remote.execution.v2.ExecutedActionMetadata
+	(WorkerState)(0),                     // 0: build.stack.bazel.remoteexecution.v1.WorkerState
+	(OperationState)(0),                  // 1: build.stack.bazel.remoteexecution.v1.OperationState
+	(AttemptState)(0),                    // 2: build.stack.bazel.remoteexecution.v1.AttemptState
+	(*Pool)(nil),                         // 3: build.stack.bazel.remoteexecution.v1.Pool
+	(*Worker)(nil),                       // 4: build.stack.bazel.remoteexecution.v1.Worker
+	(*ExecutionOperation)(nil),           // 5: build.stack.bazel.remoteexecution.v1.ExecutionOperation
+	(*ExecutionOperationDetail)(nil),     // 6: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail
+	(*ExecutionProcess)(nil),             // 7: build.stack.bazel.remoteexecution.v1.ExecutionProcess
+	(*ExecutionAttempt)(nil),             // 8: build.stack.bazel.remoteexecution.v1.ExecutionAttempt
+	(*ListPoolsRequest)(nil),             // 9: build.stack.bazel.remoteexecution.v1.ListPoolsRequest
+	(*ListPoolsResponse)(nil),            // 10: build.stack.bazel.remoteexecution.v1.ListPoolsResponse
+	(*GetPoolRequest)(nil),               // 11: build.stack.bazel.remoteexecution.v1.GetPoolRequest
+	(*GetPoolResponse)(nil),              // 12: build.stack.bazel.remoteexecution.v1.GetPoolResponse
+	(*ListWorkersRequest)(nil),           // 13: build.stack.bazel.remoteexecution.v1.ListWorkersRequest
+	(*ListWorkersResponse)(nil),          // 14: build.stack.bazel.remoteexecution.v1.ListWorkersResponse
+	(*GetWorkerRequest)(nil),             // 15: build.stack.bazel.remoteexecution.v1.GetWorkerRequest
+	(*GetWorkerResponse)(nil),            // 16: build.stack.bazel.remoteexecution.v1.GetWorkerResponse
+	(*ListOperationsRequest)(nil),        // 17: build.stack.bazel.remoteexecution.v1.ListOperationsRequest
+	(*ListOperationsResponse)(nil),       // 18: build.stack.bazel.remoteexecution.v1.ListOperationsResponse
+	(*ListInvocationActionsRequest)(nil), // 19: build.stack.bazel.remoteexecution.v1.ListInvocationActionsRequest
+	(*ListWorkerAttemptsRequest)(nil),    // 20: build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsRequest
+	(*ListWorkerAttemptsResponse)(nil),   // 21: build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse
+	(*WatchActivityRequest)(nil),         // 22: build.stack.bazel.remoteexecution.v1.WatchActivityRequest
+	(*ActivityEvent)(nil),                // 23: build.stack.bazel.remoteexecution.v1.ActivityEvent
+	(*v2.Platform)(nil),                  // 24: build.bazel.remote.execution.v2.Platform
+	(*timestamppb.Timestamp)(nil),        // 25: google.protobuf.Timestamp
+	(*v2.Digest)(nil),                    // 26: build.bazel.remote.execution.v2.Digest
+	(v2.DigestFunction_Value)(0),         // 27: build.bazel.remote.execution.v2.DigestFunction.Value
+	(code.Code)(0),                       // 28: google.rpc.Code
+	(*WorkerActionMetrics)(nil),          // 29: build.stack.bazel.remoteexecution.v1.WorkerActionMetrics
+	(*v2.ExecutedActionMetadata)(nil),    // 30: build.bazel.remote.execution.v2.ExecutedActionMetadata
 }
 var file_build_stack_bazel_remoteexecution_v1_observer_proto_depIdxs = []int32{
-	23, // 0: build.stack.bazel.remoteexecution.v1.Pool.platform:type_name -> build.bazel.remote.execution.v2.Platform
-	24, // 1: build.stack.bazel.remoteexecution.v1.Pool.oldest_queued_at:type_name -> google.protobuf.Timestamp
-	23, // 2: build.stack.bazel.remoteexecution.v1.Worker.platform:type_name -> build.bazel.remote.execution.v2.Platform
+	24, // 0: build.stack.bazel.remoteexecution.v1.Pool.platform:type_name -> build.bazel.remote.execution.v2.Platform
+	25, // 1: build.stack.bazel.remoteexecution.v1.Pool.oldest_queued_at:type_name -> google.protobuf.Timestamp
+	24, // 2: build.stack.bazel.remoteexecution.v1.Worker.platform:type_name -> build.bazel.remote.execution.v2.Platform
 	0,  // 3: build.stack.bazel.remoteexecution.v1.Worker.state:type_name -> build.stack.bazel.remoteexecution.v1.WorkerState
-	24, // 4: build.stack.bazel.remoteexecution.v1.Worker.registered_at:type_name -> google.protobuf.Timestamp
-	24, // 5: build.stack.bazel.remoteexecution.v1.Worker.last_seen_at:type_name -> google.protobuf.Timestamp
-	25, // 6: build.stack.bazel.remoteexecution.v1.ExecutionOperation.action_digest:type_name -> build.bazel.remote.execution.v2.Digest
-	26, // 7: build.stack.bazel.remoteexecution.v1.ExecutionOperation.digest_function:type_name -> build.bazel.remote.execution.v2.DigestFunction.Value
+	25, // 4: build.stack.bazel.remoteexecution.v1.Worker.registered_at:type_name -> google.protobuf.Timestamp
+	25, // 5: build.stack.bazel.remoteexecution.v1.Worker.last_seen_at:type_name -> google.protobuf.Timestamp
+	26, // 6: build.stack.bazel.remoteexecution.v1.ExecutionOperation.action_digest:type_name -> build.bazel.remote.execution.v2.Digest
+	27, // 7: build.stack.bazel.remoteexecution.v1.ExecutionOperation.digest_function:type_name -> build.bazel.remote.execution.v2.DigestFunction.Value
 	1,  // 8: build.stack.bazel.remoteexecution.v1.ExecutionOperation.state:type_name -> build.stack.bazel.remoteexecution.v1.OperationState
-	24, // 9: build.stack.bazel.remoteexecution.v1.ExecutionOperation.queued_at:type_name -> google.protobuf.Timestamp
-	24, // 10: build.stack.bazel.remoteexecution.v1.ExecutionOperation.started_at:type_name -> google.protobuf.Timestamp
-	24, // 11: build.stack.bazel.remoteexecution.v1.ExecutionOperation.finished_at:type_name -> google.protobuf.Timestamp
-	27, // 12: build.stack.bazel.remoteexecution.v1.ExecutionOperation.execution_code:type_name -> google.rpc.Code
-	5,  // 13: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.operation:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionOperation
-	8,  // 14: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.attempts:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionAttempt
-	7,  // 15: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.process:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionProcess
-	28, // 16: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.execution_metadata:type_name -> build.bazel.remote.execution.v2.ExecutedActionMetadata
-	25, // 17: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.stdout_digest:type_name -> build.bazel.remote.execution.v2.Digest
-	25, // 18: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.stderr_digest:type_name -> build.bazel.remote.execution.v2.Digest
-	2,  // 19: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.state:type_name -> build.stack.bazel.remoteexecution.v1.AttemptState
-	24, // 20: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.leased_at:type_name -> google.protobuf.Timestamp
-	24, // 21: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.started_at:type_name -> google.protobuf.Timestamp
-	24, // 22: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.finished_at:type_name -> google.protobuf.Timestamp
-	27, // 23: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.execution_code:type_name -> google.rpc.Code
-	3,  // 24: build.stack.bazel.remoteexecution.v1.ListPoolsResponse.pools:type_name -> build.stack.bazel.remoteexecution.v1.Pool
-	3,  // 25: build.stack.bazel.remoteexecution.v1.GetPoolResponse.pool:type_name -> build.stack.bazel.remoteexecution.v1.Pool
-	4,  // 26: build.stack.bazel.remoteexecution.v1.ListWorkersResponse.workers:type_name -> build.stack.bazel.remoteexecution.v1.Worker
-	4,  // 27: build.stack.bazel.remoteexecution.v1.GetWorkerResponse.worker:type_name -> build.stack.bazel.remoteexecution.v1.Worker
-	1,  // 28: build.stack.bazel.remoteexecution.v1.ListOperationsRequest.state:type_name -> build.stack.bazel.remoteexecution.v1.OperationState
-	5,  // 29: build.stack.bazel.remoteexecution.v1.ListOperationsResponse.operations:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionOperation
-	8,  // 30: build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse.attempts:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionAttempt
-	24, // 31: build.stack.bazel.remoteexecution.v1.ActivityEvent.observed_at:type_name -> google.protobuf.Timestamp
-	3,  // 32: build.stack.bazel.remoteexecution.v1.ActivityEvent.pool:type_name -> build.stack.bazel.remoteexecution.v1.Pool
-	4,  // 33: build.stack.bazel.remoteexecution.v1.ActivityEvent.worker:type_name -> build.stack.bazel.remoteexecution.v1.Worker
-	5,  // 34: build.stack.bazel.remoteexecution.v1.ActivityEvent.operation:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionOperation
-	8,  // 35: build.stack.bazel.remoteexecution.v1.ActivityEvent.attempt:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionAttempt
-	9,  // 36: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListPools:input_type -> build.stack.bazel.remoteexecution.v1.ListPoolsRequest
-	11, // 37: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetPool:input_type -> build.stack.bazel.remoteexecution.v1.GetPoolRequest
-	13, // 38: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkers:input_type -> build.stack.bazel.remoteexecution.v1.ListWorkersRequest
-	15, // 39: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetWorker:input_type -> build.stack.bazel.remoteexecution.v1.GetWorkerRequest
-	17, // 40: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListOperations:input_type -> build.stack.bazel.remoteexecution.v1.ListOperationsRequest
-	19, // 41: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkerAttempts:input_type -> build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsRequest
-	21, // 42: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.WatchActivity:input_type -> build.stack.bazel.remoteexecution.v1.WatchActivityRequest
-	10, // 43: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListPools:output_type -> build.stack.bazel.remoteexecution.v1.ListPoolsResponse
-	12, // 44: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetPool:output_type -> build.stack.bazel.remoteexecution.v1.GetPoolResponse
-	14, // 45: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkers:output_type -> build.stack.bazel.remoteexecution.v1.ListWorkersResponse
-	16, // 46: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetWorker:output_type -> build.stack.bazel.remoteexecution.v1.GetWorkerResponse
-	18, // 47: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListOperations:output_type -> build.stack.bazel.remoteexecution.v1.ListOperationsResponse
-	20, // 48: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkerAttempts:output_type -> build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse
-	22, // 49: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.WatchActivity:output_type -> build.stack.bazel.remoteexecution.v1.ActivityEvent
-	43, // [43:50] is the sub-list for method output_type
-	36, // [36:43] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	25, // 9: build.stack.bazel.remoteexecution.v1.ExecutionOperation.queued_at:type_name -> google.protobuf.Timestamp
+	25, // 10: build.stack.bazel.remoteexecution.v1.ExecutionOperation.started_at:type_name -> google.protobuf.Timestamp
+	25, // 11: build.stack.bazel.remoteexecution.v1.ExecutionOperation.finished_at:type_name -> google.protobuf.Timestamp
+	28, // 12: build.stack.bazel.remoteexecution.v1.ExecutionOperation.execution_code:type_name -> google.rpc.Code
+	29, // 13: build.stack.bazel.remoteexecution.v1.ExecutionOperation.worker_metrics:type_name -> build.stack.bazel.remoteexecution.v1.WorkerActionMetrics
+	5,  // 14: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.operation:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionOperation
+	8,  // 15: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.attempts:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionAttempt
+	7,  // 16: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.process:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionProcess
+	30, // 17: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.execution_metadata:type_name -> build.bazel.remote.execution.v2.ExecutedActionMetadata
+	26, // 18: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.stdout_digest:type_name -> build.bazel.remote.execution.v2.Digest
+	26, // 19: build.stack.bazel.remoteexecution.v1.ExecutionOperationDetail.stderr_digest:type_name -> build.bazel.remote.execution.v2.Digest
+	2,  // 20: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.state:type_name -> build.stack.bazel.remoteexecution.v1.AttemptState
+	25, // 21: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.leased_at:type_name -> google.protobuf.Timestamp
+	25, // 22: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.started_at:type_name -> google.protobuf.Timestamp
+	25, // 23: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.finished_at:type_name -> google.protobuf.Timestamp
+	28, // 24: build.stack.bazel.remoteexecution.v1.ExecutionAttempt.execution_code:type_name -> google.rpc.Code
+	3,  // 25: build.stack.bazel.remoteexecution.v1.ListPoolsResponse.pools:type_name -> build.stack.bazel.remoteexecution.v1.Pool
+	3,  // 26: build.stack.bazel.remoteexecution.v1.GetPoolResponse.pool:type_name -> build.stack.bazel.remoteexecution.v1.Pool
+	4,  // 27: build.stack.bazel.remoteexecution.v1.ListWorkersResponse.workers:type_name -> build.stack.bazel.remoteexecution.v1.Worker
+	4,  // 28: build.stack.bazel.remoteexecution.v1.GetWorkerResponse.worker:type_name -> build.stack.bazel.remoteexecution.v1.Worker
+	1,  // 29: build.stack.bazel.remoteexecution.v1.ListOperationsRequest.state:type_name -> build.stack.bazel.remoteexecution.v1.OperationState
+	5,  // 30: build.stack.bazel.remoteexecution.v1.ListOperationsResponse.operations:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionOperation
+	8,  // 31: build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse.attempts:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionAttempt
+	25, // 32: build.stack.bazel.remoteexecution.v1.ActivityEvent.observed_at:type_name -> google.protobuf.Timestamp
+	3,  // 33: build.stack.bazel.remoteexecution.v1.ActivityEvent.pool:type_name -> build.stack.bazel.remoteexecution.v1.Pool
+	4,  // 34: build.stack.bazel.remoteexecution.v1.ActivityEvent.worker:type_name -> build.stack.bazel.remoteexecution.v1.Worker
+	5,  // 35: build.stack.bazel.remoteexecution.v1.ActivityEvent.operation:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionOperation
+	8,  // 36: build.stack.bazel.remoteexecution.v1.ActivityEvent.attempt:type_name -> build.stack.bazel.remoteexecution.v1.ExecutionAttempt
+	9,  // 37: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListPools:input_type -> build.stack.bazel.remoteexecution.v1.ListPoolsRequest
+	11, // 38: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetPool:input_type -> build.stack.bazel.remoteexecution.v1.GetPoolRequest
+	13, // 39: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkers:input_type -> build.stack.bazel.remoteexecution.v1.ListWorkersRequest
+	15, // 40: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetWorker:input_type -> build.stack.bazel.remoteexecution.v1.GetWorkerRequest
+	17, // 41: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListOperations:input_type -> build.stack.bazel.remoteexecution.v1.ListOperationsRequest
+	19, // 42: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListInvocationActions:input_type -> build.stack.bazel.remoteexecution.v1.ListInvocationActionsRequest
+	20, // 43: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkerAttempts:input_type -> build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsRequest
+	22, // 44: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.WatchActivity:input_type -> build.stack.bazel.remoteexecution.v1.WatchActivityRequest
+	10, // 45: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListPools:output_type -> build.stack.bazel.remoteexecution.v1.ListPoolsResponse
+	12, // 46: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetPool:output_type -> build.stack.bazel.remoteexecution.v1.GetPoolResponse
+	14, // 47: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkers:output_type -> build.stack.bazel.remoteexecution.v1.ListWorkersResponse
+	16, // 48: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.GetWorker:output_type -> build.stack.bazel.remoteexecution.v1.GetWorkerResponse
+	18, // 49: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListOperations:output_type -> build.stack.bazel.remoteexecution.v1.ListOperationsResponse
+	18, // 50: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListInvocationActions:output_type -> build.stack.bazel.remoteexecution.v1.ListOperationsResponse
+	21, // 51: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.ListWorkerAttempts:output_type -> build.stack.bazel.remoteexecution.v1.ListWorkerAttemptsResponse
+	23, // 52: build.stack.bazel.remoteexecution.v1.ExecutionObserverService.WatchActivity:output_type -> build.stack.bazel.remoteexecution.v1.ActivityEvent
+	45, // [45:53] is the sub-list for method output_type
+	37, // [37:45] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_build_stack_bazel_remoteexecution_v1_observer_proto_init() }
@@ -2045,9 +2125,10 @@ func file_build_stack_bazel_remoteexecution_v1_observer_proto_init() {
 	if File_build_stack_bazel_remoteexecution_v1_observer_proto != nil {
 		return
 	}
+	file_build_stack_bazel_remoteexecution_v1_worker_proto_init()
 	file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[2].OneofWrappers = []any{}
 	file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[5].OneofWrappers = []any{}
-	file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[19].OneofWrappers = []any{
+	file_build_stack_bazel_remoteexecution_v1_observer_proto_msgTypes[20].OneofWrappers = []any{
 		(*ActivityEvent_Pool)(nil),
 		(*ActivityEvent_Worker)(nil),
 		(*ActivityEvent_Operation)(nil),
@@ -2059,7 +2140,7 @@ func file_build_stack_bazel_remoteexecution_v1_observer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc), len(file_build_stack_bazel_remoteexecution_v1_observer_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

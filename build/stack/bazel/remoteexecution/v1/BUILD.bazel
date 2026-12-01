@@ -19,6 +19,7 @@ proto_library(
     srcs = ["observer.proto"],
     visibility = ["//visibility:public"],
     deps = [
+        ":worker_proto",
         "@googleapis//google/rpc:code_proto",
         "@protobufapis//google/protobuf:timestamp_proto",
         "@remoteapis//build/bazel/remote/execution/v2:remote_execution_proto",
