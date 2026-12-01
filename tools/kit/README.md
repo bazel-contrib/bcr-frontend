@@ -49,7 +49,9 @@ pool key to `etc/tokens/worker-enrollment-POOL` and starts the backend without
 an Iroh gateway. Rerunning setup preserves the
 existing tokens, gateway identity, and database unless you choose new paths.
 
-The Caddyfile uses HTTPS on port 443 and proxies gRPC to loopback over h2c.
+The Caddyfile uses HTTPS on port 443. The shared site hostname forwards the UI,
+browser worker assets, and HTTP APIs to the backend's HTTP listener, which
+defaults to port 1974. The separate gRPC hostnames proxy to loopback over h2c.
 Point the configured names at your reverse proxy, then use the generated
 Caddyfile as Caddy's configuration or merge its site blocks into an existing
 configuration. Run `caddy validate --config etc/Caddyfile --adapter caddyfile`
@@ -62,10 +64,11 @@ build event views and cache status. Remote Execution and Bazel Frontend APIs
 keep their own bearer authentication. Invocation attachment upload clients
 use the `etc/tokens/invocation-upload` bearer token, including clients on loopback.
 
-Open the configured UI hostname. Build Events, Remote Cache, Remote Execution,
-and Bazel Frontend use that origin by default. In **Tools → Settings**, enter
-the credentials for the tools you use. The execution viewer and admin tokens are
-`etc/tokens/execution-viewer` and `etc/tokens/execution-admin`. Use the agent
+Open `https://<site-hostname>/tools`. Build Events, Remote Cache, Remote Execution,
+and Bazel Frontend use that origin by default. In **Tools → Settings**, update
+any endpoint saved from an older deployment to the shared hostname, then enter
+the credentials for the tools you use. The execution viewer and admin tokens
+are `etc/tokens/execution-viewer` and `etc/tokens/execution-admin`. Use the agent
 gRPC hostname with `bin/bazel_frontend` and the corresponding agent token.
 `bin/invocation-iroh --help` describes issuing Iroh viewer tickets.
 

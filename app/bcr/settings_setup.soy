@@ -100,31 +100,19 @@ import {copyToClipboardButton} from 'app/bcr/registry.soy';
 
 {template backendSetup visibility="private"}
   <section aria-label="Backend setup">
-    <h3 class="h4">Build the backend</h3>
+    <h3 class="h4">Run the backend and Tools UI</h3>
+    <p>The backend serves the embedded UI and HTTP APIs on port 1974 and receives Bazel events over gRPC on port 1973. Set an explicit database path for a persistent deployment.</p>
     {call setupCode}
       {param command kind="text"}
-        {'bazel build //cmd/bazel_backend'}
-      {/param}
-    {/call}
-    <h3 class="h4">Configure and run</h3>
-    <p>The backend defaults to local listeners on ports 1973 and 1974 and stores invocations in <code>invocations.sqlite</code>. Set an explicit database path for a persistent deployment. Set <code>--http_allow_origin</code> to the exact scheme, host, and port of each viewer. Repeat the flag to allow more than one origin.</p>
-    {call setupCode}
-      {param command kind="text"}
-        bazel-bin/cmd/bazel_backend/bazel_backend_/bazel_backend \{\n}
+        {'bazel build //cmd/bazel_backend:bazel_backend_with_ui'}{\n}
+        ./bazel-bin/cmd/bazel_backend/bazel_backend_with_ui_/bazel_backend_with_ui \{\n}
         {'  '}--bes_backend_grpc_listen=127.0.0.1:1973 \{\n}
         {'  '}--http_listen=127.0.0.1:1974 \{\n}
-        {'  '}--http_allow_origin=http://localhost:8081 \{\n}
         {'  '}--bes_backend_sqlite=invocations.sqlite
       {/param}
     {/call}
+    <p>Open <code>http://127.0.0.1:1974/tools</code>. Tool endpoints default to the UI's origin. For HTTPS, point one hostname at the HTTP listener and add its full origin with <code>--http_allow_origin</code>. Repeat the flag for each additional browser origin.</p>
     <p>Add the flags from the other Setup tabs to enable more services on this process. To forward build events to another BES endpoint while recording them locally, add the backend flag <code>--bes_backend=grpcs://bes.example.com:443</code>.</p>
-    <h3 class="h4">Optional local browser UI</h3>
-    <p>Run this command from the source checkout to serve the viewer at <code>http://localhost:8081</code>.</p>
-    {call setupCode}
-      {param command kind="text"}
-        {'bazel run //app/bcr:release --//app/bcr:release_type=dummy -- --port=8081'}
-      {/param}
-    {/call}
   </section>
 {/template}
 

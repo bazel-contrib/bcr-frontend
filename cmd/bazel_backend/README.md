@@ -1,32 +1,38 @@
-# Build event viewer POC
+# Bazel backend
 
-For a persistent deployment, see [installing the backend and Iroh companion as systemd user services](../../tools/invocation-iroh/README.md#install-as-systemd-user-services).
+For a persistent deployment with service definitions, credentials, and Caddy
+configuration, see the [deployment kit](../../tools/kit/README.md).
 
-Start the backend from the repository root.
+## Run the embedded Tools UI
+
+From the repository root:
 
 ```sh
-go run ./cmd/bazel_backend \
-  --bes_backend_grpc_listen=localhost:1973 \
-  --http_listen=localhost:1974 \
-  --http_allow_origin=http://localhost:8080 \
+bazel build //cmd/bazel_backend:bazel_backend_with_ui
+./bazel-bin/cmd/bazel_backend/bazel_backend_with_ui_/bazel_backend_with_ui \
+  --bes_backend_grpc_listen=127.0.0.1:1973 \
+  --http_listen=127.0.0.1:1974 \
   --bes_backend_sqlite=invocations.sqlite
 ```
 
-Repeat `--http_allow_origin` to allow multiple browser origins. For example, set
-`--http_allow_origin=https://registry.bazel.build` and
-`--http_allow_origin=http://localhost:8081` for the hosted viewer and an SSH-forwarded
-local viewer. Each value must match the URL's scheme, host, and port.
-
-Serve the Closure frontend with the existing release server.
-
-```sh
-bazel run //app/bcr:release --//app/bcr:release_type=dummy
-```
-
-Open Build Events at `http://localhost:8080/tools/invocations`. Set the backend
-URL to `http://localhost:1974`, click **Connect**, and select an invocation
+Open Build Events at `http://127.0.0.1:1974/tools/invocations`. The UI defaults
+to its own origin for the Tools APIs. Click **Connect** and select an invocation
 from **Runs**. The timeline replays recorded events and continues to receive
 live events. Select a mark in **Build frontier** to inspect an event.
+
+For HTTPS, reverse proxy the UI, its assets, and all HTTP API paths from one
+hostname to `--http_listen`. For example, with Caddy:
+
+```caddyfile
+bazel.example.com {
+    reverse_proxy 127.0.0.1:1974
+}
+```
+
+Add `--http_allow_origin=https://bazel.example.com` when serving the UI at
+that public origin. Repeat the flag for each additional viewer origin. Each
+value must match the URL's scheme, host, and port. The plain
+`//cmd/bazel_backend` target builds the API-only executable.
 
 The viewer opens a run at `/tools/invocation/<id>`. Reloading replays that run
 with the backend remembered in the current tab. A shared link can be opened
@@ -37,7 +43,7 @@ Publish a build to the backend.
 ```sh
 bazel build //cmd/bazel_backend \
   --bes_backend=grpc://localhost:1973 \
-  --bes_results_url=https://registry.bazel.build/tools/invocation/ \
+  --bes_results_url=http://127.0.0.1:1974/tools/invocation/ \
   --bes_upload_mode=wait_for_upload_complete
 ```
 
@@ -56,7 +62,7 @@ Publish builds with a shared group name.
 ```sh
 bazel build //cmd/bazel_backend \
   --bes_backend=grpc://localhost:1973 \
-  --bes_results_url=https://registry.bazel.build/tools/invocations/release/ \
+  --bes_results_url=http://127.0.0.1:1974/tools/invocations/release/ \
   --build_metadata=igroup=release
 ```
 
@@ -323,15 +329,14 @@ umask 077
 for role in client viewer admin; do
   openssl rand -hex 32 > "$role-token"
 done
-bazel build //cmd/bazel_backend //tools/remote-execution-worker/...
-bazel-bin/cmd/bazel_backend/bazel_backend_/bazel_backend \
+bazel build //cmd/bazel_backend:bazel_backend_with_ui //tools/remote-execution-worker/...
+./bazel-bin/cmd/bazel_backend/bazel_backend_with_ui_/bazel_backend_with_ui \
   --remote_execution_client_token_file=client-token --remote_execution_viewer_token_file=viewer-token \
   --remote_execution_admin_token_file=admin-token --remote_execution_sqlite=execution.sqlite \
   --remote_execution_grpc_listen=127.0.0.1:1971 \
   --remote_cache_grpc_listen=127.0.0.1:1972 --remote_cache_dir=cache \
   --bes_backend_grpc_listen=127.0.0.1:1973 --http_listen=127.0.0.1:1974 \
-  --remote_execution_http_listen=127.0.0.1:2976 \
-  --http_allow_origin=http://localhost:8081
+  --remote_execution_http_listen=127.0.0.1:2976
 ```
 
 ### Enroll native workers over HTTPS
@@ -365,12 +370,11 @@ bazel-bin/tools/remote-execution-worker/remote-execution-gateway \
   --ticket-dir=tickets --pool-token=linux=linux-enrollment-token
 ```
 
-Open **Tools → Remote Execution → Manage pools and instances**. Connect to the
-scheduler's HTTP origin with the admin token, create the REAPI instance `builds`,
-then create pool `linux` and select that instance. Give the pool platform property
-`OSFamily=Linux` and the gateway ID from
-`tickets/gateway.id`. To serve the UI locally, run
-`bazel run //app/bcr:release --//app/bcr:release_type=dummy -- --port=8081`.
+Open `http://127.0.0.1:1974/tools/remote-execution/manage`. In **Tools →
+Settings**, set the admin token for the scheduler's HTTP origin. Create the
+REAPI instance `builds`, then create pool `linux` and select that instance.
+Give the pool platform property `OSFamily=Linux` and the gateway ID from
+`tickets/gateway.id`.
 
 Distribute `tickets/pool-linux.ticket` to each worker. The same ticket can
 enroll multiple workers and has no automatic expiration. Give each worker a
@@ -418,10 +422,10 @@ stops assigning new leases for that action. The client has 30 seconds to
 resume with `WaitExecution`. After that, the scheduler marks unfinished
 actions cancelled and revokes their worker leases.
 
-Build Events and Remote Execution observation can share `--http_listen`
-(1974 here). The Iroh worker gateway requires the dedicated, worker-only
-`--remote_execution_http_listen` (2976 here). `--remote_execution_grpc_listen` serves authenticated execution and
-its cache. Its storage defaults to the SQLite path plus `.cache`. Set
+The embedded UI and all Tools HTTP APIs share `--http_listen` (1974 here).
+The Iroh worker gateway requires the dedicated worker-only listener
+`--remote_execution_http_listen` (2976 here). The flag
+`--remote_execution_grpc_listen` serves authenticated execution and its cache. Its storage defaults to the SQLite path plus `.cache`. Set
 `--remote_execution_cache_dir` to keep using an existing execution cache.
 Cache-only clients continue to use `--remote_cache_grpc_listen` and its
 own storage. If the dedicated execution listener is omitted, execution

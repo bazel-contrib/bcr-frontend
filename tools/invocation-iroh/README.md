@@ -68,12 +68,18 @@ once per day, so fetch the current ticket after an update or rotation. The
 ticket grants read access to the invocation data in its scope.
 
 BES listens on `127.0.0.1:1973` and the HTTP API on `127.0.0.1:1974`. To
-override configuration, create
+serve the embedded Tools UI there as well, build
+`//cmd/bazel_backend:bazel_backend_with_ui` and pass that executable as the
+first argument to `systemd/install.sh`. The `systemd/update.sh` helper builds
+the API-only target. See the [deployment kit](../kit/README.md) for a
+ready-to-install bundle with the embedded UI.
+
+To override configuration, create
 `${XDG_CONFIG_HOME:-$HOME/.config}/bcr-invocation-observer/environment` with
 the settings you need and restart both units. For example:
 
 ```ini
-BAZEL_FRONTEND_ORIGIN=http://localhost:8081
+BCR_FRONTEND_ORIGIN=https://bazel.example.com
 BCR_IROH_ARGS="--relay=https://relay.example.com"
 ```
 
