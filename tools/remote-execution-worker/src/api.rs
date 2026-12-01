@@ -13,6 +13,29 @@ use crate::enrollment::WorkerCredentials;
 const PREFIX: &str = "api/remote-execution/worker/";
 const MAX_MESSAGE: u64 = 16 << 20;
 
+/// Formats an error response's status with the scheduler's message, which
+/// explains rejections such as a platform that does not satisfy the pool.
+async fn error_detail(mut response: reqwest::Response) -> String {
+    const LIMIT: usize = 512;
+    let status = response.status();
+    let mut data = Vec::new();
+    while data.len() < LIMIT {
+        match response.chunk().await {
+            Ok(Some(chunk)) => data.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    data.truncate(LIMIT);
+    let message: String = String::from_utf8_lossy(&data)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    match message.trim() {
+        "" => status.to_string(),
+        message => format!("{status}: {message}"),
+    }
+}
+
 #[derive(Clone)]
 pub struct Scheduler {
     client: Client,
@@ -69,11 +92,9 @@ impl Scheduler {
             .send()
             .await
             .map_err(reqwest::Error::without_url)?;
-        ensure!(
-            response.status().is_success(),
-            "worker enrollment returned {}",
-            response.status()
-        );
+        if !response.status().is_success() {
+            bail!("worker enrollment returned {}", error_detail(response).await);
+        }
         let mut data = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             ensure!(
@@ -116,7 +137,7 @@ impl Scheduler {
                     return Resp::decode(data.as_slice()).context("invalid scheduler response");
                 }
                 Ok(response) if !response.status().is_server_error() => {
-                    bail!("{method}: scheduler returned {}", response.status())
+                    bail!("{method}: scheduler returned {}", error_detail(response).await)
                 }
                 Ok(response) => last = Some(format!("scheduler returned {}", response.status())),
                 Err(error) => last = Some(error.without_url().to_string()),
