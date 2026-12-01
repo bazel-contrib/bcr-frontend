@@ -1,0 +1,27 @@
+load(":zip.bzl", "kit_zip")
+
+_WORKER_FILES = {
+    "setup-workers.sh": "setup-workers.sh",
+    "//tools/remote-execution-worker:remote-execution-worker": "bin/remote-execution-worker",
+}
+
+kit_zip(
+    name = "systemd",
+    os = "linux",
+    files = _WORKER_FILES | {
+        "etc/systemd/bazel-backend.service": "etc/systemd/bazel-backend.service",
+        "etc/systemd/bazel-execution-gateway.service": "etc/systemd/bazel-execution-gateway.service",
+        "etc/systemd/bazel-execution-worker@.service": "etc/systemd/bazel-execution-worker@.service",
+        "etc/systemd/bazel-execution-workers.target": "etc/systemd/bazel-execution-workers.target",
+        "etc/systemd/install.sh": "etc/install-services.sh",
+    },
+)
+
+kit_zip(
+    name = "launchd",
+    os = "osx",
+    files = _WORKER_FILES | {
+        "etc/launchd/install.sh": "etc/install-services.sh",
+        "etc/launchd/service.plist": "etc/launchd/service.plist",
+    },
+)

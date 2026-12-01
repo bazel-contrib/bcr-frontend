@@ -335,7 +335,21 @@ func run() error {
 		grpcServers = append(grpcServers, executionServer)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/", store.Handler(origins...))
+	if len(frontendArchive) > 0 {
+		ui, err := embeddedUI()
+		if err != nil {
+			return err
+		}
+		// Trust the loopback URLs of this embedded UI for browser POST requests.
+		addr := httpListener.Addr().(*net.TCPAddr)
+		if addr.IP.IsLoopback() {
+			origins = append(origins, "http://"+addr.String(), fmt.Sprintf("http://localhost:%d", addr.Port))
+		}
+		mux.Handle("/api/", store.Handler(origins...))
+		mux.Handle("/", ui)
+	} else {
+		mux.Handle("/", store.Handler(origins...))
+	}
 	if frontends != nil {
 		mux.Handle(bazelfrontend.HTTPPrefix, frontends.Handler(origins...))
 	}

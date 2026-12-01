@@ -1,5 +1,6 @@
 goog.module("bcrfrontend.remoteExecution");
 
+const { copyToClipboard } = goog.require("bcrfrontend.clipboard");
 const { appendChild, createDom, removeChildren } = goog.require("goog.dom");
 const DomHelper = goog.requireType("goog.dom.DomHelper");
 const events = goog.require("goog.events");
@@ -654,6 +655,9 @@ class RemoteExecutionComponent extends Component {
 		this.adminBackend_ = "";
 		this.adminToken_ = "";
 		this.adminLoadGeneration_ = 0;
+		this.httpEnrollmentGeneration_ = 0;
+		this.irohEnrollmentGeneration_ = 0;
+		this.irohPoolTicket_ = "";
 		this.browserInviteKey_ = "";
 		/** @private {!Array<!Record>} */
 		this.managedPools_ = [];
@@ -737,6 +741,57 @@ class RemoteExecutionComponent extends Component {
 		this.getHandler().listen(this.field_("admin-pool"), "change", () => {
 			this.showManagedPool_(this.input_("admin-pool").value);
 		});
+		this.getHandler().listen(
+			this.field_("http-enrollment-get"),
+			"click",
+			() => {
+				void this.getHTTPEnrollmentKey_(false);
+			},
+		);
+		this.getHandler().listen(
+			this.field_("http-enrollment-rotate"),
+			"click",
+			() => {
+				void this.getHTTPEnrollmentKey_(true);
+			},
+		);
+		this.getHandler().listen(
+			this.field_("http-enrollment-copy"),
+			"click",
+			() => {
+				const status = this.field_("http-enrollment-status");
+				try {
+					status.textContent = copyToClipboard(
+						this.input_("http-enrollment-key").value,
+					)
+						? "Enrollment key copied."
+						: "Could not copy the enrollment key.";
+				} catch (_error) {
+					status.textContent = "Could not copy the enrollment key.";
+				}
+			},
+		);
+		this.getHandler().listen(
+			this.field_("iroh-enrollment-get"),
+			"click",
+			() => void this.getIrohPoolTicket_(),
+		);
+		this.getHandler().listen(
+			this.field_("iroh-enrollment-copy"),
+			"click",
+			() => {
+				const status = this.field_("iroh-enrollment-status");
+				try {
+					if (this.irohPoolTicket_ && copyToClipboard(this.irohPoolTicket_)) {
+						status.textContent = "Iroh pool ticket copied.";
+						return;
+					}
+				} catch (_error) {
+					// The browser can deny access to the clipboard.
+				}
+				status.textContent = "Could not copy the Iroh pool ticket.";
+			},
+		);
 		this.getHandler().listen(
 			this.field_("admin-instance-form"),
 			"submit",
@@ -851,6 +906,7 @@ class RemoteExecutionComponent extends Component {
 	/** @override */
 	hide() {
 		this.adminLoadGeneration_++;
+		this.resetIrohEnrollment_(false);
 		this.stop_();
 		this.timeline_?.close();
 		this.iroh_?.close();
@@ -928,6 +984,8 @@ class RemoteExecutionComponent extends Component {
 	/** @private @param {string=} selected */
 	async loadManagedPools_(selected = "") {
 		const generation = ++this.adminLoadGeneration_;
+		this.resetHTTPEnrollment_(false);
+		this.resetIrohEnrollment_(false);
 		const button = /** @type {!HTMLButtonElement} */ (
 			this.field_("admin-load")
 		);
@@ -997,6 +1055,8 @@ class RemoteExecutionComponent extends Component {
 	/** @private @param {string} id */
 	showManagedPool_(id) {
 		const pool = this.managedPools_.find((pool) => pool["id"] === id);
+		this.resetHTTPEnrollment_(Boolean(pool));
+		this.resetIrohEnrollment_(Boolean(pool?.["iroh_gateway_id"]));
 		this.input_("admin-id").value = id;
 		/** @type {!HTMLInputElement} */ (this.field_("admin-id")).readOnly =
 			Boolean(pool);
@@ -1016,6 +1076,115 @@ class RemoteExecutionComponent extends Component {
 			pool?.["revoked_workers"] || []
 		);
 		this.input_("admin-revoked").value = revoked.join("\n");
+	}
+
+	/** @private @param {boolean} visible */
+	resetIrohEnrollment_(visible) {
+		this.irohEnrollmentGeneration_++;
+		this.irohPoolTicket_ = "";
+		this.field_("iroh-enrollment").hidden = !visible;
+		this.field_("iroh-enrollment-copy").hidden = true;
+		this.field_("iroh-enrollment-status").textContent = "";
+		/** @type {!HTMLButtonElement} */ (
+			this.field_("iroh-enrollment-get")
+		).disabled = false;
+	}
+
+	/** @private */
+	async getIrohPoolTicket_() {
+		const pool = this.input_("admin-pool").value;
+		if (!pool) return;
+		const generation = ++this.irohEnrollmentGeneration_;
+		const get = /** @type {!HTMLButtonElement} */ (
+			this.field_("iroh-enrollment-get")
+		);
+		const copy = this.field_("iroh-enrollment-copy");
+		const status = this.field_("iroh-enrollment-status");
+		get.disabled = true;
+		copy.hidden = true;
+		this.irohPoolTicket_ = "";
+		status.textContent = "Requesting Iroh pool ticket…";
+		try {
+			const response = await this.adminRequest_(
+				this.adminBackend_,
+				this.adminToken_,
+				"/pools/" + encodeURIComponent(pool) + "/iroh-pool-ticket",
+			);
+			const result = /** @type {!Record} */ (await response.json());
+			if (generation !== this.irohEnrollmentGeneration_) return;
+			if (typeof result["ticket"] !== "string" || !result["ticket"])
+				throw new Error("The scheduler returned an empty Iroh pool ticket.");
+			this.irohPoolTicket_ = result["ticket"];
+			copy.hidden = false;
+			status.textContent = "Iroh pool ticket ready.";
+		} catch (/** @type {*} */ error) {
+			if (generation === this.irohEnrollmentGeneration_)
+				status.textContent =
+					error instanceof Error
+						? error.message
+						: "Could not load the Iroh pool ticket.";
+		} finally {
+			if (generation === this.irohEnrollmentGeneration_) get.disabled = false;
+		}
+	}
+
+	/** @private @param {boolean} visible */
+	resetHTTPEnrollment_(visible) {
+		this.httpEnrollmentGeneration_++;
+		this.field_("http-enrollment").hidden = !visible;
+		this.field_("http-enrollment-details").hidden = true;
+		this.input_("http-enrollment-key").value = "";
+		this.field_("http-enrollment-status").textContent = "";
+		/** @type {!HTMLButtonElement} */ (
+			this.field_("http-enrollment-get")
+		).disabled = false;
+		/** @type {!HTMLButtonElement} */ (
+			this.field_("http-enrollment-rotate")
+		).disabled = false;
+	}
+
+	/** @private @param {boolean} rotate */
+	async getHTTPEnrollmentKey_(rotate) {
+		const pool = this.input_("admin-pool").value;
+		if (!pool) return;
+		const generation = ++this.httpEnrollmentGeneration_;
+		const get = /** @type {!HTMLButtonElement} */ (
+			this.field_("http-enrollment-get")
+		);
+		const replace = /** @type {!HTMLButtonElement} */ (
+			this.field_("http-enrollment-rotate")
+		);
+		const status = this.field_("http-enrollment-status");
+		get.disabled = true;
+		replace.disabled = true;
+		status.textContent = "Requesting enrollment key…";
+		try {
+			const response = await this.adminRequest_(
+				this.adminBackend_,
+				this.adminToken_,
+				"/pools/" + encodeURIComponent(pool) + "/worker-enrollment",
+				undefined,
+				rotate ? "PUT" : "POST",
+			);
+			const result = /** @type {!Record} */ (await response.json());
+			if (generation !== this.httpEnrollmentGeneration_) return;
+			this.input_("http-enrollment-key").value = String(result["key"]);
+			this.field_("http-enrollment-details").hidden = false;
+			status.textContent = rotate
+				? "Enrollment key rotated."
+				: "Enrollment key ready.";
+		} catch (/** @type {*} */ error) {
+			if (generation === this.httpEnrollmentGeneration_)
+				status.textContent =
+					error instanceof Error
+						? error.message
+						: "Could not load the enrollment key.";
+		} finally {
+			if (generation === this.httpEnrollmentGeneration_) {
+				get.disabled = false;
+				replace.disabled = false;
+			}
+		}
 	}
 
 	/**

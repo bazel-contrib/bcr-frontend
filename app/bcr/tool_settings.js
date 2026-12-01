@@ -84,6 +84,15 @@ function writeToolSetting(key, value, boundOrigin) {
 	}
 }
 
+/** @return {string} */
+function defaultToolOrigin() {
+	return document.querySelector(
+		'meta[name="bcr-tool-origin"][content="same-origin"]',
+	)
+		? window.location.origin
+		: "http://localhost:1974";
+}
+
 /**
  * @param {!ToolSetting} key
  * @return {string}
@@ -100,17 +109,17 @@ function toolSetting(key) {
 			// This deployment proxies the invocation API on the same origin.
 			return window.location.origin === "https://bazel.grpc.run"
 				? window.location.origin
-				: "http://localhost:1974";
+				: defaultToolOrigin();
 		case ToolSetting.REMOTE_EXECUTION_SCHEDULER:
 		case ToolSetting.REMOTE_CACHE_STATUS:
 		case ToolSetting.BAZEL_FRONTEND_ORIGIN:
 		case ToolSetting.WORKER_ENDPOINT:
-			return "http://localhost:1974";
+			return defaultToolOrigin();
 		case ToolSetting.REMOTE_EXECUTION_ADMIN_ORIGIN: {
 			const scheduler = readToolSetting(ToolSetting.REMOTE_EXECUTION_SCHEDULER);
 			return scheduler && !scheduler.startsWith("bcr-iroh-v1:")
 				? scheduler
-				: "http://localhost:1974";
+				: defaultToolOrigin();
 		}
 		case ToolSetting.BAZEL_BES_BACKEND:
 			return "grpc://localhost:1973";
@@ -191,6 +200,7 @@ exports = {
 	readToolCredential,
 	writeToolSetting,
 	toolSetting,
+	defaultToolOrigin,
 	schedulerOrigin,
 	cacheStatusURL,
 };

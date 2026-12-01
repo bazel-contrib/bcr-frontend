@@ -1,0 +1,13 @@
+[Unit]
+Description=Bazel remote execution Iroh gateway
+Requires=bazel-backend.service
+After=bazel-backend.service
+
+[Service]
+ExecStart="@KIT@/bin/run-service" gateway
+UMask=0077
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

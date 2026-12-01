@@ -483,10 +483,8 @@ css_purge(
 # emits registry.pb.gz alongside). It must NOT appear here — listing it as a
 # raw src would copy the uncompressed registrylite.pb into the tarball as
 # dead weight.
-RELEASE_SRCS = [
+RELEASE_STATIC_SRCS = [
     "favicon.png",
-    ":robots_txt",
-    ":sitemap_xml",
     "invocation_iroh.mjs",
     # fzstd 0.1.1 browser bundle with a bounded frame window and upstream license.
     "vendor/fzstd-0.1.1-bounded.js",
@@ -494,17 +492,61 @@ RELEASE_SRCS = [
     "@mermaid//:license",
     "iroh_wasm/bcr_invocation_iroh.js",
     "iroh_wasm/bcr_invocation_iroh_bg.wasm",
+]
+
+RELEASE_SRCS = RELEASE_STATIC_SRCS + [
+    ":robots_txt",
+    ":sitemap_xml",
 ] + select({
     ":is_debug_release": ["bcr.js.map"],
     "//conditions:default": [],
 })
 
-RELEASE_HASHED_SRCS = [
-    ":bcr.css",
+RELEASE_UI_ASSETS = [
     ":primer_purged_css",
     ":bcr.js",
     "@mermaid//:dist/mermaid.min.js",
 ]
+
+RELEASE_HASHED_SRCS = [":bcr.css"] + RELEASE_UI_ASSETS
+
+[
+    filegroup(
+        name = "dummy_" + output_group,
+        srcs = ["//data/dummy:modules"],
+        output_group = output_group,
+    )
+    for output_group in [
+        "bazel_flag_db",
+        "packages_pb",
+        "registrylite_pb",
+        "robots_txt",
+        "sitemap_xml",
+        "symbols_pb",
+    ]
+]
+
+# The dummy registry contains no module or language color data.
+genrule(
+    name = "backend_ui_css",
+    srcs = [":css", "style.css"],
+    outs = ["_backend_ui/bcr.css"],
+    cmd = "cat $(SRCS) > $@",
+)
+
+release_archive(
+    name = "backend_ui",
+    srcs = RELEASE_STATIC_SRCS + [":dummy_robots_txt", ":dummy_sitemap_xml"],
+    asset_trees = ["//tools/browser-execution-worker:site_assets"],
+    bazel_flag_db_file = ":dummy_bazel_flag_db",
+    hashed_srcs = [":backend_ui_css"] + RELEASE_UI_ASSETS,
+    index_html = "index.html",
+    module_registry_packages_file = ":dummy_packages_pb",
+    module_registry_symbols_file = ":dummy_symbols_pb",
+    registry_file = ":dummy_registrylite_pb",
+    tags = ["manual"],
+    visibility = ["//cmd/bazel_backend:__pkg__"],
+)
 
 # Vanilla release that always uses the index.html template. Used as the input
 # to :prerender_home (which serves it via releaseserver while headless Chrome

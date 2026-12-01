@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -814,7 +816,7 @@ func TestManagedBrowserPool(t *testing.T) {
 	registration := fmt.Sprintf(`{"workerId":%q,"registrationId":"tab","slots":1,"platform":%s}`, worker["workerId"], platform)
 	call("POST", "worker/register", second["token"], registration, 401)
 	claim := "browser-v1:browser-01:" + worker["workerId"]
-	call("POST", "worker/register", claim+":"+browserSignature([]byte(invite["invite"]), claim), registration, 401)
+	call("POST", "worker/register", claim+":"+workerSignature([]byte(invite["invite"]), claim), registration, 401)
 	var registered pb.RegisterWorkerResponse
 	if err := protojson.Unmarshal(call("POST", "worker/register", worker["token"], registration, 200), &registered); err != nil {
 		t.Fatal(err)
@@ -903,4 +905,201 @@ func TestManagedBrowserPool(t *testing.T) {
 	call("POST", "worker/complete", worker["token"], report, 200)
 	call("GET", treePath, worker["token"], "", 409)
 
+}
+
+func TestHTTPWorkerPoolEnrollment(t *testing.T) {
+	config := Config{
+		ClientToken: "client-execution-test-token",
+		ViewerToken: "viewer-execution-test-token",
+		AdminToken:  "admin-execution-test-token",
+	}
+	dir := t.TempDir()
+	cache, err := remotecache.NewFileCache(filepath.Join(dir, "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "execution.sqlite")
+	s, err := Open(db, config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.Close() }()
+	call := func(method, path, token, body string, want int) map[string]string {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://scheduler.example"+HTTPPrefix+path, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		res := httptest.NewRecorder()
+		s.Handler().ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("%s %s: HTTP %d, want %d: %s", method, path, res.Code, want, res.Body)
+		}
+		var data map[string]string
+		if want == 200 {
+			if err := json.Unmarshal(res.Body.Bytes(), &data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return data
+	}
+	const enrollment = "admin/pools/native/worker-enrollment"
+	const enroll = "worker/enroll/native"
+	const nativePool = `{"id":"native","name":"Native","instance":"builds","platform":{}}`
+	call("PUT", "admin/instances", config.AdminToken, `{"name":"builds"}`, 204)
+	call("POST", "admin/pools", config.AdminToken, nativePool, 204)
+	call("POST", "admin/pools", config.AdminToken, `{"id":"other","name":"Other","instance":"builds","platform":{}}`, 204)
+	call("POST", "admin/browser-pools", config.AdminToken, `{"id":"browser-01","name":"Browser"}`, 201)
+	call("POST", "admin/pools/browser-01/worker-enrollment", config.AdminToken, "", 409)
+	call("POST", enrollment, config.ViewerToken, "", 401)
+
+	// Recreate a version 6 database with the invocation index and no enrollment table.
+	if _, err := s.db.Exec(`DROP TABLE http_worker_enrollment;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(db, config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := call("POST", enrollment, config.AdminToken, "", 200)["key"]
+	if len(key) < 32 || key != call("POST", enrollment, config.AdminToken, "", 200)["key"] {
+		t.Fatal("expected a reusable enrollment key")
+	}
+	call("POST", "admin/pools/other/worker-enrollment", config.AdminToken, "", 200)
+	call("POST", "worker/enroll/other", key, "", 401)
+	first := call("POST", enroll, key, "", 200)
+	second := call("POST", enroll, key, "", 200)
+	if first["workerId"] == second["workerId"] || first["token"] == second["token"] {
+		t.Fatal("enrolled workers must have separate identities and credentials")
+	}
+	register := func(id, key string, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"workerId":%q,"registrationId":"registration","slots":1}`, id)
+		data := call("POST", "worker/register", key, body, want)
+		if want == 200 && (data["poolId"] != "native" || data["sessionId"] == "") {
+			t.Fatal("worker did not register in the original pool")
+		}
+	}
+	register(first["workerId"], first["token"], 200)
+	register(first["workerId"], key, 401)
+	register(first["workerId"], second["token"], 401)
+	rotated := call("PUT", enrollment, config.AdminToken, "", 200)["key"]
+	if rotated == key {
+		t.Fatal("rotation did not replace the enrollment key")
+	}
+	call("POST", enroll, key, "", 401)
+	call("POST", enroll, rotated, "", 200)
+
+	// Early enrollment builds reported version 6 without the invocation index.
+	if _, err := s.db.Exec(`DROP INDEX operations_invocation; ALTER TABLE operations DROP COLUMN invocation_id;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(db, config, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListInvocationActions(context.Background(), &pb.ListInvocationActionsRequest{InvocationId: "check-migration"}); err != nil {
+		t.Fatalf("invocation index migration: %v", err)
+	}
+	register(first["workerId"], first["token"], 200)
+	register(second["workerId"], second["token"], 200)
+	if key := call("POST", enrollment, config.AdminToken, "", 200)["key"]; key != rotated {
+		t.Fatal("the pool enrollment key did not survive a scheduler restart")
+	}
+	revoked := strings.TrimSuffix(nativePool, "}") + fmt.Sprintf(`,"revoked_workers":[%q]}`, first["workerId"])
+	call("PUT", "admin/pools/native", config.AdminToken, revoked, 204)
+	register(first["workerId"], first["token"], 401)
+	register(second["workerId"], second["token"], 200)
+}
+
+func TestIrohPoolTicketPublication(t *testing.T) {
+	config := Config{
+		ClientToken: "client-execution-test-token",
+		ViewerToken: "viewer-execution-test-token",
+		AdminToken:  "admin-execution-test-token",
+	}
+	path := filepath.Join(t.TempDir(), "execution.sqlite")
+	open := func() *Scheduler {
+		t.Helper()
+		s, err := Open(path, config, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	defer func() { s.Close() }()
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, otherKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := fmt.Sprintf("%x", public)
+	call := func(method, path, token, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, HTTPPrefix+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp := httptest.NewRecorder()
+		s.Handler().ServeHTTP(resp, req)
+		if resp.Code != want {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, path, resp.Code, want, resp.Body)
+		}
+		return resp
+	}
+	const admin = "admin/pools/linux/iroh-pool-ticket"
+	const publisher = "worker/iroh-pool-ticket/linux"
+	pool := func(gateway string) string {
+		return fmt.Sprintf(`{"id":"linux","name":"Linux","instance":"builds","iroh_gateway_id":%q}`, gateway)
+	}
+	makeTicket := func(endpoint, token string) string {
+		payload := fmt.Sprintf(`{"endpoint":%q,"pool":"linux","relay":"https://relay.example","token":%q}`, endpoint, token)
+		return irohPoolTicketPrefix + base64.RawURLEncoding.EncodeToString([]byte(payload))
+	}
+	authorization := func(key ed25519.PrivateKey, ticket string, issued time.Time) string {
+		stamp := strconv.FormatInt(issued.UnixMilli(), 10)
+		claim := irohTicketPublication + "linux:" + stamp + ":" + ticket
+		sig := base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(claim)))
+		return stamp + "." + sig
+	}
+	now := time.Now()
+	previous := makeTicket(gateway, "fixture-enrollment-token-previous")
+	current := makeTicket(gateway, "fixture-enrollment-token-current")
+	call("PUT", publisher, authorization(key, current, now), current, http.StatusNotFound)
+	call("PUT", "admin/instances", config.AdminToken, `{"name":"builds"}`, http.StatusNoContent)
+	call("POST", "admin/pools", config.AdminToken, pool(gateway), http.StatusNoContent)
+	call("GET", admin, config.AdminToken, "", http.StatusNotFound)
+	call("GET", admin, config.ViewerToken, "", http.StatusUnauthorized)
+	call("PUT", publisher, authorization(otherKey, current, now), current, http.StatusUnauthorized)
+	call("PUT", publisher, authorization(key, previous, now), current, http.StatusUnauthorized)
+	call("PUT", publisher, authorization(key, current, now.Add(-time.Hour)), current, http.StatusUnauthorized)
+	wrongGateway := makeTicket(fmt.Sprintf("%x", other), "fixture-enrollment-token-other")
+	call("PUT", publisher, authorization(otherKey, wrongGateway, now), wrongGateway, http.StatusForbidden)
+	call("PUT", "worker/iroh-pool-ticket/other", authorization(key, current, now), current, http.StatusBadRequest)
+	call("PUT", publisher, authorization(key, current, now), current, http.StatusNoContent)
+	call("PUT", publisher, authorization(key, previous, now.Add(-time.Second)), previous, http.StatusNoContent)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	response := call("GET", admin, config.AdminToken, "", http.StatusOK)
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("Iroh pool ticket must be served with Cache-Control: no-store")
+	}
+	var result map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result["ticket"] != current {
+		t.Fatal("expected the most recent gateway-signed ticket after restart")
+	}
+	call("PUT", "admin/pools/linux", config.AdminToken, pool(fmt.Sprintf("%x", other)), http.StatusNoContent)
+	call("GET", admin, config.AdminToken, "", http.StatusNotFound)
+	call("PUT", "admin/pools/linux", config.AdminToken, pool(gateway), http.StatusNoContent)
+	call("GET", admin, config.AdminToken, "", http.StatusNotFound)
 }

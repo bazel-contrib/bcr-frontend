@@ -137,8 +137,11 @@ func (pool PoolConfig) validate() error {
 		return fmt.Errorf("invalid Iroh gateway ID for pool %q", pool.ID)
 	}
 	for _, id := range pool.RevokedWorkers {
+		if httpWorkerID.MatchString(id) {
+			continue
+		}
 		if peer, ok := strings.CutPrefix(id, irohWorkerPrefix); !ok || !validIrohID.MatchString(peer) {
-			return fmt.Errorf("invalid revoked Iroh worker ID %q in pool %q", id, pool.ID)
+			return fmt.Errorf("invalid revoked enrolled worker ID %q in pool %q", id, pool.ID)
 		}
 	}
 	return nil
@@ -271,10 +274,21 @@ func (s *Scheduler) initialize(ctx context.Context) error {
 				return err
 			}
 		}
-		if version < 6 {
+		var invocationIndexed bool
+		if version == 6 {
+			// Early enrollment builds used version 6 before it included invocation IDs.
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('operations') WHERE name = 'invocation_id')").
+				Scan(&invocationIndexed); err != nil {
+				return err
+			}
+		}
+		if !invocationIndexed {
 			if err := indexInvocationActions(ctx, tx); err != nil {
 				return err
 			}
+		}
+		if _, err := tx.ExecContext(ctx, workerEnrollmentSchema+irohPoolTicketSchema); err != nil {
+			return err
 		}
 		if len(s.config.Pools) > 0 {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM pool_settings WHERE legacy_order IS NOT NULL"); err != nil {

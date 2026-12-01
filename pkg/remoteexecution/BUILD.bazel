@@ -5,8 +5,10 @@ go_library(
     srcs = [
         "browser.go",
         "browser_tree.go",
+        "enrollment.go",
         "http.go",
         "instances.go",
+        "iroh_tickets.go",
         "observer.go",
         "pools.go",
         "reapi.go",

@@ -1,0 +1,48 @@
+(version 1)
+(allow default)
+
+; Read action data, the selected developer tools, and the macOS system tools.
+(deny file-read-data file-map-executable)
+(allow file-read-data file-map-executable
+    (subpath "/System/Library")
+    (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+    (subpath "/private/preboot/Cryptexes/OS/System/Library/dyld")
+    (subpath "/System/Cryptexes/OS/System/Library/dyld")
+    (subpath "/usr/bin")
+    (subpath "/usr/sbin")
+    (subpath "/usr/lib")
+    (subpath "/usr/libexec")
+    (subpath "/usr/share")
+    (subpath "/bin")
+    (subpath "/sbin")
+    (subpath (param "WORK"))
+    (subpath (param "SCRATCH"))
+    (subpath (param "XCODE"))
+    (literal "/Library/Preferences/com.apple.dt.Xcode.plist")
+    (subpath "/private/var/db/timezone")
+    (literal "/private/var/select/sh")
+    (literal "/dev/null")
+    (literal "/dev/random")
+    (literal "/dev/urandom")
+    ; macOS 27+ aborts every process at launch unless it can read the root
+    ; directory itself. This exposes only top-level names, not their contents.
+    (literal "/"))
+
+(deny file-write* network* mach-lookup signal)
+(allow file-write*
+    (subpath (param "WORK"))
+    (subpath (param "SCRATCH"))
+    (literal "/dev/null"))
+(allow signal (target same-sandbox))
+
+; Permit inspecting the action's own processes, but keep process credentials private.
+(deny process-info*)
+(allow process-info* (target same-sandbox))
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+
+; Restrict direct attempts to leave the worker's process group.
+; XNU BSD syscall numbers for setpgid and setsid.
+(deny syscall-unix (syscall-number 82) (syscall-number 147))
+(allow mach-lookup
+    (global-name "com.apple.system.logger")
+    (global-name "com.apple.logd"))

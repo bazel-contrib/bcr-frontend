@@ -2,9 +2,7 @@ package remoteexecution
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -82,12 +80,6 @@ func browserInvite(ctx context.Context, db queryer, pool string) (string, error)
 	return secret, err
 }
 
-func browserSignature(signingKey []byte, claim string) string {
-	mac := hmac.New(sha256.New, signingKey)
-	mac.Write([]byte(claim))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-}
-
 func (s *Scheduler) enrollBrowser(ctx context.Context, poolID string) (workerID, token string, err error) {
 	denied := status.Error(codes.Unauthenticated, "invalid browser pool invite")
 	var invite string
@@ -104,7 +96,7 @@ func (s *Scheduler) enrollBrowser(ctx context.Context, poolID string) (workerID,
 	}
 	workerID = "browser-" + identifier()
 	claim := browserWorkerPrefix + ":" + poolID + ":" + workerID
-	return workerID, claim + ":" + browserSignature(signingKey, claim), nil
+	return workerID, claim + ":" + workerSignature(signingKey, claim), nil
 }
 
 func browserWorkerPool(ctx context.Context, db queryer, id, token string) (PoolConfig, error) {
@@ -122,7 +114,7 @@ func browserWorkerPool(ctx context.Context, db queryer, id, token string) (PoolC
 	if err != nil {
 		return PoolConfig{}, err
 	}
-	if !tokenMatches(browserSignature(signingKey, browserWorkerPrefix+":"+poolID+":"+id), signature) {
+	if !tokenMatches(workerSignature(signingKey, browserWorkerPrefix+":"+poolID+":"+id), signature) {
 		return PoolConfig{}, denied
 	}
 	return readPoolSettings(ctx, db, poolID)

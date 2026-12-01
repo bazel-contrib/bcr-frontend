@@ -21,6 +21,7 @@ const {
 	readToolSetting,
 	writeToolSetting,
 	toolSetting,
+	defaultToolOrigin,
 	schedulerOrigin,
 	cacheStatusURL,
 } = goog.require("bcrfrontend.toolSettings");
@@ -140,16 +141,16 @@ const TOOL_SETTINGS_LINK_VERSION = "1";
 function toolTokenAddress(key, value) {
 	switch (key) {
 		case ToolSetting.BAZEL_FRONTEND_CONTROL_TOKEN:
-			return value("frontend-origin") || "http://localhost:1974";
+			return value("frontend-origin") || defaultToolOrigin();
 		case ToolSetting.REMOTE_EXECUTION_VIEWER_TOKEN:
-			return value("scheduler") || "http://localhost:1974";
+			return value("scheduler") || defaultToolOrigin();
 		case ToolSetting.REMOTE_EXECUTION_ADMIN_TOKEN: {
 			const scheduler = value("scheduler");
 			return (
 				value("admin") ||
 				(scheduler && !scheduler.startsWith("bcr-iroh-v1:")
 					? scheduler
-					: "http://localhost:1974")
+					: defaultToolOrigin())
 			);
 		}
 		default:
@@ -280,7 +281,7 @@ async function testToolConnection(kind, signal) {
 		signal,
 		headers,
 		cache: "no-store",
-		credentials: "omit",
+		credentials: kind === "cache" ? "same-origin" : "omit",
 		redirect: "error",
 	});
 	if (!response.ok)

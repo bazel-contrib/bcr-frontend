@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.bazel-contrib.kit.@SERVICE@</string>
+  <key>UserName</key>
+  <string>@USER@</string>
+  <key>GroupName</key>
+  <string>@GROUP@</string>
+  <key>InitGroups</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>@HOME@</string>
+    <key>USER</key>
+    <string>@USER@</string>
+    <key>LOGNAME</key>
+    <string>@USER@</string>
+  </dict>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@KIT@/bin/run-service</string>
+    <string>@COMMAND@</string>
+    @ARGUMENT@
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  @KEEPALIVE@
+  <key>ExitTimeOut</key>
+  <integer>@EXIT_TIMEOUT@</integer>
+  <key>ThrottleInterval</key>
+  <integer>3</integer>
+  <key>StandardOutPath</key>
+  <string>@KIT@/var/log/@SERVICE@.log</string>
+  <key>StandardErrorPath</key>
+  <string>@KIT@/var/log/@SERVICE@.log</string>
+</dict>
+</plist>

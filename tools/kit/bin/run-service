@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+tokens="$kit/etc/tokens"
+
+case ${1:-} in
+  backend|gateway) source "$kit/etc/backend.conf" ;;
+  worker) source "$kit/etc/workers.conf" ;;
+  *) printf 'Unknown VM kit service.\n' >&2; exit 2 ;;
+esac
+
+case $1 in
+  backend)
+    export BCR_INVOKE_TOKEN
+    BCR_INVOKE_TOKEN=$(cat "$tokens/invocation-upload")
+    exec "$kit/bin/bazel_backend" \
+      --bes_backend_grpc_listen="127.0.0.1:$bes_port" \
+      --bes_backend_sqlite="$db_dir/invocations.sqlite" \
+      --remote_cache_grpc_listen="127.0.0.1:$cache_port" \
+      --remote_cache_dir="$cache_dir" \
+      --remote_execution_grpc_listen="127.0.0.1:$execution_port" \
+      --remote_execution_http_listen="127.0.0.1:$gateway_port" \
+      --remote_execution_sqlite="$db_dir/execution.sqlite" \
+      --remote_execution_cache_dir="$execution_cache_dir" \
+      --remote_execution_client_token_file="$tokens/execution-client" \
+      --remote_execution_viewer_token_file="$tokens/execution-viewer" \
+      --remote_execution_admin_token_file="$tokens/execution-admin" \
+      --bazel_frontend_grpc_listen="127.0.0.1:$agent_port" \
+      --bazel_frontend_agent_token_file="$tokens/frontend-agent" \
+      --bazel_frontend_control_token_file="$tokens/frontend-control" \
+      --bazel_frontend_state="$db_dir/bazel-frontends.json" \
+      --http_listen="127.0.0.1:$http_port" --http_allow_origin="https://$site_host"
+    ;;
+  gateway)
+    exec "$kit/bin/remote-execution-gateway" \
+      --backend="127.0.0.1:$gateway_port" --relay="$relay" \
+      --key-file="$tokens/gateway.key" --ticket-dir="$kit/etc/tickets" \
+      --ready-generation="$gateway_generation" --pool-token="$pool=$tokens/iroh-enrollment-$pool"
+    ;;
+  worker)
+    [[ ${2:-} =~ ^[0-9]+$ ]] || exit 2
+    args=(--runner="$runner_path" --name="${HOSTNAME:-worker}-$2")
+    if [[ ${worker_transport:-iroh} = https ]]; then
+      args+=(--scheduler="$worker_scheduler" --pool="$worker_pool"
+             --enrollment-key-file="$enrollment_key_file" --credentials-file="$identity_dir/worker-$2.json")
+    else
+      args+=(--ticket-file="$ticket_file" --identity-file="$identity_dir/worker-$2.key")
+    fi
+    if [[ -n ${developer_dir:-} ]]; then args+=(--developer-dir="$developer_dir"); fi
+    exec "$kit/bin/remote-execution-worker" "${args[@]}"
+    ;;
+esac

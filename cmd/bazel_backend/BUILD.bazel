@@ -7,6 +7,7 @@ go_library(
         "invocations.go",
         "main.go",
         "proxy.go",
+        "ui.go",
     ],
     importpath = "github.com/bazel-contrib/bcr-frontend/cmd/bazel_backend",
     visibility = ["//visibility:private"],
@@ -17,6 +18,7 @@ go_library(
         "//pkg/invocation",
         "//pkg/remotecache",
         "//pkg/remoteexecution",
+        "//pkg/sitearchive",
         "//bazel_tools/proto:buildeventstream",
         "//bazel_tools/proto:publish_build_event",
         "@com_github_bazelbuild_remote_apis//build/bazel/remote/execution/v2:execution",
@@ -38,6 +40,23 @@ go_binary(
     name = "bazel_backend",
     embed = [":bazel_backend_lib"],
     visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "embedded_archive",
+    srcs = ["//app/bcr:backend_ui"],
+    outs = ["embedded_ui.tar"],
+    cmd = "cp $< $@",
+)
+
+go_binary(
+    name = "bazel_backend_with_ui",
+    srcs = ["ui_embed.go"],
+    embed = [":bazel_backend_lib"],
+    embedsrcs = [":embedded_archive"],
+    gotags = ["bazel_backend_ui"],
+    tags = ["manual"],
+    visibility = ["//tools/kit:__pkg__"],
 )
 
 go_test(

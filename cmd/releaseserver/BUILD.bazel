@@ -5,6 +5,7 @@ go_library(
     srcs = ["main.go"],
     importpath = "github.com/bazel-contrib/bcr-frontend/cmd/releaseserver",
     visibility = ["//visibility:private"],
+    deps = ["//pkg/sitearchive"],
 )
 
 go_binary(

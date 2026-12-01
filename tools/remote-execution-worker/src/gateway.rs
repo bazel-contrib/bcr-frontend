@@ -5,16 +5,18 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::Parser;
-use iroh::RelayUrl;
+use iroh::{RelayUrl, SecretKey};
+use reqwest::{Client, StatusCode};
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::Semaphore,
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use remote_execution_tunnel as tunnel;
@@ -32,6 +34,9 @@ struct Options {
     key_file: PathBuf,
     #[arg(long)]
     ticket_dir: PathBuf,
+    /// Include this setup generation in the readiness marker after publishing tickets.
+    #[arg(long)]
+    ready_generation: Option<String>,
     /// A worker token file in the form WORKER_ID=PATH. Repeat for each worker.
     #[arg(long = "worker-token", required_unless_present = "pools")]
     tokens: Vec<String>,
@@ -56,6 +61,56 @@ fn write_file(path: &Path, contents: &str) -> Result<()> {
     Ok(())
 }
 
+async fn publish_pool_tickets(
+    backend: SocketAddr,
+    key: Arc<SecretKey>,
+    tickets: Vec<(String, String)>,
+) {
+    let client = match Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()
+    {
+        Ok(client) => client,
+        Err(_) => {
+            eprintln!("Could not initialize the Iroh pool ticket publisher");
+            return;
+        }
+    };
+    let mut pending = tickets;
+    // Kit setup creates the pool after the gateway writes its readiness marker.
+    while !pending.is_empty() {
+        let mut retry = Vec::new();
+        for (pool, ticket) in pending {
+            let Ok(since_epoch) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+                eprintln!("Cannot publish Iroh pool tickets before the Unix epoch");
+                return;
+            };
+            let issued = since_epoch.as_millis();
+            let claim = format!("bcr-iroh-pool-ticket-v1:{pool}:{issued}:{ticket}");
+            let signature = URL_SAFE_NO_PAD.encode(key.sign(claim.as_bytes()).to_bytes());
+            let response = client
+                .put(format!(
+                    "http://{backend}/api/remote-execution/worker/iroh-pool-ticket/{pool}"
+                ))
+                .bearer_auth(format!("{issued}.{signature}"))
+                .body(ticket.clone())
+                .send()
+                .await;
+            if response.is_ok_and(|response| response.status() == StatusCode::NO_CONTENT) {
+                eprintln!("Published Iroh enrollment ticket for pool {pool}");
+            } else {
+                retry.push((pool, ticket));
+            }
+        }
+        pending = retry;
+        if !pending.is_empty() {
+            sleep(Duration::from_secs(5)).await;
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let options = Options::parse();
@@ -77,6 +132,7 @@ async fn main() -> Result<()> {
     fs::create_dir_all(&options.ticket_dir)?;
     let mut tokens: Vec<GatewayToken> = Vec::new();
     let mut tickets = std::collections::HashSet::new();
+    let mut pool_tickets = Vec::new();
     for (item, is_pool) in options
         .tokens
         .iter()
@@ -113,13 +169,27 @@ async fn main() -> Result<()> {
             tickets.insert(filename.clone()),
             "duplicate ticket filename"
         );
-        write_file(&options.ticket_dir.join(filename), &ticket.encode()?)?;
+        let encoded = ticket.encode()?;
+        write_file(&options.ticket_dir.join(filename), &encoded)?;
+        if let Some(pool) = &pool {
+            pool_tickets.push((pool.clone(), encoded.trim_end().to_owned()));
+        }
         tokens.push(GatewayToken { pool, token });
     }
     write_file(
         &options.ticket_dir.join("gateway.id"),
         &format!("{}\n", base.id()),
     )?;
+    if let Some(generation) = &options.ready_generation {
+        write_file(&options.ticket_dir.join(".ready"), generation)?;
+    }
+    if !pool_tickets.is_empty() {
+        tokio::spawn(publish_pool_tickets(
+            options.backend,
+            key.clone(),
+            pool_tickets,
+        ));
+    }
     let tokens = Arc::new(tokens);
     let limit = Arc::new(Semaphore::new(128));
     let connections = Arc::new(Semaphore::new(128));
