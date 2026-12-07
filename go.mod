@@ -3,12 +3,12 @@ module github.com/bazel-contrib/bcr-frontend
 go 1.26.0
 
 require (
-	cloud.google.com/go/longrunning v0.5.12
+	cloud.google.com/go/longrunning v0.8.0
 	github.com/JohannesKaufmann/html-to-markdown v1.6.0
 	github.com/bazelbuild/bazel-gazelle v0.47.0
 	github.com/bazelbuild/bazelisk v1.27.0
 	github.com/bazelbuild/buildtools v0.0.0-20260904073137-eaa4d125b423
-	github.com/bazelbuild/remote-apis v0.0.0-20251110153243-3860ca2d3e55
+	github.com/bazelbuild/remote-apis v0.0.0-20261207155247-78a9395b6530
 	github.com/chromedp/cdproto v0.0.0-20250724212937-08a3db8b4327
 	github.com/chromedp/chromedp v0.14.2
 	github.com/dominikbraun/graph v0.23.0
