@@ -18,7 +18,7 @@ require (
 	github.com/schollz/progressbar/v3 v3.19.0
 	github.com/shurcooL/githubv4 v0.0.0-20260209031235-2402fdf4a9ed
 	github.com/teacat/noire v1.1.0
-	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
+	go.starlark.net v0.0.0-20261204002516-d911e04ae551
 	golang.org/x/oauth2 v0.36.0
 	golang.org/x/sync v0.20.0
 	golang.org/x/term v0.43.0
