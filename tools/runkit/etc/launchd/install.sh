@@ -106,7 +106,7 @@ plist_value() {
   printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/[\\&|]/\\&/g'
 }
 
-install_launch_daemon() {
+write_launch_daemon() {
   local service=$1 command=$2 slot=${3:-} rendered
   local label="$launch_prefix.$service"
   local plist="$launch_directory/$label.plist"
@@ -131,8 +131,17 @@ install_launch_daemon() {
   # launchd refuses daemon plists that are not owned by root or are writable by others.
   sudo install -m 644 -o root -g wheel -- "$rendered" "$plist" || { rm -f -- "$rendered"; return 1; }
   rm -f -- "$rendered"
+}
+
+load_launch_daemon() {
+  local label="$launch_prefix.$1"
   sudo launchctl enable "$launch_domain/$label" || return
-  sudo launchctl bootstrap "$launch_domain" "$plist"
+  sudo launchctl bootstrap "$launch_domain" "$launch_directory/$label.plist"
+}
+
+install_launch_daemon() {
+  write_launch_daemon "$@" || return
+  load_launch_daemon "$1"
 }
 
 start_services() {
@@ -164,13 +173,17 @@ installed_workers() {
 
 worker_services_active() {
   local service
-  if [[ -f "$launch_directory/$launch_prefix.worker-cache.plist" ]] && daemon_loaded worker-cache; then
-    return 0
-  fi
+  # Foreground mode and interactive configuration need no administrator access.
+  if launchctl print "$launch_domain/$launch_prefix.worker-cache" >/dev/null 2>&1; then return 0; fi
   while IFS= read -r service; do
-    if legacy_agent_loaded "$service" || daemon_loaded "$service"; then return 0; fi
+    if legacy_agent_loaded "$service" ||
+       launchctl print "$launch_domain/$launch_prefix.$service" >/dev/null 2>&1; then return 0; fi
   done < <(installed_workers)
   return 1
+}
+
+worker_services_installed() {
+  [[ -f "$launch_directory/$launch_prefix.worker-cache.plist" || -n $(installed_workers) ]]
 }
 
 stop_worker_services() {
@@ -178,29 +191,77 @@ stop_worker_services() {
   prepare_launch_daemons || return
   while IFS= read -r service; do
     stop_launch_daemon "$service" || return
-    sudo rm -f -- "$launch_directory/$launch_prefix.$service.plist" || return
   done < <(installed_workers)
-  stop_launch_daemon worker-cache || return
-  sudo rm -f -- "$launch_directory/$launch_prefix.worker-cache.plist"
+  stop_launch_daemon worker-cache
+}
+
+configure_worker_services() {
+  local service worker
+  prepare_launch_daemons || return
+  if ((${worker_cache_gib:-0})); then
+    write_launch_daemon worker-cache worker-cache || return
+  else
+    sudo rm -f -- "$launch_directory/$launch_prefix.worker-cache.plist" || return
+  fi
+  for ((worker=1; worker<=worker_count; worker++)); do
+    write_launch_daemon "worker-$worker" worker "$worker" || return
+  done
+  while IFS= read -r service; do
+    remove_legacy_agent "$service" || return
+    if ((10#${service#worker-} > worker_count)); then
+      sudo rm -f -- "$launch_directory/$launch_prefix.$service.plist" || return
+    fi
+  done < <(installed_workers)
+}
+
+install_worker_services() {
+  configure_worker_services
 }
 
 start_worker_services() {
-  local worker target details
-  prepare_launch_daemons || return
-  if ((${worker_cache_gib:-0})) && ! daemon_loaded worker-cache; then
-    install_launch_daemon worker-cache worker-cache || return
+  local service target details
+  authorize_launchd
+  if [[ -f "$launch_directory/$launch_prefix.worker-cache.plist" ]] &&
+     ! daemon_loaded worker-cache; then
+    load_launch_daemon worker-cache || return
   fi
-  for ((worker=1; worker<=worker_count; worker++)); do
-    target="$launch_domain/$launch_prefix.worker-$worker"
+  while IFS= read -r service; do
+    target="$launch_domain/$launch_prefix.$service"
     if details=$(launch_job "$launch_domain" print "$target" 2>/dev/null); then
-      # A partial rollback can leave the previous label loaded but idle.
       if ! launch_job_has_process "$details"; then
         launch_job "$launch_domain" kickstart "$target" || return
       fi
-    elif ! legacy_agent_loaded "worker-$worker"; then
-      install_launch_daemon "worker-$worker" worker "$worker" || return
+    elif ! legacy_agent_loaded "$service"; then
+      load_launch_daemon "$service" || return
     fi
-  done
-  printf 'Started %s Darwin worker(s) as LaunchDaemons running as %s. Worker logs are in %s.\n' \
-    "$worker_count" "$(id -un)" "$kit/var/log"
+  done < <(installed_workers)
+}
+
+worker_services_status() {
+  local service details result=0
+  worker_services_installed || { printf 'Worker services are not installed.\n'; return 1; }
+  while IFS= read -r service; do
+    if details=$(launchctl print "$launch_domain/$launch_prefix.$service" 2>/dev/null) ||
+       details=$(launchctl print "$legacy_domain/$launch_prefix.$service" 2>/dev/null); then
+      printf '%s\n' "$details"
+      if ! launch_job_has_process "$details"; then result=1; fi
+    else
+      printf '%s is stopped.\n' "$service"
+      result=1
+    fi
+  done < <(installed_worker_services)
+  return "$result"
+}
+
+installed_worker_services() {
+  if [[ -f "$launch_directory/$launch_prefix.worker-cache.plist" ]]; then printf '%s\n' worker-cache; fi
+  installed_workers
+}
+
+uninstall_worker_services() {
+  local service
+  while IFS= read -r service; do
+    sudo rm -f -- "$launch_directory/$launch_prefix.$service.plist" || return
+  done < <(installed_workers)
+  sudo rm -f -- "$launch_directory/$launch_prefix.worker-cache.plist"
 }

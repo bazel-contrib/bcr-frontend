@@ -1,7 +1,7 @@
 # Bazel backend
 
 For a persistent deployment with service definitions, credentials, and Caddy
-configuration, see the [deployment kit](../../tools/kit/README.md).
+configuration, see the [deployment kit](../../tools/runkit/README.md).
 
 ## Run the embedded Tools UI
 
