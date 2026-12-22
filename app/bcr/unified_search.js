@@ -21,7 +21,7 @@ const File = goog.requireType("proto.build.stack.bazel.symbol.v1.File");
 const Symbol_ = goog.requireType("proto.build.stack.bazel.symbol.v1.Symbol");
 const { Application, SearchProvider } = goog.requireType("bcrfrontend.common");
 const { Searchable } = goog.requireType("bcrfrontend.common");
-const { searchQueryPath } = goog.require("bcrfrontend.common");
+const { createYielder, searchQueryPath } = goog.require("bcrfrontend.common");
 const { moduleSearchRow, symbolSearchRow } = goog.require(
 	"soy.bcrfrontend.app",
 );
@@ -212,9 +212,9 @@ class UnifiedSearchHandler extends EventTarget {
 	ensureSymbols_() {
 		if (this.symbolsRequested_) return;
 		this.symbolsRequested_ = true;
-		this.registryWithSymbolsLoader_().then((registry) => {
+		this.registryWithSymbolsLoader_().then(async (registry) => {
+			await this.indexSymbols_(registry);
 			if (this.isDisposed()) return;
-			this.indexSymbols_(registry);
 			this.provider_.desc = `Search ${this.moduleKeys_.length} modules and ${this.symbolKeys_.length} symbols`;
 			if (this.scope_ !== SCOPE_MODULES) {
 				this.refreshSuggestions();
@@ -314,9 +314,13 @@ class UnifiedSearchHandler extends EventTarget {
 	/**
 	 * @private
 	 * @param {!Registry} registry
+	 * @returns {!Promise<void>}
 	 */
-	indexSymbols_(registry) {
+	async indexSymbols_(registry) {
+		const maybeYield = createYielder();
 		for (const module of registry.getModulesList()) {
+			await maybeYield();
+			if (this.isDisposed()) return;
 			const moduleName = module.getName();
 			for (const version of module.getVersionsList()) {
 				const versionStr = version.getVersion();

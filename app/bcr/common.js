@@ -8,6 +8,7 @@ const Keyboard = goog.require("stack.ui.Keyboard");
 const Registry = goog.require("proto.build.stack.bazel.registry.v1.Registry");
 const Select = goog.require("stack.ui.Select");
 const dom = goog.require("goog.dom");
+const nextTick = goog.require("goog.async.nextTick");
 const { Component } = goog.require("stack.ui");
 const { MVS } = goog.require("bcrfrontend.mvs");
 
@@ -198,6 +199,26 @@ class SearchableSelect extends Select {
 exports.SearchableSelect = SearchableSelect;
 
 exports.DefaultSearchHandlerName = "All";
+
+/** Longest time to hold the main thread before yielding, in milliseconds. */
+const MAX_SLICE_MS = 8;
+
+/**
+ * Returns a function to await between the steps of a long loop. It gives the
+ * browser a chance to handle input and paint whenever the current slice of work
+ * has used up its time budget, and is otherwise a no-op.
+ * @returns {function():!Promise<void>}
+ */
+function createYielder() {
+	let sliceStart = performance.now();
+	return async () => {
+		if (performance.now() - sliceStart < MAX_SLICE_MS) return;
+		// nextTick rather than setTimeout: it is not throttled in hidden tabs.
+		await new Promise((resolve) => nextTick(resolve));
+		sliceStart = performance.now();
+	};
+}
+exports.createYielder = createYielder;
 
 /**
  * Decompress gzip data using DecompressionStream API.

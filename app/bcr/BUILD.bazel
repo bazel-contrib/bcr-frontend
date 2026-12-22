@@ -182,6 +182,7 @@ closure_js_library(
     deps = [
         "//build/stack/bazel/registry/v1:bzpb_js",
         "@stackb_rules_closure//closure/goog/asserts",
+        "@stackb_rules_closure//closure/goog/async:nexttick",
         "@stackb_rules_closure//closure/goog/dom",
         "@stackb_rules_closure//closure/goog/ui/ac:autocomplete",
         "@stackb_rules_closure//closure/goog/ui/ac:cachingmatcher",
