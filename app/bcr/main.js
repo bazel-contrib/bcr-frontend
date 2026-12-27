@@ -1,5 +1,6 @@
 goog.module("bcr.main");
 
+const BinaryReader = goog.require("jspb.BinaryReader");
 const BazelFlagDb = goog.require("proto.build.stack.bazel.help.v1.BazelFlagDb");
 const ModuleRegistryPackages = goog.require(
 	"proto.build.stack.bazel.symbol.v1.ModuleRegistryPackages",
@@ -10,13 +11,16 @@ const ModuleRegistrySymbols = goog.require(
 const ModuleVersion = goog.require(
 	"proto.build.stack.bazel.registry.v1.ModuleVersion",
 );
+const ModuleVersionSymbols = goog.require(
+	"proto.build.stack.bazel.symbol.v1.ModuleVersionSymbols",
+);
 const Registry = goog.require("proto.build.stack.bazel.registry.v1.Registry");
 const RegistryApp = goog.require("bcrfrontend.App");
 const base64 = goog.require("goog.crypt.base64");
 const { RefreshController, collectBootAssetHashes } = goog.require(
 	"bcrfrontend.refresh",
 );
-const { gzipDecode } = goog.require("bcrfrontend.common");
+const { createYielder, gzipDecode } = goog.require("bcrfrontend.common");
 const { loadLabelToUrlKey } = goog.require("bcrfrontend.starlark");
 
 /**
@@ -152,12 +156,41 @@ function setupRegistry(registry) {
 }
 
 /**
+ * Equivalent to ModuleRegistrySymbols.deserializeBinary, but yields to the
+ * browser between module versions. The payload is tens of megabytes and is
+ * decoded while the user is typing their first search, so decoding it in one go
+ * freezes the input.
+ * @param {!Uint8Array} bytes
+ * @returns {!Promise<!ModuleRegistrySymbols>}
+ */
+async function deserializeSymbols(bytes) {
+	const symbolsRegistry = new ModuleRegistrySymbols();
+	const reader = new BinaryReader(bytes);
+	const maybeYield = createYielder();
+	while (reader.nextField()) {
+		if (reader.getFieldNumber() !== 1) {
+			reader.skipField();
+			continue;
+		}
+		const symbols = new ModuleVersionSymbols();
+		reader.readMessage(
+			symbols,
+			ModuleVersionSymbols.deserializeBinaryFromReader,
+		);
+		symbolsRegistry.addModuleVersion(symbols);
+		await maybeYield();
+	}
+	return symbolsRegistry;
+}
+
+/**
  * Decorates a Registry with symbols from ModuleRegistrySymbols.
  * This mirrors the Go logic in cmd/registrycompiler/registrycompiler.go:79-94.
  * @param {!Registry} registry The registry to decorate
  * @param {!ModuleRegistrySymbols} symbolsRegistry The symbols to apply
+ * @returns {!Promise<void>}
  */
-function decorateRegistryWithSymbols(registry, symbolsRegistry) {
+async function decorateRegistryWithSymbols(registry, symbolsRegistry) {
 	// Build lookup map: moduleVersionsById = Map<"name@version", ModuleVersion>
 	/** @type {!Map<string,!ModuleVersion>} */
 	const moduleVersionsById = new Map();
@@ -169,7 +202,9 @@ function decorateRegistryWithSymbols(registry, symbolsRegistry) {
 	}
 
 	// Decorate each ModuleVersion with its symbols
+	const maybeYield = createYielder();
 	for (const d of symbolsRegistry.getModuleVersionList()) {
+		await maybeYield();
 		const id = `${d.getModuleName()}@${d.getVersion()}`;
 		const mv = moduleVersionsById.get(id);
 		if (mv) {
@@ -273,9 +308,8 @@ function createRegistryWithSymbolsLoader(registry) {
 				}
 				const gzipData = new Uint8Array(await response.arrayBuffer());
 				const decompressed = await gzipDecode(gzipData);
-				const symbolsRegistry =
-					ModuleRegistrySymbols.deserializeBinary(decompressed);
-				decorateRegistryWithSymbols(registry, symbolsRegistry);
+				const symbolsRegistry = await deserializeSymbols(decompressed);
+				await decorateRegistryWithSymbols(registry, symbolsRegistry);
 				return registry;
 			} catch (/** @type {*} */ e) {
 				console.error("Failed to load symbols:", e);
