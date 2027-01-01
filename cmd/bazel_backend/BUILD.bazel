@@ -56,7 +56,7 @@ go_binary(
     embedsrcs = [":embedded_archive"],
     gotags = ["bazel_backend_ui"],
     tags = ["manual"],
-    visibility = ["//tools/kit:__pkg__"],
+    visibility = ["//tools/runkit:__pkg__"],
 )
 
 go_test(

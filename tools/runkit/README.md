@@ -12,15 +12,15 @@ with the same OS and architecture as the destination.
 
 | Destination | Build on | Command |
 | --- | --- | --- |
-| Linux x86-64 | Linux x86-64 | `bazel build //tools/kit:systemd` |
-| Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/kit:systemd` |
-| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/kit:launchd` |
+| Linux x86-64 | Linux x86-64 | `bazel build //tools/runkit:systemd` |
+| Linux ARM64 | AArch64 Linux or an ARM64 Linux VM | `bazel build //tools/runkit:systemd` |
+| macOS (Apple silicon or Intel) | macOS of the same architecture, with Xcode Command Line Tools | `bazel build //tools/runkit:launchd` |
 
 Both kits embed the Tools UI with dummy registry data in the backend executable.
 The build can run without initializing the registry submodule.
 
-The output is `bazel-bin/tools/kit/bazel-kit-systemd.zip` or
-`bazel-bin/tools/kit/bazel-kit-launchd.zip`. The architecture follows the build
+The output is `bazel-bin/tools/runkit/bazel-kit-systemd.zip` or
+`bazel-bin/tools/runkit/bazel-kit-launchd.zip`. The architecture follows the build
 host, so include it in the filename if publishing multiple Linux or macOS ZIPs.
 Use a build environment with a compatible system C library for the Linux VM.
 
@@ -34,8 +34,8 @@ the gRPC endpoints. The defaults prefix the shared name with `bes-backend.`,
 `remote-cache.`, `remote-executor.`, and `agent.`.
 
 ```sh
-unzip bazel-kit-systemd.zip -d ~/bazel-kit  # use bazel-kit-launchd.zip on macOS
-cd ~/bazel-kit
+unzip bazel-kit-systemd.zip  # use bazel-kit-launchd.zip on macOS
+cd tools/runkit
 ./setup-backend
 ```
 
@@ -85,12 +85,44 @@ bazel --bazelrc=/path/to/client.bazelrc build --config=kit-bes --config=kit-exec
 Use `--config=kit-cache` in place of `--config=kit-exec` for standalone
 caching. The execution endpoint serves its own cache.
 
+## Configure and run workers
+
+From the extracted `tools/runkit/` directory, run `./config.sh` to create
+`etc/workers.conf`. Setup prompts for transport, enrollment credentials,
+persistent identity storage, the number of worker slots, and cache settings.
+It saves the credential separately from the configuration. Keep the files
+under `etc/` private. `setup-workers.sh` is also accepted as the configuration
+command.
+
+Run the configured workers and cache in the foreground to see their logs
+on the console.
+
+```sh
+./run.sh
+```
+
+Ctrl-C or SIGTERM drains accepted work before stopping the workers and cache.
+For service management, use the same saved configuration.
+
+```sh
+./svc.sh install
+./svc.sh start
+./svc.sh status
+./svc.sh stop
+```
+
+`install` registers startup at boot. `restart` drains and restarts the group.
+`uninstall` stops and removes the service definitions while retaining
+configuration, identities, and cache data. Stop the service or foreground
+run before reconfiguring. Use `./svc.sh start` to apply the new configuration
+to installed services.
+
 ## Enroll workers over HTTPS
 
 In **Remote Execution → Manage pools and instances**, load settings, select a
 saved native pool, and use **Get enrollment key**. Save that key in a private
 file and use the same file on every worker host. An HTTPS-only backend setup
-also saves the pool's key locally. In `setup-workers.sh`, select **https** and
+also saves the pool's key locally. In `config.sh`, select **https** and
 enter the scheduler HTTP origin, pool ID, and key file.
 
 For a single worker, use the native binary directly.
@@ -110,22 +142,21 @@ an enrolled worker, add its `http-…` ID to the pool's revoked IDs.
 
 Install full Xcode, complete its first-launch setup, and run the installer
 as the user the workers should run as. It checks the selected Xcode and the
-Seatbelt sandbox before installing a LaunchDaemon per worker, and asks for
-sudo to manage them. Each worker repeats the sandbox check at startup. It uses the local
-backend pool ticket by default if that kit created a pool. For a separate
-worker Mac, copy the pool ticket and the macOS kit for that Mac's architecture.
+Seatbelt sandbox during configuration. `svc.sh` uses sudo to manage the
+LaunchDaemons. Each worker repeats the sandbox check at startup. Setup uses
+the local backend pool ticket by default if that kit created a pool. For a
+separate worker Mac, copy the pool ticket and the kit for its architecture.
 
 ```sh
-./setup-workers.sh
-sudo launchctl print system/org.bazel-contrib.kit.worker-1
+./svc.sh status
 tail -f var/log/worker-1.log
 ```
 
-Rerun setup to change the worker count. Current LaunchDaemons finish their
-accepted actions before setup unloads them. Setup waits up to 65 minutes for
-each worker to drain. When upgrading older LaunchAgents or LaunchDaemons,
-wait for their actions to finish before running setup. Persistent identities
-are under `var/workers/` by default. A Darwin worker registers `OSFamily=Darwin`,
+Current LaunchDaemons finish accepted actions before `svc.sh stop` unloads
+them. It waits up to 65 minutes for each worker to drain. When upgrading older
+LaunchAgents or LaunchDaemons, wait for their actions to finish before
+stopping the service. Persistent identities are under `var/workers/` by default.
+A Darwin worker registers `OSFamily=Darwin`,
 `Arch`, and `XcodeBuild` from the selected toolchain. Keep Darwin actions in a
 pool and REAPI instance for the configured architecture and Xcode build ID.
 The generated `kit-exec` bazelrc config uses those properties as defaults.
@@ -141,19 +172,15 @@ the worker as needed. On a separate VM, copy the appropriate Linux kit and
 only the pool ticket. Use a Linux pool matching the worker's architecture.
 
 ```sh
-./setup-workers.sh
-systemctl --user status bazel-execution-workers.target
+./svc.sh status
 journalctl --user -u 'bazel-execution-worker@*.service'
 ```
 
-Setup prompts for the ticket, a persistent identity directory, and how many
-single-slot workers to start. Rerun it to change capacity. It stops the current
-target before changing its worker count and retains each instance's identity.
-
 ## Shared worker input cache
 
-On Linux and macOS, `setup-workers.sh` starts a single `bazel_worker_cache`
-service for the host's native worker slots. The default disk budget is 10 GiB.
+On Linux and macOS, both foreground and service modes start a single
+`bazel_worker_cache` process for the host's native worker slots. The default
+disk budget is 10 GiB.
 Choose a different budget and dedicated persistent directory at setup, or
 enter `0` to disable the cache. The default directory is `var/worker-cas/`
 inside the kit. Keep the cache and kit on storage private to the service user,

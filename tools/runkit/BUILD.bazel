@@ -1,7 +1,10 @@
 load(":zip.bzl", "kit_zip")
 
 _WORKER_FILES = {
+    "config.sh": "config.sh",
+    "run.sh": "run.sh",
     "setup-workers.sh": "setup-workers.sh",
+    "svc.sh": "svc.sh",
     "//cmd/bazel_worker_cache": "bin/bazel_worker_cache",
     "//tools/remote-execution-worker:remote-execution-worker": "bin/remote-execution-worker",
 }

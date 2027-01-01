@@ -74,15 +74,21 @@ validate_worker_count() {
 
 lock_setup() {
   staging=
-  local lock="$kit/etc/.setup.lock"
-  mkdir -- "$lock" || die "Another setup may be running. Check $lock/pid before removing the lock."
+  kit_lock="$kit/etc/.${1:-setup}.lock"
+  mkdir -- "$kit_lock" || die "Another kit command is running. Check $kit_lock/pid for its process."
   trap release_setup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  printf '%s\n' "$$" > "$lock/pid"
+  printf '%s\n' "$$" > "$kit_lock/pid"
 }
 
 release_setup() {
   [[ -z ${staging:-} ]] || rm -rf -- "$staging"
-  rm -rf -- "$kit/etc/.setup.lock"
+  rm -rf -- "$kit_lock"
+}
+
+load_worker_config() {
+  [[ -r "$kit/etc/workers.conf" ]] || die "Run ./config.sh to create etc/workers.conf."
+  source "$kit/etc/workers.conf"
+  validate_worker_count
 }
